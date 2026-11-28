@@ -15,3 +15,4 @@ Each file describes the problem, the proposed design and a suggested order of wo
 | [Lighting: sky light (8 levels), block light (16)](lighting.md) | steps 1..3 done: light bits, vertex light, shader, the light pass, edits; particles, plants; water next |
 | [Shaped blocks: slabs and stairs](shaped-blocks.md) | done: any octants (slabs, stairs, corners, octants as a shaped item's variants, merged), bits, meshers, collision with 45° ramps, ray cast, placement, outline, icon, AO, light by open quarters, waterlogging |
 | [Shaped blocks' water: a second plane of block state](shape-water-plane.md) | proposed: per-octant water levels stored, shapes feeding shapes |
+| [Mixed materials: a block per octant](mixed-octants.md) | proposed: materials by octant in a second plane, a per-chunk palette |
