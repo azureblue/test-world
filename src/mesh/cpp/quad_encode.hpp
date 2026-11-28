@@ -190,28 +190,6 @@ class water_encoder {
         encode_face<DIR>(out, vx_x, vx_y, vx_z, 1, 1, level, bottom, tex);
     }
 
-    // A water side face of part of a cell (by quarters, next to or in shaped blocks: shaped.hpp): the cell's corner (x2,
-    // y2 in half blocks, z8 in 1/8 of a block, in the chunk), along the face from a0 to a1 (half blocks, 0..2), from z0
-    // up to z1 (1/8 of a block, 0..8)
-    static void encode_side_part(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint a0, uint a1, uint z0, uint z1, uint tex) {
-        using namespace quad_encoding;
-        const int cx = static_cast<int>(x2) + VERTEX_OFFSETS[dir][X] * 2, cy = static_cast<int>(y2) + VERTEX_OFFSETS[dir][Y] * 2;
-        const auto vertex = [&](uint a, uint z) {
-            const uint vx = static_cast<uint>(cx + MERGE_VECTOR_W[dir][X] * static_cast<int>(a));
-            const uint vy = static_cast<uint>(cy + MERGE_VECTOR_W[dir][Y] * static_cast<int>(a));
-            // texture coordinates in 1/8 of a block
-            return encode_pos_bits(vx, vy, z8 + z) | encode_tex_bits(tex) | static_cast<uint64>(a * 4) << 32 | static_cast<uint64>(z) << 41;
-        };
-        const uint64 v0 = vertex(a0, z0), v1 = vertex(a1, z0), v2 = vertex(a1, z1), v3 = vertex(a0, z1);
-        out[0] = v0;
-        out[1] = v1;
-        out[2] = v2;
-        out[3] = v0;
-        out[4] = v2;
-        out[5] = v3;
-        out += 6;
-    }
-
     template <Direction DIR>
     inline_always static void encode_water_quad(uint64& v0, uint64& v1, uint64& v2, uint64& v3, uint vx_x, uint vx_y, uint vx_z, uint w, uint h, uint level, uint bottom, uint tex_id) {
         uint64 base_bits = encode_base_bits<DIR>(vx_x, vx_y, vx_z, level, bottom, tex_id);
@@ -223,6 +201,33 @@ class water_encoder {
         v1 = base_bits + pos_offset_w<DIR>(span) * w | merge_w;
         v2 = base_bits + pos_offset_w<DIR>(span) * w + pos_offset_h<DIR>(span) * h | merge_w | merge_h;
         v3 = base_bits + pos_offset_h<DIR>(span) * h | merge_h;
+    }
+
+    // A water face of part of a cell (in or next to shaped blocks: shaped.hpp): dir's face of the cell at (x2, y2 in half
+    // blocks, z8 in 1/8 of a block, in the chunk), from a0 to a1 along the face's W and b0 to b1 along its H (1/8 of a
+    // block from the face's first corner; along x, y multiples of 4); a top or bottom face at `plane` (1/8 of a block up
+    // from the cell's bottom). The same vertices, winding and texture coordinates (1/8 of a block) as encode_face's.
+    static void encode_part(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint a0, uint a1, uint b0, uint b1, uint plane, uint tex) {
+        using namespace quad_encoding;
+        const bool horizontal = NORMAL_AXIS[dir] == Z;
+        const int cx = static_cast<int>(x2) * 4 + VERTEX_OFFSETS[dir][X] * 8, cy = static_cast<int>(y2) * 4 + VERTEX_OFFSETS[dir][Y] * 8;
+        const int cz = static_cast<int>(z8 + (horizontal ? plane : 0));
+        const auto vertex = [&](uint a, uint b) {
+            const int ia = static_cast<int>(a), ib = static_cast<int>(b);
+            // x, y in 1/8 of a block here, half blocks in the vertex
+            const uint vx = static_cast<uint>(cx + MERGE_VECTOR_W[dir][X] * ia + MERGE_VECTOR_H[dir][X] * ib) / 4;
+            const uint vy = static_cast<uint>(cy + MERGE_VECTOR_W[dir][Y] * ia + MERGE_VECTOR_H[dir][Y] * ib) / 4;
+            const uint vz = static_cast<uint>(cz + MERGE_VECTOR_W[dir][Z] * ia + MERGE_VECTOR_H[dir][Z] * ib);
+            return encode_pos_bits(vx, vy, vz) | encode_tex_bits(tex) | static_cast<uint64>(a) << 32 | static_cast<uint64>(b) << 41;
+        };
+        const uint64 v0 = vertex(a0, b0), v1 = vertex(a1, b0), v2 = vertex(a1, b1), v3 = vertex(a0, b1);
+        out[0] = v0;
+        out[1] = v1;
+        out[2] = v2;
+        out[3] = v0;
+        out[4] = v2;
+        out[5] = v3;
+        out += 6;
     }
 
    private:

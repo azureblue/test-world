@@ -1,6 +1,6 @@
 import {
-    BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, canFlood, closedFaces, drained, flooded, holdsWater, isFlowing, isLiquid,
-    isShaped, isSource, WATER_SURFACE_LEVEL
+    BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, canFlood, drained, flooded, holdsWater, isFlowing, isLiquid,
+    isShaped, isSource, OPEN_COMPONENTS, openOctants, shapeWaterLevels, WATER_SURFACE_LEVEL, waterPassesOctants
 } from "../blocks.js";
 import { CHUNK_SIZE_BIT_LEN } from "../chunk/chunk.js";
 import { pos3ToKey } from "./chunkEntry.js";
@@ -15,10 +15,10 @@ import { pos3ToKey } from "./chunkEntry.js";
  *   simulated (blocks outside aren't read or changed)
  */
 
-/** horizontal neighbours, and the face of each towards the cell (closedFaces: 0 -x, 1 +x, 2 -y, 3 +y) */
+/** horizontal neighbours, and the face of each towards the cell (waterPasses: 0 -x, 1 +x, 2 -y, 3 +y) */
 const SIDES = [[1, 0, 0], [-1, 0, 1], [0, 1, 2], [0, -1, 3]];
-/** the face of the block above towards the cell (closedFaces' -z), the cell's towards it (+z) */
-const FACE_DOWN = 4, FACE_UP = 5;
+/** the face of the block above towards the cell (waterPasses' -z) */
+const FACE_DOWN = 4;
 
 /** the level flowing water gets next to a source or a falling column; each further block one less */
 const SPREAD_LEVEL = WATER_SURFACE_LEVEL - 1;
@@ -31,11 +31,16 @@ const UNLOADED = BLOCK_IDS.ROCK >>> 0;
  *
  * - Source water (generated, placed) never drains. Its level is 7/8 under air or a plant (the surface) and full under
  *   anything else (water, a block), so water under a ceiling or a placed block touches it.
- * - A shaped block (a slab, stairs) takes water through the faces its shape leaves open: waterlogged, its water always
- *   full, a source (water used on it, it placed into flowing water keeping it flowing) or flowing (fed like flowing
- *   water, it dries up when nothing feeds it). Its water reaches the cells beside and under it only through those faces
- *   too. Flowing, its level is the water's feeding it (#shapeLevel: the highest beside it that isn't a shape's), so
- *   a stream passes a slab one level less, and a row of slabs doesn't carry water on and on.
+ * - Water goes from a cell to its neighbour where an octant of both is open at the face between them, and the water
+ *   reaches it (waterPasses: sideways water at most half a block deep only through the lower half), so a shaped
+ *   block (a slab, stairs, any octants) holds water back where it fills the face, a bottom slab shallow water. A shaped
+ *   block takes water that way: waterlogged, a source (water used on it, it placed into flowing water keeping it
+ *   flowing) or flowing (fed like flowing water, it dries up when nothing feeds it). Its water is by the components of
+ *   its open octants (connected through faces: two touching only at an edge are apart), each its own level
+ *   (shapeWaterLevels: a source's all, flowing water's where it's fed, from plain water beside it or water above), and
+ *   goes on only through a wet component's faces (#levelThrough). A shape's flowing water doesn't feed shapes sideways
+ *   (its level isn't stored, only worked out from the plain water around it): a stream passes a slab one level less,
+ *   and a row of slabs doesn't carry water on and on; a waterlogged source does feed them.
  * - "Solid ground" is anything that holds water up (holdsWater): a solid block, a shaped one (water spreads over a
  *   slab or a stair as over a block).
  * - Flowing water (the flowing bit) is what a cell gets from its neighbours, worked out again whenever they change:
@@ -122,8 +127,8 @@ export class WaterFlow {
         for (const [dx, dy] of SIDES) {
             this.#wake(ix + dx, iy + dy, iz);
             this.#wake(ix + dx, iy + dy, iz + 1);
-            // a shape's flowing water beside it has its level from here (#shapeLevel), the cells beside that depend on
-            // it, though the shape doesn't change
+            // a shape's flowing water beside it has its levels from here (#shapeLevels), the cells beside that depend
+            // on them, though the shape doesn't change
             const blocks = this.#blocks;
             if (blocks.isLoaded(ix + dx, iy + dy, iz) && isShapeFlowing(blocks.blockAt(ix + dx, iy + dy, iz)))
                 for (const [ex, ey] of SIDES)
@@ -209,8 +214,13 @@ export class WaterFlow {
         let pressure = false;
         for (const [dx, dy, face] of SIDES) {
             const side = this.#read(ix + dx, iy + dy, iz, ix, iy, iz);
-            // through the side's face and the cell's own (a shaped cell's)
-            if (!reaches(side, face) || closedFaces(cell) >> (face ^ 1) & 1)
+            // a shape's flowing water doesn't feed a shape sideways (a row of slabs doesn't carry water on and on); a
+            // shape's source does
+            if (isShaped(side) && isFlowing(side) && isShaped(cell))
+                continue;
+            // the side's water reaching the cell (a shape's, of its components that reach it)
+            const sideLevel = this.#levelThrough(ix + dx, iy + dy, iz, cell, face, ix, iy, iz);
+            if (sideLevel === 0)
                 continue;
             if (isSource(side)) {
                 sources++;
@@ -221,12 +231,11 @@ export class WaterFlow {
             // flowing water spreads sideways only resting on solid ground (not over a lake it fell into)
             if (!holdsWater(this.#read(ix + dx, iy + dy, iz - 1, ix, iy, iz)))
                 continue;
-            // a shape's flowing water: one less than the water feeding it
-            const sideLevel = isShapeFlowing(side) ? this.#shapeLevel(ix + dx, iy + dy, iz, ix, iy, iz) : blockHeight(side);
             level = Math.max(level, isFalling(side) && !isShaped(side) ? SPREAD_LEVEL : sideLevel - 1);
         }
-        // water above reaching down (not through a waterlogged shape's closed bottom, nor a shaped cell's closed top)
-        const waterAbove = reaches(above, FACE_DOWN) && !(closedFaces(cell) >> FACE_UP & 1);
+        // water above reaching down (a waterlogged shape's through its wet open bottom octants, into a shaped cell's open
+        // top octants facing them)
+        const waterAbove = this.#levelThrough(ix, iy, iz + 1, cell, FACE_DOWN, ix, iy, iz) > 0;
         // under a full source (below the surface): under water pressure from above
         if (waterAbove && isSource(above) && blockHeight(above) === BLOCK_HEIGHT_FULL)
             return flooded(cell, BLOCK_HEIGHT_FULL);
@@ -247,29 +256,51 @@ export class WaterFlow {
             return flooded(cell, this.#sourceLevel(ix, iy, iz, cell, above));
         if (waterAbove)
             return flooded(cell, BLOCK_HEIGHT_FULL, true);
-        if (level >= 1)
-            return flooded(cell, level, true);
+        if (level >= 1) {
+            const next = flooded(cell, level, true);
+            // a shaped cell only with water in a component of it (fed, with room for it: shapeWaterLevels)
+            if (!isShaped(cell) || this.#shapeLevels(ix, iy, iz, next, ix, iy, iz).some(l => l > 0))
+                return next;
+        }
         return isLiquid(cell) ? drained(cell) : cell;
     }
 
     /**
-     * The level of a shape's flowing water (it has no level bits: always full), as a flowing cell there would have it
-     * from the water beside it that isn't a shape's (so a row of slabs doesn't carry water on and on, each full one
-     * feeding the next): 6/8 beside a source or falling water, else one less than the highest; under water reaching it
-     * from above, full. The meshers draw it the same (water_level in mesh/cpp/blocks.hpp). (ix, iy, iz) reads it.
-     * @returns {number} 0..8
+     * The water in a shaped block's cell by octant (shapeWaterLevels): the block (as it is, or as it would be), its
+     * neighbours read at (x, y, z). (ix, iy, iz) reads it.
+     * @returns {number[]}
      */
-    #shapeLevel(x, y, z, ix, iy, iz) {
-        const shape = this.#read(x, y, z, ix, iy, iz);
-        if (reaches(this.#read(x, y, z + 1, ix, iy, iz), FACE_DOWN) && !(closedFaces(shape) >> FACE_UP & 1))
-            return BLOCK_HEIGHT_FULL;
-        let level = 0;
+    #shapeLevels(x, y, z, block, ix, iy, iz) {
+        const sides = [], faces = [];
         for (const [dx, dy, face] of SIDES) {
-            const side = this.#read(x + dx, y + dy, z, ix, iy, iz);
-            if (reaches(side, face) && !isShaped(side) && !(closedFaces(shape) >> (face ^ 1) & 1))
-                level = Math.max(level, isSource(side) || isFalling(side) ? SPREAD_LEVEL : blockHeight(side) - 1);
+            sides.push(this.#read(x + dx, y + dy, z, ix, iy, iz));
+            faces.push(face);
         }
-        return level;
+        return shapeWaterLevels(block, this.#read(x, y, z + 1, ix, iy, iz), sides, faces);
+    }
+
+    /**
+     * The level of a neighbour's water reaching a cell through the neighbour's face towards it (waterPasses), 0 if
+     * none: plain water's own; a shaped block's, the highest of its components' with water that reach it (the water in
+     * one part of a shape doesn't reach through another's faces). (ix, iy, iz) reads it.
+     * @param {number} cell the block whose cell it reaches
+     * @param {number} face the neighbour's face towards the cell
+     */
+    #levelThrough(x, y, z, cell, face, ix, iy, iz) {
+        const block = this.#read(x, y, z, ix, iy, iz);
+        if (!isLiquid(block))
+            return 0;
+        const into = openOctants(cell);
+        if (!isShaped(block))
+            return waterPassesOctants(openOctants(block), into, face, blockHeight(block)) ? blockHeight(block) : 0;
+        const levels = this.#shapeLevels(x, y, z, block, ix, iy, iz);
+        let best = 0;
+        for (const component of OPEN_COMPONENTS[blockOctants(block)]) {
+            const level = levels[31 - Math.clz32(component & -component)];
+            if (level > best && waterPassesOctants(component, into, face, level))
+                best = level;
+        }
+        return best;
     }
 
     /**
@@ -331,7 +362,7 @@ export class WaterFlow {
     }
 }
 
-/** a shaped block with flowing water in it (its level not in it: #shapeLevel) */
+/** a shaped block with flowing water in it (its levels not in it: #shapeLevels) */
 function isShapeFlowing(block) {
     return isShaped(block) && isFlowing(block);
 }
@@ -339,11 +370,6 @@ function isShapeFlowing(block) {
 /** whether a cell can hold water: water, what water can flow into, a shaped block (through its open faces) */
 function takesWater(block) {
     return isLiquid(block) || canFlood(block) || isShaped(block);
-}
-
-/** whether a block's water reaches the cell next to it through its face towards it (a waterlogged shape's not closed) */
-function reaches(block, face) {
-    return isLiquid(block) && !(closedFaces(block) >> face & 1);
 }
 
 function cellKey(ix, iy, iz) {

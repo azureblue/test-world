@@ -36,28 +36,28 @@ inline_always static void encode_special(face_buffers& buffers, const array_3d<C
     const uint water_texture = block_table.water_texture;
     auto& water_buffer = buffers.mesh_water_cur;
     const uint sides[4] = {data.get_hxy(h, x, y - 1), data.get_hxy(h, x - 1, y), data.get_hxy(h, x, y + 1), data.get_hxy(h, x + 1, y)};
-    uint level = water_level(block_data, data.get_hxy(h + 1, x, y), sides);
-    if (water_top_shown(block_data, level, data.get_hxy(h + 1, x, y)))
-        water_encoder::encode_face_q<Direction::Up>(water_buffer, x - 1, y - 1, h - 1, level, 0, water_texture);
-    if (water_bottom_shown(block_data, data.get_hxy(h - 1, x, y)))
-        water_encoder::encode_face_q<Direction::Down>(water_buffer, x - 1, y - 1, h - 1, level, 0, water_texture);
-    if (shaped::water_by_quarters(block_data, sides)) {
-        shaped::encode_water_sides(water_buffer, data, h, x, y, block_data, level);
+    const uint level = water_level(block_data, data.get_hxy(h + 1, x, y), sides);
+    // in or next to a shaped block: by octants (shaped.hpp)
+    if (shaped::water_by_octants(data, h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x, block_data)) {
+        shaped::encode_water_cell(water_buffer, data, h, x, y, block_data);
         return;
     }
-    uint top;
-    uint bottom = water_side(block_data, level, data.get_hxy(h, x, y - 1), Direction::Front, top);
-    if (bottom < top)
-        water_encoder::encode_face_q<Direction::Front>(water_buffer, x - 1, y - 1, h - 1, top, bottom, water_texture);
-    bottom = water_side(block_data, level, data.get_hxy(h, x - 1, y), Direction::Left, top);
-    if (bottom < top)
-        water_encoder::encode_face_q<Direction::Left>(water_buffer, x - 1, y - 1, h - 1, top, bottom, water_texture);
-    bottom = water_side(block_data, level, data.get_hxy(h, x, y + 1), Direction::Back, top);
-    if (bottom < top)
-        water_encoder::encode_face_q<Direction::Back>(water_buffer, x - 1, y - 1, h - 1, top, bottom, water_texture);
-    bottom = water_side(block_data, level, data.get_hxy(h, x + 1, y), Direction::Right, top);
-    if (bottom < top)
-        water_encoder::encode_face_q<Direction::Right>(water_buffer, x - 1, y - 1, h - 1, top, bottom, water_texture);
+    if (!water_top_hidden(level, data.get_hxy(h + 1, x, y)))
+        water_encoder::encode_face_q<Direction::Up>(water_buffer, x - 1, y - 1, h - 1, level, 0, water_texture);
+    if (!water_bottom_hidden(data.get_hxy(h - 1, x, y)))
+        water_encoder::encode_face_q<Direction::Down>(water_buffer, x - 1, y - 1, h - 1, level, 0, water_texture);
+    uint bottom = water_side_bottom(level, sides[0]);
+    if (bottom < level)
+        water_encoder::encode_face_q<Direction::Front>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
+    bottom = water_side_bottom(level, sides[1]);
+    if (bottom < level)
+        water_encoder::encode_face_q<Direction::Left>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
+    bottom = water_side_bottom(level, sides[2]);
+    if (bottom < level)
+        water_encoder::encode_face_q<Direction::Back>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
+    bottom = water_side_bottom(level, sides[3]);
+    if (bottom < level)
+        water_encoder::encode_face_q<Direction::Right>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
 }
 
 // a cube's visible faces: faces has bit d set for the face in direction d (Direction: up, front, left, back, right, down)

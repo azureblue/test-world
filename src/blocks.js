@@ -370,6 +370,108 @@ export function closedFaces(block) {
 }
 
 /**
+ * Whether water flows from a cell to its neighbour through the face between them (0 -x, 1 +x, 2 -y, 3 +y, 4 -z, 5 +z:
+ * the source's face): where an octant of the source at the face is open, and the neighbour's facing it. Sideways water
+ * at most half a block deep (level) only through the lower half's: a bottom slab holds it back, a top slab doesn't.
+ * Solid blocks are all octants, anything else that isn't shaped none.
+ * @param {number} from
+ * @param {number} to
+ * @param {number} face
+ * @param {number} level the source's water, 1..8
+ */
+export function waterPasses(from, to, face, level) {
+    return waterPassesOctants(openOctants(from), openOctants(to), face, level);
+}
+
+/**
+ * waterPasses by the open octants on each side: the source's that hold its water (a component of a shaped block's),
+ * the neighbour's.
+ * @param {number} from octants
+ * @param {number} to octants
+ * @param {number} face
+ * @param {number} level
+ */
+export function waterPassesOctants(from, to, face, level) {
+    const out = from & FACE_OCTANTS[face], into = to & FACE_OCTANTS[face ^ 1];
+    // the neighbour's octants moved onto the source's side, along the face's axis: the pairs facing each other
+    const step = 1 << (face >> 1), facing = face & 1 ? into << step : into >> step;
+    const reached = face < 4 && level <= BLOCK_HEIGHT_FULL / 2 ? 0x0f : 0xff;
+    return (out & facing & reached) !== 0;
+}
+
+/** the octants of a block's cell it leaves open */
+export function openOctants(block) {
+    return ~blockOctants(block) & FULL_OCTANTS;
+}
+
+/**
+ * By octants, the components of the cell's open ones: the open octants connected through faces (two touching only at
+ * an edge are apart: water doesn't pass between them), each a mask.
+ * @type {number[][]}
+ */
+export const OPEN_COMPONENTS = Array.from({ length: 256 }, (_, octants) => {
+    const components = [];
+    for (let left = ~octants & 0xff; left !== 0;) {
+        let component = left & -left;
+        for (let grown = 0; grown !== component;) {
+            grown = component;
+            for (let o = 0; o < 8; o++)
+                if (grown >> o & 1)
+                    component |= (1 << (o ^ 1) | 1 << (o ^ 2) | 1 << (o ^ 4)) & left;
+        }
+        components.push(component);
+        left &= ~component;
+    }
+    return components;
+});
+
+/**
+ * The water in a shaped block's cell, by octant: its level (1/8 of a block), 0 where there's none. The cell's open
+ * octants hold water by component (OPEN_COMPONENTS), each its own: a waterlogged source's all, at the surface (7/8; full
+ * under a solid block or water reaching it from above); flowing water's where it's fed, as a flowing cell would be:
+ * full where water above reaches it, else 6/8 beside a source or falling water reaching it, or one less than the
+ * highest reaching it (a shaped block's flowing water beside it doesn't feed it: a row of slabs doesn't carry water on
+ * and on; a waterlogged source does, its level its own), and only
+ * with an open octant below its level (room for the water). The meshers' the same (shaped.hpp: shape_water_levels).
+ * @param {number} block a shaped block
+ * @param {number} above the block above
+ * @param {number[]} sides the 4 blocks beside it
+ * @param {number[]} faces the face of each side towards the cell (waterPasses)
+ * @returns {number[]} by octant
+ */
+export function shapeWaterLevels(block, above, sides, faces) {
+    const levels = new Array(8).fill(0);
+    if (!isLiquid(block))
+        return levels;
+    const octants = blockOctants(block);
+    const fromAbove = (component) => isLiquid(above) && waterPassesOctants(openOctants(above), component, 4, BLOCK_HEIGHT_FULL);
+    for (const component of OPEN_COMPONENTS[octants]) {
+        let level = 0;
+        if (!isFlowing(block)) {
+            level = isSolid(above) || fromAbove(component) ? BLOCK_HEIGHT_FULL : WATER_SURFACE_LEVEL;
+        } else if (fromAbove(component)) {
+            level = BLOCK_HEIGHT_FULL;
+        } else {
+            for (let i = 0; i < 4; i++) {
+                const side = sides[i];
+                // a shape's flowing water doesn't feed it (its level is from its own neighbours), a shape's source does
+                if (!isLiquid(side) || isShaped(side) && isFlowing(side) ||
+                    !waterPassesOctants(openOctants(side), component, faces[i], blockHeight(side)))
+                    continue;
+                const source = !isFlowing(side), falling = !source && blockHeight(side) === BLOCK_HEIGHT_FULL;
+                level = Math.max(level, source || falling ? WATER_SURFACE_LEVEL - 1 : blockHeight(side) - 1);
+            }
+            if (level <= BLOCK_HEIGHT_FULL / 2 && (component & 0x0f) === 0)
+                level = 0;
+        }
+        for (let o = 0; o < 8; o++)
+            if (component >> o & 1)
+                levels[o] = level;
+    }
+    return levels;
+}
+
+/**
  * Whether a block stops the sky light falling straight down: a solid one, a shaped one with its top or bottom closed
  * (a slab; not a vertical slab).
  * @param {number} block

@@ -110,21 +110,30 @@ the corner variant placed).
   bits are the shape's: `blockHeight` reads it as full), a source, or flowing with bit 29 (a shaped block is never a
   plant: `isXQuads` leaves it out); its state, saved, has both bits. Water used on a slab or stairs waterlogs them
   (a source); placing them into water does too, keeping the water's kind (flowing stays flowing: no new source);
-  broken they leave the water. The water flow fills a slab or stairs like any cell, through the faces its shape
-  leaves open (`closedFaces`, theirs and the neighbour's): flowing water fills a submerged staircase, and dries up
-  when nothing feeds it. Its water reaches the cells beside and under it only through those faces too. A shape's
+  broken they leave the water. The water flow fills a shaped block like any cell: water goes from a cell to its
+  neighbour where an octant of both is open at the face between them and the water reaches it (`waterPasses`, one
+  bitmask: the source's open octants at the face, the neighbour's facing them moved onto its side, and for sideways
+  water at most half a block deep only the lower row), so a bottom slab holds back a shallow stream and deeper water
+  goes over it. A shaped cell's water is by the components of its open octants (connected through faces: two touching
+  only at an edge, a diagonal wall's sides, are apart), each with its own level (`shapeWaterLevels`, the same in the
+  meshers): a source's all, flowing water's where it's fed (by plain water beside it or water above; shapes don't
+  feed shapes sideways), and only with an open octant below the level; it goes on only through a wet component's
+  faces, and the meshers draw only wet components. Flowing water fills a submerged staircase, and dries up when
+  nothing feeds it. A shape's
   flowing water has the level a flowing cell there would have from the water beside it that isn't a shape's
   (`#shapeLevel`; the meshers draw it at that level, `water_level`): a stream passes a slab as an ordinary cell, a row
   of slabs doesn't carry water on and on. Shaped blocks are ground, wet or dry (`holdsWater`: water on a slab or
   stairs spreads as on a block, down a staircase, filling them). The
-  meshers draw its water like a plant's in water: at the surface level under the open sky, as a source's. Any water's
-  faces leave out where a shape fills their plane (else two faces in one plane, flickering): a waterlogged block's
-  own halves on a side, a dry shaped neighbour's half towards it (as a wall), no bottom face over a top slab's upper
-  half, no full top face under a bottom slab's lower half, no top face in a stair or slab whose lower half holds all
-  its water (level at most half). In or beside a shaped block a water cell's sides are drawn by quarters
-  (`shaped::encode_water_sides`: a quarter shows where neither shape fills it and no water meets it), so a stair's
-  open quarter shows its water; water vertices have x, y in half blocks for it. (A depth offset for the water instead
-  cracked its silhouettes, the offset huge at grazing angles; insetting the water faces cracked their edges.)
+  meshers draw its water at its level (`water_level`). Water in or next to a shaped block is drawn on the octant
+  grid (`shaped::encode_water_cell`): a cell's water fills the octants its shape doesn't, up to its level, and its
+  faces are that water's boundary octant face by octant face: none against something solid (a block, a filled
+  octant), none against water up to the neighbour's level, a face against air (by quarters, merged within the cell).
+  So no water face lies on a block's face (no flicker) and no water that meets air goes without one (no holes);
+  `test/unit/waterOctants.test.mjs` checks it against random scenes on a grid of half-block columns 1/8 high. Water
+  away from shaped blocks is drawn as before (the meshes of worlds without them unchanged). Side faces merge upward
+  only spanning their cell (stacked partial water: separate strips). Water vertices have x, y in half blocks. (A
+  depth offset for the water instead cracked its silhouettes, the offset huge at grazing angles; insetting the water
+  faces cracked their edges; leaving out halves where a shape filled any of them left holes.)
 - **Smaller**: the block outline (the shape's box), particles collide with octants, the icons draw a variant by its
   octants (`VARIANT_ICONS`: stairs rising to the back).
 

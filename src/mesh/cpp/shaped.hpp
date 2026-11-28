@@ -263,37 +263,143 @@ static inline void encode_cube_faces(uint64* __restrict& out, const array_3d<CHU
     }
     encode_octants(out, data, h, x, y, block, 0xff, directions, face);
 }
-// Whether a water cell's side faces are drawn by quarters (encode_water_sides): it's a waterlogged shaped block, or a
-// shaped block is beside it (sides: its 4 neighbours)
-static inline bool water_by_quarters(uint block, const uint sides[4]) {
-    return is_shaped(block) || is_shaped(sides[0]) || is_shaped(sides[1]) || is_shaped(sides[2]) || is_shaped(sides[3]);
+// Water in and next to shaped blocks, on the octant grid: a cell's water fills the octants its shape doesn't, from
+// each octant's bottom up to its level (a shaped block's by the components of its open octants, shape_water_levels:
+// some may be dry). Its faces are the water's boundary, octant face by octant face: none against something solid (a
+// solid block, a filled octant: its face is there), none against water up to the neighbour's level (above it, where
+// the neighbour's water is lower, a face), a face against air. So a water face never lies on a block's face (no
+// flicker), and every octant of water that air meets has its face. Inside a cell no face (a component's octants are
+// level, two components don't share a face, filled octants are solid): only the cell's outer faces, by quarters,
+// merged within the cell.
+
+// whether a water cell's faces are drawn by octants (encode_water_cell): it's a waterlogged shaped block, or one is
+// next to it (idx: the cell in the input)
+static inline bool water_by_octants(const array_3d<CHUNK_SIZE_E>& data, uint idx, uint block) {
+    return is_shaped(block) || is_shaped(data.get_idx(idx - 1)) || is_shaped(data.get_idx(idx + 1)) ||
+           is_shaped(data.get_idx(idx - CHUNK_SIZE_E)) || is_shaped(data.get_idx(idx + CHUNK_SIZE_E)) ||
+           is_shaped(data.get_idx(idx - PLANE_SIZE_E)) || is_shaped(data.get_idx(idx + PLANE_SIZE_E));
 }
 
-// The side faces of a water cell in or beside shaped blocks, by quarters of the cell's side (2 columns along it, 2
-// rows up): a quarter is water where the cell's shape doesn't fill it, and shows where nothing meets it: not a
-// solid block, not the neighbour's octant there (a shaped one's), not water (a waterlogged neighbour's; plain water
-// up to its level, as water_side_bottom). Each row from its half's bottom to its top, cut to the level; a column's
-// two rows one face where they meet, the two columns one where they're alike. h, x, y: the cell in the input; level:
-// its water's (water_level).
-static inline void encode_water_sides(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block, uint level) {
+// The water of a cell by octant (1/8 of a block up from the cell's bottom; 0 none): a shaped block's by its components
+// (shape_water_levels), other water its level in every octant. The input's cells around it read where they're in it
+// (the edge's cells: their neighbours outside it taken as empty).
+static inline void water_levels_at(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint levels[8]) {
+    const uint block = data.get_hxy(h, x, y);
+    if (!is_shaped(block)) {
+        const uint level = is_water(block) ? block_height(block) : 0;
+        for (uint o = 0; o < 8; o++)
+            levels[o] = level;
+        return;
+    }
+    // unsigned: -1 is out of the input too
+    const auto at = [&](uint ah, uint ax, uint ay) {
+        return ah < CHUNK_SIZE_E && ax < CHUNK_SIZE_E && ay < CHUNK_SIZE_E ? data.get_hxy(ah, ax, ay) : BLOCK_EMPTY;
+    };
+    const uint sides[4] = {at(h, x, y - 1), at(h, x - 1, y), at(h, x, y + 1), at(h, x + 1, y)};
+    shape_water_levels(block, at(h + 1, x, y), sides, levels);
+}
+
+// What's in an octant of a cell for the water beside it: solid (a solid block, a filled octant), or water up to `top`
+// (1/8 of a block in the cell; at most the octant's bottom: none, air). h, x, y: the cell in the input.
+struct octant_content {
+    bool solid;
+    uint top;
+};
+static inline octant_content content_at(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint octant) {
+    const uint block = data.get_hxy(h, x, y);
+    if (is_solid(block) || (is_shaped(block) && (shape_octants(block) >> octant & 1)))
+        return {true, 0};
+    if (!is_water(block))
+        return {false, 0};
+    uint levels[8];
+    water_levels_at(data, h, x, y, levels);
+    const uint bottom = (octant >> 2) * 4;
+    return {false, levels[octant] < bottom + 4 ? levels[octant] : bottom + 4};
+}
+
+// The quarters of a top or bottom face (mask, bit ox | oy << 1) as rectangles: the whole face, rows (along x), single
+// quarters; a0..a1 along the face's W (x), b0..b1 along its H (y up for Up, down for Down), 1/8 of a block.
+static inline void encode_water_quarters(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint mask, uint plane, uint tex) {
+    // a quarter's row oy along H: from the face's first corner (Down's at the high y)
+    const auto b_of = [&](uint oy) { return dir == Direction::Up ? oy * 4 : (1 - oy) * 4; };
+    if (mask == 0xf) {
+        water_encoder::encode_part(out, dir, x2, y2, z8, 0, 8, 0, 8, plane, tex);
+        return;
+    }
+    for (uint oy = 0; oy < 2; oy++) {
+        const uint row = mask >> (oy * 2) & 3;
+        if (row == 3)
+            water_encoder::encode_part(out, dir, x2, y2, z8, 0, 8, b_of(oy), b_of(oy) + 4, plane, tex);
+        else if (row != 0)
+            water_encoder::encode_part(out, dir, x2, y2, z8, (row >> 1) * 4, (row >> 1) * 4 + 4, b_of(oy), b_of(oy) + 4, plane, tex);
+    }
+}
+
+// A water cell's faces by octants (see above): h, x, y the cell in the input.
+static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block) {
     using namespace quad_encoding;
-    constexpr Direction sides[4] = {Direction::Front, Direction::Left, Direction::Back, Direction::Right};
-    const uint idx = h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x;
     const uint own = is_shaped(block) ? shape_octants(block) : 0;
-    const uint texture = block_table.water_texture;
+    const uint tex = block_table.water_texture;
+    const uint x2 = (x - 1) * 2, y2 = (y - 1) * 2, z8 = (h - 1) * 8;
+    uint levels[8];
+    water_levels_at(data, h, x, y, levels);
+    // this cell's water in an octant: from its bottom (z0) to z1; none: z1 <= z0
+    const auto top_of = [&](uint octant) {
+        if (own >> octant & 1)
+            return 0u;
+        const uint bottom = (octant >> 2) * 4;
+        return levels[octant] < bottom + 4 ? levels[octant] : bottom + 4;
+    };
+    const auto has_water = [&](uint octant) { return top_of(octant) > (octant >> 2) * 4; };
+
+    // top and bottom faces by column (ox, oy): the top of its highest water octant where air is above it (inside the
+    // octant below its top, or the octant above), at its height (tops_at: 0 none), the bottom of its lowest one where
+    // air is below
+    uint tops_at[4] = {0, 0, 0, 0}, bottoms = 0;
+    for (uint q = 0; q < 4; q++) {
+        const uint upper = q | 4, highest = has_water(upper) ? upper : has_water(q) ? q : 8;
+        if (highest != 8) {
+            const uint z1 = top_of(highest), octant_top = (highest >> 2) * 4 + 4;
+            bool open = z1 < octant_top;
+            if (!open) {
+                // at the octant's top: the octant above, this cell's upper one or the cell above's lower one
+                const octant_content above = highest == q ? octant_content{(own >> upper & 1) != 0, top_of(upper)}
+                                                          : content_at(data, h + 1, x, y, q);
+                open = !above.solid && above.top <= (highest == q ? 4u : 0u);
+            }
+            if (open)
+                tops_at[q] = z1;
+        }
+        // the lowest water octant: the lower one (a filled lower octant: the upper one's water stands on it)
+        if (has_water(q)) {
+            const octant_content below = content_at(data, h - 1, x, y, upper);
+            bottoms |= (!below.solid && below.top < BLOCK_HEIGHT_FULL) << q;
+        }
+    }
+    // the tops by height: the columns at each (components of a shape's water can have their own)
+    for (uint q = 0; q < 4; q++) {
+        const uint z = tops_at[q];
+        if (z == 0)
+            continue;
+        uint mask = 0;
+        for (uint r = q; r < 4; r++)
+            if (tops_at[r] == z) {
+                mask |= 1u << r;
+                tops_at[r] = 0;
+            }
+        encode_water_quarters(out, Direction::Up, x2, y2, z8, mask, z, tex);
+    }
+    encode_water_quarters(out, Direction::Down, x2, y2, z8, bottoms, 0, tex);
+
+    // the sides by quarters (2 columns along W, 2 rows up): each octant's water from where the neighbour's octant
+    // across doesn't cover it; a column's two rows one face where they meet, the two columns one where they're alike
+    constexpr Direction sides[4] = {Direction::Front, Direction::Left, Direction::Back, Direction::Right};
     for (const Direction d : sides) {
         const uint n = NORMAL_AXIS[d], t = n == X ? Y : X;
         const bool positive = NORMAL_POSITIVE[d];
-        const uint neighbour = data.get_idx(positive ? idx + AXIS_STEP[n] : idx - AXIS_STEP[n]);
-        // a solid block hides it all; a waterlogged one's water meets it (its filled octants hide the rest)
-        if (is_solid(neighbour) || (is_shaped(neighbour) && is_water(neighbour)))
-            continue;
-        const uint bottom = is_shaped(neighbour) ? 0 : water_side_bottom(level, neighbour);
-        const uint other = is_shaped(neighbour) ? shape_octants(neighbour) : 0;
-        // a column's range (z0..z1, 1/8 of a block; up to two, the rows not meeting)
+        const uint nh = h, nx = n == X ? (positive ? x + 1 : x - 1) : x, ny = n == Y ? (positive ? y + 1 : y - 1) : y;
         uint ranges[2][2][2], counts[2] = {0, 0};
         for (uint c = 0; c < 2; c++) {
-            // the column's octant along t: from the face's first corner along W
             const uint along = MERGE_VECTOR_W[d][t] > 0 ? VERTEX_OFFSETS[d][t] * 2 + c : VERTEX_OFFSETS[d][t] * 2 - 1 - c;
             for (uint r = 0; r < 2; r++) {
                 uint o[3];
@@ -301,14 +407,20 @@ static inline void encode_water_sides(uint64* __restrict& out, const array_3d<CH
                 o[t] = along;
                 o[Z] = r;
                 const uint octant = o[0] | o[1] << 1 | o[2] << 2;
-                if ((own >> octant & 1) || (other >> (octant ^ (1u << n)) & 1))
+                uint z0 = r * 4;
+                const uint z1 = top_of(octant);
+                if (z1 <= z0)
                     continue;
-                const uint z0 = bottom > r * 4 ? bottom : r * 4, z1 = level < r * 4 + 4 ? level : r * 4 + 4;
-                if (z0 >= z1)
+                const octant_content across = content_at(data, nh, nx, ny, octant ^ (1u << n));
+                if (across.solid)
                     continue;
-                if (counts[c] > 0 && ranges[c][counts[c] - 1][1] == z0)
+                if (across.top > z0)
+                    z0 = across.top;
+                if (z1 <= z0)
+                    continue;
+                if (counts[c] > 0 && ranges[c][counts[c] - 1][1] == z0) {
                     ranges[c][counts[c] - 1][1] = z1;
-                else {
+                } else {
                     ranges[c][counts[c]][0] = z0;
                     ranges[c][counts[c]][1] = z1;
                     counts[c]++;
@@ -319,7 +431,7 @@ static inline void encode_water_sides(uint64* __restrict& out, const array_3d<CH
                            (counts[0] < 2 || (ranges[0][1][0] == ranges[1][1][0] && ranges[0][1][1] == ranges[1][1][1]));
         for (uint c = 0; c < (alike ? 1u : 2u); c++)
             for (uint i = 0; i < counts[c]; i++)
-                water_encoder::encode_side_part(out, d, (x - 1) * 2, (y - 1) * 2, (h - 1) * 8, alike ? 0 : c, alike ? 2 : c + 1, ranges[c][i][0], ranges[c][i][1], texture);
+                water_encoder::encode_part(out, d, x2, y2, z8, alike ? 0 : c * 4, alike ? 8 : c * 4 + 4, ranges[c][i][0], ranges[c][i][1], 0, tex);
     }
 }
 }  // namespace shaped

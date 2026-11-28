@@ -75,29 +75,104 @@ static inline uint block_height(uint block) {
 // the level of water open to the air above (WATER_SURFACE_LEVEL in src/blocks.js)
 constexpr uint WATER_SURFACE_LEVEL = 7;
 
-// The level a cell's water is drawn at: its own. A waterlogged shaped block's has no level bits (always full): under
-// water or a solid block full; a source's at the surface (as world/waterFlow.js makes a source's); a flowing one's as
-// a flowing cell there would have it from the water beside it that isn't a shaped block's (sides: its 4 neighbours;
-// waterFlow.js's #shapeLevel): 6/8 beside a source or falling water, else one less than the highest.
+// the octants a block fills: a solid one all, a shaped one its shape's, others none
+static inline uint block_octants(uint block) {
+    return (block & 0x8000'0000u) ? 0xffu : is_shaped(block) ? shape_octants(block) : 0u;
+}
+
+// by face (0 -x, 1 +x, 2 -y, 3 +y, 4 -z, 5 +z), the octants of a cell at it
+constexpr uint FACE_OCTANTS[6] = {0x55, 0xaa, 0x33, 0xcc, 0x0f, 0xf0};
+
+// Whether water flows from a cell to its neighbour through the face between them (the source's face), by the open
+// octants on each side (the source's that hold its water): where an octant of both is open facing each other,
+// sideways water at most half a block deep (level) only through the lower half's (src/blocks.js: waterPassesOctants)
+static inline bool water_passes_octants(uint from, uint to, uint face, uint level) {
+    const uint out = from & FACE_OCTANTS[face], into = to & FACE_OCTANTS[face ^ 1];
+    const uint step = 1u << (face >> 1), facing = (face & 1) ? into << step : into >> step;
+    const uint reached = face < 4 && level <= BLOCK_HEIGHT_FULL / 2 ? 0x0fu : 0xffu;
+    return (out & facing & reached) != 0;
+}
+
+// the octants a block leaves open
+static inline uint open_octants(uint block) {
+    return ~block_octants(block) & 0xffu;
+}
+
+// The components of a cell's open octants (connected through faces; two touching only at an edge are apart), each a
+// mask, into components (at most 4); returns how many (src/blocks.js: OPEN_COMPONENTS)
+static inline uint open_components(uint octants, uint components[4]) {
+    uint count = 0;
+    for (uint left = ~octants & 0xffu; left != 0;) {
+        uint component = left & (0u - left);
+        for (uint grown = 0; grown != component;) {
+            grown = component;
+            for (uint o = 0; o < 8; o++)
+                if (grown >> o & 1)
+                    component |= ((1u << (o ^ 1)) | (1u << (o ^ 2)) | (1u << (o ^ 4))) & left;
+        }
+        components[count++] = component;
+        left &= ~component;
+    }
+    return count;
+}
+
+// the face of each side (sides: -y, -x, +y, +x) towards the cell
+constexpr uint SIDE_FACES[4] = {3, 1, 2, 0};
+
+// The water in a shaped block's cell by octant (levels: 1/8 of a block, 0 none), by the components of its open
+// octants: a waterlogged source's all, at the surface (full under a solid block or water reaching it from above);
+// flowing water's where it's fed: full where water above reaches it, else 6/8 beside a source or falling water
+// reaching it, or one less than the highest reaching it (a shaped block's flowing water beside it doesn't feed it, its
+// source does), and only with an open
+// octant below its level. sides: its 4 neighbours (src/blocks.js: shapeWaterLevels).
+static inline void shape_water_levels(uint block, uint above, const uint sides[4], uint levels[8]) {
+    for (uint o = 0; o < 8; o++)
+        levels[o] = 0;
+    if (!((block >> 30) & 1))
+        return;
+    uint components[4];
+    const uint count = open_components(shape_octants(block), components);
+    const bool above_water = (above >> 30) & 1;
+    for (uint c = 0; c < count; c++) {
+        const uint component = components[c];
+        const bool from_above = above_water && water_passes_octants(open_octants(above), component, 4, BLOCK_HEIGHT_FULL);
+        uint level = 0;
+        if (!((block >> 29) & 1)) {
+            level = (above & 0x8000'0000u) || from_above ? BLOCK_HEIGHT_FULL : WATER_SURFACE_LEVEL;
+        } else if (from_above) {
+            level = BLOCK_HEIGHT_FULL;
+        } else {
+            for (uint i = 0; i < 4; i++) {
+                const uint side = sides[i];
+                // a shape's flowing water (bit 29) doesn't feed it, a shape's source does
+                if (!((side >> 30) & 1) || (is_shaped(side) && ((side >> 29) & 1)) ||
+                    !water_passes_octants(open_octants(side), component, SIDE_FACES[i], block_height(side)))
+                    continue;
+                // a source (not flowing: bit 27, a shaped block's bit 29) or falling water (flowing and full): 6/8
+                const bool source = !((side >> (is_shaped(side) ? 29 : 27)) & 1), falling = !source && block_height(side) == BLOCK_HEIGHT_FULL;
+                const uint from = source || falling ? WATER_SURFACE_LEVEL - 1 : block_height(side) - 1;
+                if (from > level)
+                    level = from;
+            }
+            if (level <= BLOCK_HEIGHT_FULL / 2 && (component & 0x0f) == 0)
+                level = 0;
+        }
+        for (uint o = 0; o < 8; o++)
+            if (component >> o & 1)
+                levels[o] = level;
+    }
+}
+
+// The level a cell's water is drawn at: its own; a waterlogged shaped block's the highest of its octants'
+// (shape_water_levels; in or next to shaped blocks the meshers draw by octants, shaped.hpp)
 static inline uint water_level(uint block, uint above, const uint sides[4]) {
     if (!is_shaped(block))
         return block_height(block);
-    if ((above & 0x8000'0000u) || ((above >> 30) & 1))
-        return BLOCK_HEIGHT_FULL;
-    if (!((block >> 29) & 1))
-        return WATER_SURFACE_LEVEL;
-    uint level = 1;
-    for (uint i = 0; i < 4; i++) {
-        const uint side = sides[i];
-        // water (the liquid bit), not a shaped block's
-        if (!((side >> 30) & 1) || is_shaped(side))
-            continue;
-        // a source (not flowing, bit 27) or falling water (flowing and full): 6/8
-        const bool source = !((side >> 27) & 1), falling = !source && block_height(side) == BLOCK_HEIGHT_FULL;
-        const uint from = source || falling ? WATER_SURFACE_LEVEL - 1 : block_height(side) - 1;
-        if (from > level)
-            level = from;
-    }
+    uint levels[8], level = 0;
+    shape_water_levels(block, above, sides, levels);
+    for (uint o = 0; o < 8; o++)
+        if (levels[o] > level)
+            level = levels[o];
     return level;
 }
 
@@ -106,9 +181,10 @@ static inline bool is_water(uint block) {
     return (block >> 30) & 1;
 }
 
-// Water faces of a cell with water up to `level` (1/8 of a block). Top and bottom are drawn whole or not at all;
-// a side face is drawn from the height the neighbour covers up to the level (from 0 next to air or a plant, from
-// the neighbour's level next to lower water, not at all next to a solid block or water at least as high).
+// Water faces of a cell with water up to `level` (1/8 of a block), away from shaped blocks (in or next to them:
+// shaped.hpp, by octants). Top and bottom are drawn whole or not at all; a side face is drawn from the height the
+// neighbour covers up to the level (from 0 next to air or a plant, from the neighbour's level next to lower water, not
+// at all next to a solid block or water at least as high).
 
 static inline bool water_top_hidden(uint level, uint above) {
     return level == BLOCK_HEIGHT_FULL && (is_solid(above) || is_water(above));
@@ -125,52 +201,6 @@ static inline uint water_side_bottom(uint level, uint neighbour) {
     if (is_water(neighbour))
         return block_height(neighbour) < level ? block_height(neighbour) : level;
     return 0;
-}
-
-// by direction (Direction: up, front, left, back, right, down), the octants of a cell at its side: the lower half's,
-// the upper half's (sides only)
-constexpr uint WATER_SIDE_HALVES[6][2] = {{0, 0}, {0x03, 0x30}, {0x05, 0x50}, {0x0c, 0xc0}, {0x0a, 0xa0}, {0, 0}};
-
-// the halves (WATER_SIDE_HALVES) of a side where a cell's octants fill any quarter: left out of a water face there
-// (raising bottom or lowering top), else the water's face and the block's lie in one plane and flicker. A water face
-// is a whole block wide, so a half only partly filled (a stair's L) is left out whole.
-static inline void leave_out_halves(uint octants, uint dir, uint& bottom, uint& top) {
-    if ((octants & WATER_SIDE_HALVES[dir][0]) != 0 && bottom < BLOCK_HEIGHT_FULL / 2)
-        bottom = BLOCK_HEIGHT_FULL / 2;
-    if ((octants & WATER_SIDE_HALVES[dir][1]) != 0 && top > BLOCK_HEIGHT_FULL / 2)
-        top = BLOCK_HEIGHT_FULL / 2;
-}
-
-// the opposite side (Direction: front and back, left and right)
-constexpr uint OPPOSITE_SIDE[6] = {5, 3, 4, 1, 2, 0};
-
-// A water side face's range in 1/8 of a block: from where the neighbour covers it (water_side_bottom) up to `top`,
-// the level; left out the halves a shaped block fills there: a waterlogged block's own on that side, a shaped
-// neighbour's (without water) on its side towards it, as a wall's. Returns the bottom; top..bottom empty: nothing to
-// draw.
-static inline uint water_side(uint block, uint level, uint neighbour, uint dir, uint& top) {
-    uint bottom = water_side_bottom(level, neighbour);
-    top = level;
-    if (is_shaped(block))
-        leave_out_halves(shape_octants(block), dir, bottom, top);
-    if (is_shaped(neighbour) && !is_water(neighbour))
-        leave_out_halves(shape_octants(neighbour), OPPOSITE_SIDE[dir], bottom, top);
-    return bottom;
-}
-
-// whether the water's bottom face is drawn: not on what hides it, nor where a shape fills any of its plane: a
-// waterlogged block's lower half, the upper half of a shaped block below
-static inline bool water_bottom_shown(uint block, uint below) {
-    return !water_bottom_hidden(below) && !(is_shaped(block) && (shape_octants(block) & 0x0f) != 0) &&
-           !(is_shaped(below) && (shape_octants(below) & 0xf0) != 0);
-}
-
-// whether the water's top face is drawn: not under what hides it, nor full under a shaped block's lower half (any of
-// it), nor in a waterlogged block filling its lower half with the level at most half (all its water inside it)
-static inline bool water_top_shown(uint block, uint level, uint above) {
-    return !water_top_hidden(level, above) &&
-           !(level == BLOCK_HEIGHT_FULL && is_shaped(above) && (shape_octants(above) & 0x0f) != 0) &&
-           !(is_shaped(block) && (shape_octants(block) & 0x0f) == 0x0f && level <= BLOCK_HEIGHT_FULL / 2);
 }
 
 // a water face's level and bottom in the low byte of the face data (merged faces must match)
