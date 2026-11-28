@@ -118,7 +118,9 @@ the corner variant placed).
   only at an edge, a diagonal wall's sides, are apart), each with its own level (`shapeWaterLevels`, the same in the
   meshers): a source's all, flowing water's where it's fed (by plain water beside it or water above; shapes don't
   feed shapes sideways), and only with an open octant below the level; it goes on only through a wet component's
-  faces, and the meshers draw only wet components. Flowing water fills a submerged staircase, and dries up when
+  faces, and the meshers draw only wet components. A shape's flowing water doesn't feed another shape (its level isn't
+  stored, so it can't be followed from shape to shape): a slab floor under flowing water fills only next to plain water;
+  storing it is [shape-water-plane.md](shape-water-plane.md). Flowing water fills a submerged staircase, and dries up when
   nothing feeds it. A shape's
   flowing water has the level a flowing cell there would have from the water beside it that isn't a shape's
   (`#shapeLevel`; the meshers draw it at that level, `water_level`): a stream passes a slab as an ordinary cell, a row
