@@ -7,7 +7,7 @@ import { UIntExtWasmMesher } from "../mesh/uIntWasmMesher.js";
 import { Settings } from "../settings.js";
 import { Ticker } from "../ticker.js";
 import { perfDiff } from "../utils.js";
-import { BLOCK_LIGHT, blockShape, isShaped, MAX_BLOCK_ID } from "../blocks.js";
+import { BLOCK_LIGHT, blockOctants, MAX_BLOCK_ID } from "../blocks.js";
 import { pos3ToKey } from "../world/chunkEntry.js";
 import { BLOCK_LIGHT_MARGIN, LIGHT_MARGIN, Lighting } from "../world/lighting.js";
 import { SkyTops } from "../world/skyTops.js";
@@ -55,9 +55,9 @@ if (savedChunks !== null)
             skyTops.addTop(cx * CHUNK_SIZE, cy * CHUNK_SIZE, cz * CHUNK_SIZE + top);
 const lighting = Settings.light.enabled ? await Lighting.create(chunkDataLoader, skyTops) : null;
 
-/** what a block does to the light: solid (stops it), the block light it gives, a shaped one's shape */
+/** what a block does to the light: the octants it fills (all: solid, it stops it), the block light it gives */
 function lightKind(block) {
-    return (block >>> 31) | BLOCK_LIGHT[block & (MAX_BLOCK_ID - 1)] << 1 | (isShaped(block) ? blockShape(block) + 1 : 0) << 5;
+    return blockOctants(block) | BLOCK_LIGHT[block & (MAX_BLOCK_ID - 1)] << 8;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { MAX_BLOCK_ID, MAX_TEXTURES, meshTextureTable, SHAPE_OCTANTS } from "../blocks.js";
+import { MAX_BLOCK_ID, MAX_TEXTURES, meshTextureTable } from "../blocks.js";
 import { CHUNK_EXT_DATA_SIZE, ChunkDataExt } from "../chunk/extChunk.js";
 import { copyData, Resources } from "../utils.js";
 import { WASM } from "../wasm.js";
@@ -57,7 +57,6 @@ function writeTextureTable(exports, mem, cutout, cutoutBuried) {
     table.set(faces, 2);
     table.set(opaqueFaces, 2 + faces.length);
     new Uint8Array(mem.buffer, base + table.byteLength, MAX_TEXTURES).set(cutoutTextures);
-    new Uint8Array(mem.buffer, base + table.byteLength + MAX_TEXTURES, SHAPE_OCTANTS.length).set(SHAPE_OCTANTS);
 }
 
 export class UIntExtWasmMesher extends UIntMesher {

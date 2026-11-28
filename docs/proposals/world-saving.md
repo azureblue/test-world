@@ -30,8 +30,9 @@ same where it was played, without keeping old versions of the code in the reposi
 - The generator is chosen by name and seed (`Settings.world.generator`, `Settings.world.seed`, from the URL), made
   by `ChunkGeneratorFactory.createForName` (`src/gen/registry.js`), which also takes the path of a module whose
   `world(seed)` returns a generator (the test scenes).
-- A block value (`src/blocks.js`): bits 0..15 the id (from `blocks.json`), bit 16 cutout, bits 24..26 the height
-  (water levels), bit 27 flowing, bit 29 x-quads, bit 30 liquid, bit 31 solid cube. The id and the water bits are
+- A block value (`src/blocks.js`): bits 0..9 the id (from `blocks.json`), bit 14 cutout, bits 24..26 the height
+  (water levels), bit 27 flowing, bit 28 shaped, bit 29 x-quads, bit 30 liquid, bit 31 solid cube; a shaped block's
+  octants in bits 20..27 (shaped-blocks.md). The id, the water bits and the shape are
   state; the model and cutout bits follow from the id's definition.
 - Not saved state: the light (computed from the blocks), the sky tops (likewise), the meshes. The water flow's
   scheduled cells are state (`docs/proposals/water-flow.md`, next step 3).

@@ -50,7 +50,7 @@ void main() {
 
     // LIGHT_FALLOFF, LIGHT_SUN: Settings.light (WorldRenderer), as in cube_solid.vert
     float sky = 15.0f - float(a_in.y >> 10 & b1111);
-    float block = float(a_in.y >> 17 & b1111);
+    float block = float(a_in.y >> 16 & b1111);
     v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * LIGHT_SUN) * (7.0f / 15.0f)), block_brightness(block));
 
     vec3 pos = vec3(float(x), float(y), float(z)) + m_translation;

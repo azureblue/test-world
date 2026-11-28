@@ -40,26 +40,16 @@ constexpr uint SKY_DIAGONAL_STEP = 4;
 constexpr uint BLOCK_STEP = 3;
 constexpr uint BLOCK_DIAGONAL_STEP = 4;
 
-// a cell (cells, block_cells): bit 0 solid; a solid one's bits 1..4 the block light it gives (block_cells), an open
-// one's bits 1..7 its shape (src/blocks.js) + 1, 0 none. Emitters are cubes, shaped blocks aren't solid: the bits are
-// one or the other (a solid cell's are never read as a shape: no step goes into it).
-constexpr uint SOLID = 1;
-constexpr uint SHAPE_SHIFT = 1;
-constexpr uint SHAPE_BITS = 0x7fu << SHAPE_SHIFT;
-constexpr uint MAX_SHAPES = 64;
+// a cell (cells, block_cells): the octants of it its block fills (src/blocks.js: blockOctants), bit ox | oy << 1 |
+// oz << 2: SOLID all (it stops light), 0 none (open), a shaped block's (a slab) else
+constexpr uint SOLID = 0xff;
 // faces: -x, +x, -y, +y, -h, +h (a face's opposite: face ^ 1)
 constexpr uint FACE_XM = 0, FACE_XP = 1, FACE_YM = 2, FACE_YP = 3, FACE_HM = 4, FACE_HP = 5;
-// above a cell, something that covers it (a sideways step into it is dearer): solid or shaped
-constexpr uint COVERS = SOLID | SHAPE_BITS;
 
-// input, written once by the JS side (Lighting): by shape + 1 (0: no shape) and face, the quarters of the face its
-// octants leave open, bit qa | qb << 1 over the face's two other axes (in axis order), the same for a face and its
-// opposite: light crosses between two cells where the two faces have an open quarter in common
-static uint8 shape_open[MAX_SHAPES + 1][6];
-
-inline_always static uint cell_shape(uint cell) {
-    return (cell & SHAPE_BITS) >> SHAPE_SHIFT;
-}
+// input, written once by the JS side (Lighting): by a cell's octants and face, the quarters of the face they leave
+// open, bit qa | qb << 1 over the face's two other axes (in axis order), the same for a face and its opposite: light
+// crosses between two cells where the two faces have an open quarter in common (none for a solid cell's)
+static uint8 shape_open[256][6];
 
 constexpr uint MAX_LIGHT = 15;
 constexpr uint MAX_BLOCK_LIGHT = 15;
@@ -102,7 +92,7 @@ struct light_field {
         }
     }
 
-    // spreads the seeds' light through the open cells (bit 0 of cells: solid) and their open faces; steps sideways
+    // spreads the seeds' light through the cells that aren't solid and their open faces; steps sideways
     // into a cell under a block cost twice as much with under_block. SHAPED: some cells have a shape (without, the
     // steps don't look for them)
     template <bool SHAPED>
@@ -137,26 +127,27 @@ struct light_field {
     inline_always void spread_from(const uint8* cells, bool under_block, uint i, uint level) {
         const uint x = i % SZ, y = i / SZ % SZ, h = i / PL;
         const bool xm = x > 0, xp = x < SZ - 1, ym = y > 0, yp = y < SZ - 1, hm = h > 0, hp = h < SZ - 1;
-        auto open = [&](uint j) { return !(cells[j] & SOLID); };
+        auto open = [&](uint j) { return cells[j] != SOLID; };
         // no solid block, no shape: what an edge step passes and goes between
-        auto clear = [&](uint j) { return !(cells[j] & (SOLID | SHAPE_BITS)); };
+        auto clear = [&](uint j) { return cells[j] == 0; };
         auto reach = [&](uint j, uint cost) {
             if (level > cost && open(j))
                 raise(j, level - cost);
         };
         // a step with a sideways part: dearer into a cell under a block (nothing above the region's top)
         auto sideways = [&](uint j, uint cost, bool below_top) {
-            reach(j, under_block && below_top && (cells[j + PL] & COVERS) ? cost * 2 : cost);
+            // something above it covers it: solid or shaped
+            reach(j, under_block && below_top && cells[j + PL] != 0 ? cost * 2 : cost);
         };
         // through the face of the cell and the neighbour's opposite one: a quarter open in both
         auto through = [&](uint face, uint j) {
-            return !SHAPED || (shape_open[cell_shape(cells[i])][face] & shape_open[cell_shape(cells[j])][face ^ 1]) != 0;
+            return !SHAPED || (shape_open[cells[i]][face] & shape_open[cells[j]][face ^ 1]) != 0;
         };
         // to an edge neighbour past both cells beside the way (no light through two blocks touching at an edge)
-        const bool from_clear = !SHAPED || !(cells[i] & SHAPE_BITS);
+        const bool from_clear = !SHAPED || cells[i] == 0;
         auto diagonal = [&](int a, int b, bool side, bool below_top) {
             const uint j = i + a + b;
-            if (SHAPED ? from_clear && clear(i + a) && clear(i + b) && !(cells[j] & SHAPE_BITS) : open(i + a) && open(i + b)) {
+            if (SHAPED ? from_clear && clear(i + a) && clear(i + b) && clear(j) : open(i + a) && open(i + b)) {
                 if (side)
                     sideways(j, DIAGONAL, below_top);
                 else
@@ -205,10 +196,11 @@ struct light_field {
     }
 };
 
-// input, per region cell: bit 0 solid (stops light), the shape (SHAPE_SHIFT)
+// input, per region cell: its octants (SOLID stops light)
 static uint8 cells[VOLUME];
-// input, per block light region cell: bit 0 solid, then the block light it gives or the shape
+// input, per block light region cell: its octants, and the block light it gives (emitters are solid cubes)
 static uint8 block_cells[BLOCK_SIZE * BLOCK_SIZE * BLOCK_SIZE];
+static uint8 block_emits[BLOCK_SIZE * BLOCK_SIZE * BLOCK_SIZE];
 // input, per region column (y * SIZE + x): the lowest h of the cells that see the sky straight up (SIZE: none)
 static uint8 sky_from[PLANE];
 // output, per cell of the mesher's input ((h * OUT_SIZE + y) * OUT_SIZE + x): bits 0..3 the sky darkness (15 - sky
@@ -229,6 +221,10 @@ extern "C" export_name("block_cells") uint8* get_block_cells() {
     return block_cells;
 }
 
+extern "C" export_name("block_emits") uint8* get_block_emits() {
+    return block_emits;
+}
+
 extern "C" export_name("block_region_size") uint get_block_region_size() {
     return BLOCK_SIZE;
 }
@@ -246,7 +242,7 @@ extern "C" export_name("region_size") uint get_region_size() {
 }
 
 inline_always static bool is_solid(uint i) {
-    return cells[i] & SOLID;
+    return cells[i] == SOLID;
 }
 
 // whether a column beside (x, y) doesn't see the sky straight up at height h
@@ -315,13 +311,13 @@ extern "C" export_name("compute_block") uint compute_block(uint with_sky, uint s
         block.light[i] = 0;
     // the emitters' level in the open cells next to them (their face toward it open)
     for (uint i = 0; i < BV; i++) {
-        const uint emits = block_cells[i] & SOLID ? block_cells[i] >> 1 & 15 : 0;
+        const uint emits = block_emits[i];
         if (emits == 0)
             continue;
         const uint x = i % B, y = i / B % B, h = i / BP;
         // j: at the emitter's face (its own face toward the emitter is the opposite)
         auto seed = [&](uint j, uint face) {
-            if (!(block_cells[j] & SOLID) && shape_open[cell_shape(block_cells[j])][face ^ 1] != 0)
+            if (shape_open[block_cells[j]][face ^ 1] != 0)
                 block.seed(j, emits * UNITS);
         };
         if (x > 0)

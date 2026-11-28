@@ -19,7 +19,8 @@ void main() {
     uint y = (a_in_bits >> 7) & 0x7Fu;
     uint z = (a_in_bits >> 14) & 0x1FFu;
 
-    vec3 pos = vec3(float(x), float(y), float(z) * FRACT_UNIT) + m_translation;
+    // x, y in half blocks (faces by quarters next to shaped blocks)
+    vec3 pos = vec3(float(x) * 0.5f, float(y) * 0.5f, float(z) * FRACT_UNIT) + m_translation;
 
     gl_Position = cam_projection_view * vec4(pos, 1.0f);
 }

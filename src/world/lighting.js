@@ -1,4 +1,4 @@
-import { BLOCK_LIGHT, blockShape, isShaped, MAX_BLOCK_ID, MAX_SHAPES, SHAPE_OCTANTS } from "../blocks.js";
+import { BLOCK_LIGHT, blockOctants, isShaped, MAX_BLOCK_ID } from "../blocks.js";
 import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkDataLoader, posToKey3 } from "../chunk/chunk.js";
 import { Vec3 } from "../geom.js";
 import { Resources } from "../utils.js";
@@ -38,6 +38,7 @@ export class Lighting {
     #exports;
     #cells;
     #blockCells;
+    #blockEmits;
     #skyFrom;
     #out;
     /** chunk key -> whether it has a block giving light (emitters are rare: the block light pass only runs near them)
@@ -58,9 +59,10 @@ export class Lighting {
         const buffer = exports.memory.buffer;
         this.#cells = new Uint8Array(buffer, exports.cells(), SIZE ** 3);
         this.#blockCells = new Uint8Array(buffer, exports.block_cells(), BLOCK_SIZE ** 3);
+        this.#blockEmits = new Uint8Array(buffer, exports.block_emits(), BLOCK_SIZE ** 3);
         this.#skyFrom = new Uint8Array(buffer, exports.sky_from(), SIZE * SIZE);
         this.#out = new Uint8Array(buffer, exports.out(), OUT_SIZE ** 3);
-        new Uint8Array(buffer, exports.shape_open(), (MAX_SHAPES + 1) * 6).set(shapeOpenTable());
+        new Uint8Array(buffer, exports.shape_open(), 256 * 6).set(shapeOpenTable());
     }
 
     /**
@@ -87,14 +89,14 @@ export class Lighting {
             return null;
         let sky = false;
         if (!open) {
-            const shaped = this.#gatherCells(chunkPos, this.#cells, SIZE, RANGES);
+            const shaped = this.#gatherCells(chunkPos, this.#cells, null, SIZE, RANGES);
             // the chunk (with its border) solid: nothing to light
             if (this.#allSolid())
                 return null;
             sky = this.#exports.compute(shaped ? 1 : 0) !== 0;
         }
         if (emitters) {
-            const shaped = this.#gatherCells(chunkPos, this.#blockCells, BLOCK_SIZE, BLOCK_RANGES);
+            const shaped = this.#gatherCells(chunkPos, this.#blockCells, this.#blockEmits, BLOCK_SIZE, BLOCK_RANGES);
             return this.#exports.compute_block(open ? 0 : 1, shaped ? 1 : 0) ? this.#out : null;
         }
         return sky ? this.#out : null;
@@ -148,11 +150,13 @@ export class Lighting {
     }
 
     /**
-     * a region's cells (its size, the ranges of its margin): bit 0 solid, then a solid one's bits 1..4 the block light
-     * it gives, a shaped one's bits 1..7 its shape + 1 (mesh/cpp/light.cpp)
+     * a region's cells (its size, the ranges of its margin): the octants each fills (0xff solid, 0 open), and into emits
+     * (if given) the block light each gives (mesh/cpp/light.cpp)
+     * @param {Uint8Array} cells
+     * @param {Uint8Array | null} emits
      * @returns {boolean} whether there's a shaped block among them
      */
-    #gatherCells(chunkPos, cells, size, ranges) {
+    #gatherCells(chunkPos, cells, emits, size, ranges) {
         const idMask = MAX_BLOCK_ID - 1;
         let shaped = false;
         for (const [dz, [h0, h1, rh]] of ranges) {
@@ -165,11 +169,10 @@ export class Lighting {
                             let r = ((rh + h - h0) * size + ry + y - y0) * size + rx;
                             for (let x = x0; x < x1; x++, i++, r++) {
                                 const block = data[i];
-                                cells[r] = (block >>> 31) | BLOCK_LIGHT[block & idMask] << 1;
-                                if (isShaped(block)) {
-                                    cells[r] |= (blockShape(block) + 1) << 1;
-                                    shaped = true;
-                                }
+                                cells[r] = blockOctants(block);
+                                if (emits !== null)
+                                    emits[r] = BLOCK_LIGHT[block & idMask];
+                                shaped ||= isShaped(block);
                             }
                         }
                     }
@@ -185,7 +188,7 @@ export class Lighting {
         for (let h = start; h < start + OUT_SIZE; h++)
             for (let y = start; y < start + OUT_SIZE; y++)
                 for (let x = start, r = (h * SIZE + y) * SIZE + start; x < start + OUT_SIZE; x++, r++)
-                    if ((cells[r] & 1) === 0)
+                    if (cells[r] !== 0xff)
                         return false;
         return true;
     }
@@ -215,15 +218,14 @@ export class Lighting {
 }
 
 /**
- * The light pass's table (shape_open in mesh/cpp/light.cpp): by shape + 1 (0: no shape, all open) and face (-x, +x,
- * -y, +y, -z, +z), the quarters of the face the shape's octants leave open, bit qa | qb << 1 over the face's two other
- * axes in axis order. Light crosses between two cells where their faces have an open quarter in common.
- * @returns {Uint8Array} (MAX_SHAPES + 1) * 6
+ * The light pass's table (shape_open in mesh/cpp/light.cpp): by a cell's octants (0: open, all; 0xff: solid, none) and
+ * face (-x, +x, -y, +y, -z, +z), the quarters of the face the octants leave open, bit qa | qb << 1 over the face's two
+ * other axes in axis order. Light crosses between two cells where their faces have an open quarter in common.
+ * @returns {Uint8Array} 256 * 6
  */
 function shapeOpenTable() {
-    const table = new Uint8Array((MAX_SHAPES + 1) * 6);
-    for (let s = 0; s <= MAX_SHAPES; s++) {
-        const octants = s === 0 ? 0 : SHAPE_OCTANTS[s - 1];
+    const table = new Uint8Array(256 * 6);
+    for (let octants = 0; octants < 256; octants++) {
         for (let face = 0; face < 6; face++) {
             const axis = face >> 1, a = axis === 0 ? 1 : 0, b = axis === 2 ? 1 : 2;
             let open = 0;
@@ -232,7 +234,7 @@ function shapeOpenTable() {
                 if (!(octants >> octant & 1))
                     open |= 1 << q;
             }
-            table[s * 6 + face] = open;
+            table[octants * 6 + face] = open;
         }
     }
     return table;

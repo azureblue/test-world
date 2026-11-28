@@ -1,7 +1,7 @@
 #version 300 es
 
 // 
-//         zzzzzzzzzyyyyyyyxxxxxxx
+//         zzzzzzzzzyyyyyyyxxxxxxx    (x, y in half blocks, z in 1/8)
 //nnntttt       yyyyyyyyyxxxxxxxxx
 //10987654321098765432109876543210
 layout (location = 0) in uvec2 a_in;
@@ -34,7 +34,8 @@ void main() {
 
     float m_x = float(a_in_aux_bits & 0x1FFu) * FRACT_UNIT;
     float m_y = float(a_in_aux_bits >> 9 & 0x1FFu) * FRACT_UNIT;
-    vec3 pos = vec3(float(x), float(y), float(z) * FRACT_UNIT) + m_translation;
+    // x, y in half blocks (faces by quarters next to shaped blocks)
+    vec3 pos = vec3(float(x) * 0.5f, float(y) * 0.5f, float(z) * FRACT_UNIT) + m_translation;
 
     gl_Position = cam_projection_view * vec4(pos, 1.0f);
 

@@ -26,34 +26,53 @@ are its cube: two matching slabs make the full block (`PLANKS_SLAB` + `PLANKS_SL
 
 ### Bits
 
-The block value has no 8 free bits: ids take bits 0..9, the mesher's input puts the cells' light into bits 10..22
-(apart from the cutout bit 16), water uses bits 24..27. So a cell keeps a shape **index**, not the mask, and the
-masks are a table (`SHAPE_OCTANTS` in `src/blocks.js`, written into the meshers' block table):
+The octants mask is in the block value itself, bits 20..27: every combination of octants is a shape (1..254). The bits
+around the id were rearranged for it to be one run:
 
-- bit 28: shaped (the model's bit, like solid, liquid, x-quads);
-- bits 23..27: the shape index's low 5 bits, bit 16 its 6th: 64 shapes. Shaped blocks have no water (no
-  waterlogging) and no cutout textures, so they share the water's level and flowing bits and the cutout bit.
+| bits | stored block | the meshers' input |
+|---|---|---|
+| 0..9 | block id (below `MAX_BLOCK_ID`) | the same |
+| 10..13 | — | sky darkness |
+| 14 | cutout (a cube) | the same |
+| 15 | — | — |
+| 16..19 | — | block light |
+| 20..27 | the octants (a shaped block) / water: 24..26 the level, 27 flowing | the same |
+| 28..31 | shaped, x-quads (a waterlogged shape's water flowing), liquid, solid | the same |
 
-46 shapes: slabs (2), vertical slabs (4), stairs (8: 4 directions, upright or upside down), corner stairs (32: each
-stair's direction kept with its corner, outer or inner towards one of the 2 directions across, so a corner goes back
-to straight when its neighbour goes). The shape is part of the block's saved state (`blockState`), so no save format
-change: older saves have no shaped blocks.
+The light's sums of 4 cells carry into bits 14..15 and 20..21, but only after `LIGHT_BITS` masks the cells, so those
+input bits hold block bits. A shaped block has no water level and no cutout textures, so its bits share theirs.
+
+A shape is only its octants: stairs, corners and slabs by name are `SHAPES` (`STAIRS_X1_OUTER_Y0`: rising +x, an outer
+corner towards -y; corners of stairs facing different ways can be the same octants). The shape is part of the block's
+saved state (`blockState`); saves of format 2 had a shape index (46 shapes, bits 23..27 and 16) and stairs kinds,
+converted when read (`save/format.js`: a stairs kind is its material's slab kind).
+
+### Items and variants
+
+A material has two items: its block (a cube, not shaped) and its shaped item, the slab kind (`PLANKS_SLAB`, model
+`"slab"`, marked in the item bar and the inventory). A shaped item places a piece of its **variant**: slab, vertical
+slab, stairs, outer corner, inner corner, octant (`VARIANTS`), each slot of the item bar its own (saved with the bar:
+`"PLANKS_SLAB:stairs"`). Chosen in the inventory (a shaped item clicked shows its variants, each clicked or dragged onto
+the bar) or with `controls.variant` (V: the selected slot's next one). Placing chooses only the piece's orientation, by
+where it's aimed at, never another variant: stairs don't turn into corners by the stairs around them (a corner is
+the corner variant placed).
 
 ### What it touches
 
-- **blocks.json**: model `"slab"` or `"stairs"`, the material's textures; a slab's `"full"`: the block two make.
+- **blocks.json**: model `"slab"` (the shaped item), the material's textures, `"full"`: the block all octants make.
 - **Mesher**: shaped blocks aren't solid cubes: the greedy mesher and the face culling stay as they are, the faces
   next to a shaped block are drawn. A shaped block's faces are drawn by quarters of a block face (an octant's face),
   merged within their plane (a slab's top is one quad), into the solid output: the same shader. The solid vertex gets
   a half-block bit per axis (bits 61..63) and texture coordinates in half blocks, taken from where the face is in the
   cell, so a half face shows its half of the texture. Faces between octants, and against full solid neighbours or
   neighbours' octants, are left out.
-- **Light** (`mesh/cpp/light.cpp`): a shaped block's cell is lit, and light crosses a face between two cells where a
-  quarter of it is open on both sides (`shape_open`, by shape and face): a slab roof shades what's under it, light
+- **Light** (`mesh/cpp/light.cpp`): a cell of the light pass is its octants (0 open, 0xff solid; emitters' light in
+  their own array). A shaped block's cell is lit, and light crosses a face between two cells where a quarter of it is
+  open on both sides (`shape_open`, by octants and face): a slab roof shades what's under it, light
   passes over a bottom slab and under a top one, a ceiling of bottom and top slabs staggered is closed (their open
   halves don't meet). The steps to edge neighbours only go between cells without shapes. The sky light falls straight down through a shaped block only with its top and bottom open (a
   vertical slab); a bottom slab's own cell sees the sky. Exact for shapes whose empty octants are connected (all of
-  slabs and stairs).
+  slabs and stairs; not, say, two octants diagonally apart: light in one part of the cell is in all of it).
 - **AO**: a slab shades the blocks around it by its octants touching their faces' corners: near a slab a block's
   face has its AO and light by half-block cells at its corners (`face_ao`), elsewhere by cells (the same values). A
   top slab set into a floor shades the walls over it like a block; a bottom slab beside a wall doesn't shade the
@@ -71,20 +90,43 @@ change: older saves have no shaped blocks.
   `walk.stepHeight` under the feet, they follow it down at most as much as the move (deeper: a fall). Stairs, a step
   of 0.5 every 0.5, are one slope either way. A wall stops the move, not the walking speed.
 - **Ray cast**: a shaped cell stops the ray where it hits one of its octants (the face hit, its normal).
-- **Placement** (`interaction.js`):
-  - slab: a half of the cell by where the face it's placed on is aimed at (`slabShapeAt`): the middle, the half
-    against the face (on a top face the bottom half, on a bottom face the top one, on a side a vertical slab against
-    it); within a quarter block of an edge, the half towards the nearest edge (a side's lower band: a bottom slab).
-    Onto a slab of the same kind (its inner face, or in the cell the new one goes to), its missing half (the full
-    block);
-  - stairs (`stairsShapeAt`): rising away from the player, along the horizontal axis it looks along the most;
-    upside down placed on a bottom face or a side's upper half. Corners from the neighbouring stairs
-    (`stairsCorner`, Minecraft's rules): behind a stair stairs the same way up rising across make it an outer corner
-    (the upper step's quarter towards both), in front of it an inner one (the three quarters towards either), unless a
-    stair like it goes on on that side. With every block placed or broken the stairs there and next to it are
-    recomputed.
-- **Smaller**: the block outline (the shape's box), particles collide with octants, the inventory icon draws the shape
-  by octants (stairs rising to the back), water treats shaped blocks as walls.
+- **Placement** (`interaction.js`): a piece goes into the cell in front of the face aimed at (the point just past the
+  face: a shaped block's own inner face, a slab's top, is its cell), its octants by where it's aimed at, the octant
+  o the point is in (`pieceOctants`):
+  - slab (horizontal): the lower or upper half, o's (on a top face the lower, on a bottom face the upper, on a side the
+    one aimed at);
+  - vertical slab: on a side the half against it; on a top or bottom face the half o is in along the horizontal axis
+    the point is further off the face's middle;
+  - octant: o;
+  - stairs: rising away from the player, along the horizontal axis it looks along the most;
+  - outer corner: the upper step's quarter o's (horizontally: on a side, against it at the aimed side along it); inner
+    corner: the three quarters around it;
+  - stairs and corners upright on a top face, upside down on a bottom face, on a side by the half aimed at.
+
+  Into a shaped block of the same kind the piece's octants are added (all 8: the full block; nothing new: nothing
+  placed); into another block nothing. So a slab on a slab's top makes the block, stairs on it add their step, octants
+  build any shape.
+- **Water** (waterlogging): a shaped block with the liquid bit holds full water in the rest of its cell (its level
+  bits are the shape's: `blockHeight` reads it as full), a source, or flowing with bit 29 (a shaped block is never a
+  plant: `isXQuads` leaves it out); its state, saved, has both bits. Water used on a slab or stairs waterlogs them
+  (a source); placing them into water does too, keeping the water's kind (flowing stays flowing: no new source);
+  broken they leave the water. The water flow fills a slab or stairs like any cell, through the faces its shape
+  leaves open (`closedFaces`, theirs and the neighbour's): flowing water fills a submerged staircase, and dries up
+  when nothing feeds it. Its water reaches the cells beside and under it only through those faces too. A shape's
+  flowing water has the level a flowing cell there would have from the water beside it that isn't a shape's
+  (`#shapeLevel`; the meshers draw it at that level, `water_level`): a stream passes a slab as an ordinary cell, a row
+  of slabs doesn't carry water on and on. Shaped blocks are ground, wet or dry (`holdsWater`: water on a slab or
+  stairs spreads as on a block, down a staircase, filling them). The
+  meshers draw its water like a plant's in water: at the surface level under the open sky, as a source's. Any water's
+  faces leave out where a shape fills their plane (else two faces in one plane, flickering): a waterlogged block's
+  own halves on a side, a dry shaped neighbour's half towards it (as a wall), no bottom face over a top slab's upper
+  half, no full top face under a bottom slab's lower half, no top face in a stair or slab whose lower half holds all
+  its water (level at most half). In or beside a shaped block a water cell's sides are drawn by quarters
+  (`shaped::encode_water_sides`: a quarter shows where neither shape fills it and no water meets it), so a stair's
+  open quarter shows its water; water vertices have x, y in half blocks for it. (A depth offset for the water instead
+  cracked its silhouettes, the offset huge at grazing angles; insetting the water faces cracked their edges.)
+- **Smaller**: the block outline (the shape's box), particles collide with octants, the icons draw a variant by its
+  octants (`VARIANT_ICONS`: stairs rising to the back).
 
 Vertical slabs (`SLAB_X0`, `SLAB_X1`, `SLAB_Y0`, `SLAB_Y1`) and stairs (`STAIRS_X0` .. `STAIRS_Y1_DOWN`) needed only
 their octants and the placement: the meshers, collision, light and the ray cast take any shape. A stair's side is an L
@@ -99,5 +141,6 @@ blend across cells only knows whole faces.
    slabs.
 2. Stairs: the shapes, placement by facing; the meshers, collision and the ray cast need nothing new. Done.
 3. Corner stairs. Done; a staircase's turn can show a small AO seam where its corner meets the stairs beside it.
+4. Any octants: the mask in the block, a shaped item's variants (slab, stairs, corners, octant), pieces merged. Done.
 
 AO and light with shaped blocks are done (after step 1).

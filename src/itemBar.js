@@ -1,4 +1,4 @@
-import { BLOCK_IDS, blockOctants, getBlockById, isLiquid, isShaped, isXQuads, SHAPES, withShape } from "./blocks.js";
+import { BLOCK_IDS, blockOctants, getBlockById, isLiquid, isShaped, isXQuads, VARIANT_ICONS, VARIANT_LABELS, VARIANTS, withShape } from "./blocks.js";
 
 const ICON_SIZE = 48;
 /** a drag this close to the bar (pixels) drops onto its nearest slot */
@@ -8,8 +8,10 @@ export const ITEM_BAR_SLOTS = 10;
 
 /**
  * The bar of blocks at the bottom of the screen: one slot is selected (mouse wheel, number keys) and its block is the
- * one placed; a slot can be empty. Icons are drawn from the block textures: a small isometric cube from the top and
- * side textures (a shaped block's octants: a slab's half, stairs), a flat tile for plants.
+ * one placed; a slot can be empty. A shaped item (a slab kind: marked) has a variant, the piece it places (VARIANTS:
+ * slab, stairs, corners, an octant), changed with controls.variant or in the inventory. Icons are drawn from the block
+ * textures: a small isometric cube from the top and side textures (a shaped item's variant by its octants), a flat
+ * tile for plants.
  *
  * While editable (the inventory open) a slot is selected by a click, and the slots take blocks dragged onto them or
  * near (the nearest slot, lit): from the inventory, or another slot (the two swap); a slot dragged away from the bar
@@ -18,6 +20,8 @@ export const ITEM_BAR_SLOTS = 10;
 export class ItemBar {
     /** @type {number[]} by slot, EMPTY for an empty one */
     #blocks = new Array(ITEM_BAR_SLOTS).fill(BLOCK_IDS.EMPTY);
+    /** @type {string[]} by slot, a shaped item's variant (VARIANTS), "" for others */
+    #variants = new Array(ITEM_BAR_SLOTS).fill("");
     /** @type {HTMLElement[]} */
     #slots = [];
     #bar;
@@ -25,7 +29,7 @@ export class ItemBar {
     #selected = 0;
     #textures;
     #tileSize;
-    /** what's being dragged: a block, and the slot it's dragged from (-1: from the inventory) */
+    /** what's being dragged: a block, its variant, and the slot it's dragged from (-1: from the inventory) */
     #dragged = null;
     /** the slot a drag would drop onto (lit), -1: none */
     #target = -1;
@@ -49,7 +53,7 @@ export class ItemBar {
             slot.addEventListener("dragstart", (e) => {
                 if (this.#blocks[i] === BLOCK_IDS.EMPTY)
                     return e.preventDefault();
-                this.startDrag(e, this.#blocks[i], i);
+                this.startDrag(e, this.#blocks[i], i, this.#variants[i]);
             });
             slot.addEventListener("dragend", () => this.endDrag());
             slot.addEventListener("click", () => this.select(i));
@@ -70,6 +74,18 @@ export class ItemBar {
         return this.#blocks[this.#selected];
     }
 
+    /** the selected slot's variant (VARIANTS), "" if it isn't a shaped item */
+    get variant() {
+        return this.#variants[this.#selected];
+    }
+
+    /** the selected slot's next variant, if it's a shaped item */
+    nextVariant() {
+        const i = this.#selected, v = this.#variants[i];
+        if (v !== "")
+            this.set(i, this.#blocks[i], VARIANTS[(VARIANTS.indexOf(v) + 1) % VARIANTS.length]);
+    }
+
     get size() {
         return ITEM_BAR_SLOTS;
     }
@@ -79,16 +95,19 @@ export class ItemBar {
         return this.#selected;
     }
 
-    /** the blocks' names by slot, "" for an empty one */
+    /** the blocks' names by slot ("NAME:variant" for a shaped item), "" for an empty one */
     get names() {
-        return this.#blocks.map(b => b === BLOCK_IDS.EMPTY ? "" : getBlockById(b).name);
+        return this.#blocks.map((b, i) => b === BLOCK_IDS.EMPTY ? "" : getBlockById(b).name + (this.#variants[i] ? `:${this.#variants[i]}` : ""));
     }
 
-    /** @param {string[]} blockNames keys of BLOCK_IDS by slot; unknown ones, "" and the slots after them empty */
+    /**
+     * @param {string[]} blockNames keys of BLOCK_IDS by slot, a shaped item's with its variant ("NAME:variant", a slab
+     *   without); unknown ones and "" empty
+     */
     set names(blockNames) {
         for (let i = 0; i < ITEM_BAR_SLOTS; i++) {
-            const name = blockNames[i];
-            this.set(i, name in BLOCK_IDS ? BLOCK_IDS[name] >>> 0 : BLOCK_IDS.EMPTY);
+            const [name, variant] = (blockNames[i] ?? "").split(":");
+            this.set(i, Object.hasOwn(BLOCK_IDS, name) ? BLOCK_IDS[name] >>> 0 : BLOCK_IDS.EMPTY, variant);
         }
     }
 
@@ -115,16 +134,20 @@ export class ItemBar {
      * Puts a block into a slot.
      * @param {number} index
      * @param {number} block as placed (unsigned), EMPTY to empty the slot
+     * @param {string} [variant] a shaped item's (VARIANTS; a slab if not one of them)
      */
-    set(index, block) {
+    set(index, block, variant) {
+        variant = !isShaped(block) ? "" : VARIANTS.includes(variant) ? variant : "slab";
         this.#blocks[index] = block;
+        this.#variants[index] = variant;
         const slot = this.#slots[index];
         const key = document.createElement("span");
         key.className = "item-bar-key";
         key.textContent = String((index + 1) % 10);
         const empty = block === BLOCK_IDS.EMPTY;
-        slot.replaceChildren(...(empty ? [] : [drawIcon(block, this.#textures, this.#tileSize)]), key);
-        slot.title = empty ? "" : blockLabel(getBlockById(block).name);
+        slot.replaceChildren(...(empty ? [] : [drawIcon(block, this.#textures, this.#tileSize, variant)]), key);
+        slot.classList.toggle("shaped", variant !== "");
+        slot.title = empty ? "" : itemLabel(block, variant);
         slot.draggable = !empty;
         if (index === this.#selected)
             this.#label.textContent = slot.title;
@@ -150,9 +173,10 @@ export class ItemBar {
      * @param {DragEvent} e
      * @param {number} block
      * @param {number} [fromSlot] the slot it's dragged from, -1: not from the bar
+     * @param {string} [variant] a shaped item's (VARIANTS)
      */
-    startDrag(e, block, fromSlot = -1) {
-        this.#dragged = { block, fromSlot };
+    startDrag(e, block, fromSlot = -1, variant = "") {
+        this.#dragged = { block, fromSlot, variant };
         // some browsers start a drag only with data
         e.dataTransfer.setData("text/plain", getBlockById(block).name);
         e.dataTransfer.effectAllowed = "move";
@@ -184,12 +208,12 @@ export class ItemBar {
         if (this.#dragged === null)
             return;
         e.preventDefault();
-        const { block, fromSlot } = this.#dragged;
+        const { block, fromSlot, variant } = this.#dragged;
         const index = this.#slotNear(e.clientX, e.clientY);
         if (index >= 0) {
             if (fromSlot >= 0)
-                this.set(fromSlot, this.#blocks[index]);
-            this.set(index, block);
+                this.set(fromSlot, this.#blocks[index], this.#variants[index]);
+            this.set(index, block, variant);
         } else if (fromSlot >= 0) {
             this.set(fromSlot, BLOCK_IDS.EMPTY);
         }
@@ -219,6 +243,16 @@ export class ItemBar {
     }
 }
 
+/**
+ * An item's name: the block's, a shaped item's its full block's and its variant ("Planks stairs")
+ * @param {number} block
+ * @param {string} [variant] a shaped item's (VARIANTS)
+ */
+export function itemLabel(block, variant = "") {
+    const { name, full } = getBlockById(block);
+    return variant === "" ? blockLabel(name) : `${blockLabel(full ?? name)} ${VARIANT_LABELS[variant]}`;
+}
+
 /** "DIRT_GRASS" -> "Dirt grass" */
 export function blockLabel(name) {
     const words = name.toLowerCase().replace(/_\d+$/, "").split("_");
@@ -230,9 +264,10 @@ export function blockLabel(name) {
  * @param {number} block
  * @param {import("./blockTextures.js").Pixels[]} layers
  * @param {number} tileSize
+ * @param {string} [variant] a shaped item's (VARIANTS): its piece drawn
  * @returns {HTMLCanvasElement}
  */
-export function drawIcon(block, layers, tileSize) {
+export function drawIcon(block, layers, tileSize, variant = "slab") {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = ICON_SIZE;
     const ctx = canvas.getContext("2d");
@@ -278,9 +313,9 @@ export function drawIcon(block, layers, tileSize) {
         box(0, 0, 0, 1);
         return canvas;
     }
-    // a shaped block by its octants, the far ones first (the back, high x; the front, high y, and the top nearer); stairs
-    // rising towards the back
-    const shape = getBlockById(block).model === "stairs" ? withShape(block, SHAPES.STAIRS_X1) : block;
+    // a shaped item's piece by its octants, the far ones first (the back, high x; the front, high y, and the top nearer);
+    // stairs rising towards the back
+    const shape = withShape(block, VARIANT_ICONS[variant] ?? VARIANT_ICONS.slab);
     const octants = [0, 1, 2, 3, 4, 5, 6, 7].filter(o => blockOctants(shape) >> o & 1)
         .map(o => [(o & 1) / 2, (o >> 1 & 1) / 2, (o >> 2 & 1) / 2])
         .sort((a, b) => (a[1] + a[2] - a[0]) - (b[1] + b[2] - b[0]));

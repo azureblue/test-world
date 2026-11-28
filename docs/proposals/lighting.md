@@ -202,14 +202,15 @@ Light is never stored, so it can't go stale:
 | Bits | Holds |
 |---|---|
 | 10..13 | Sky darkness: 15 − sky light. |
-| 17..20 | Block light. |
+| 16..19 | Block light. |
 
 - Data without light (all 0) is full sky light, so chunks in the open sky need no writes, and the main mesher (no light
   yet) draws as before.
-- Block ids are below `MAX_BLOCK_ID` (1024), so bits 10..15 are 0 in block values (16 is the cutout bit).
-  `decode_block_id` masks with `MAX_BLOCK_ID - 1`.
-- Each field has 2 zero bits above it, so the lights of 4 cells add up with one AND per cell and no unpacking: the
-  sums in 10..15 and 17..22 (up to 60 each).
+- Block ids are below `MAX_BLOCK_ID` (1024), so bits 10..13 and 16..19 are 0 in block values (14 holds the cutout
+  bit, 20..27 a shaped block's octants: shaped-blocks.md). `decode_block_id` masks with
+  `MAX_BLOCK_ID - 1`.
+- Each field has 2 bits above it that the AND with `LIGHT_BITS` clears, so the lights of 4 cells add up with one AND per
+  cell and no unpacking: the sums in 10..15 and 16..21 (up to 60 each).
 - The light pass's output byte: bits 0..3 the sky darkness, 4..7 the block light.
 
 **Smooth light per vertex** (`corner_light`):

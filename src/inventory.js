@@ -1,14 +1,17 @@
-import { BLOCK_IDS, getBlockById } from "./blocks.js";
-import { blockLabel, drawIcon, ItemBar } from "./itemBar.js";
+import { BLOCK_IDS, getBlockById, isShaped, VARIANTS } from "./blocks.js";
+import { drawIcon, ItemBar, itemLabel } from "./itemBar.js";
 
 /**
  * Every block that can be placed, over the game (Settings.controls.inventory): dragged onto the item bar's slots, or
- * clicked to put it into the selected slot; a slot dragged off the bar onto it is emptied. The name of the block
- * hovered shows over the bar.
+ * clicked to put it into the selected slot; a slot dragged off the bar onto it is emptied. A shaped item (marked)
+ * clicked opens its variants (the pieces it places: slab, stairs, corners, an octant), each dragged or clicked the same.
+ * The name of the item hovered shows over the bar.
  */
 export class Inventory {
     #root;
     #itemBar;
+    /** the variants of the shaped item clicked, under it (hidden: none) */
+    #variants;
 
     /**
      * @param {HTMLElement} container
@@ -20,29 +23,51 @@ export class Inventory {
         this.#itemBar = itemBar;
         const grid = document.createElement("div");
         grid.className = "inventory-grid";
+        // an item: dragged onto the bar, or clicked (a shaped one without a variant: its variants shown)
+        const item = (block, variant, onClick) => {
+            const element = document.createElement("div");
+            element.className = "item-bar-slot";
+            element.classList.toggle("shaped", isShaped(block));
+            element.draggable = true;
+            element.append(drawIcon(block, textures, tileSize, variant || "slab"));
+            element.addEventListener("dragstart", (e) => itemBar.startDrag(e, block, -1, variant || "slab"));
+            element.addEventListener("dragend", () => itemBar.endDrag());
+            element.addEventListener("click", (e) => {
+                e.stopPropagation();
+                onClick(element);
+            });
+            element.addEventListener("mouseenter", () => itemBar.hint(itemLabel(block, variant)));
+            element.addEventListener("mouseleave", () => itemBar.hint(null));
+            return element;
+        };
+        this.#variants = document.createElement("div");
+        this.#variants.className = "inventory-variants";
+        this.#variants.hidden = true;
         for (const block of Object.values(BLOCK_IDS)) {
-            const { name, model } = getBlockById(block);
-            if (model === "none")
+            if (getBlockById(block).model === "none")
                 continue;
-            const item = document.createElement("div");
-            item.className = "item-bar-slot";
-            item.draggable = true;
-            item.append(drawIcon(block, textures, tileSize));
-            item.addEventListener("dragstart", (e) => itemBar.startDrag(e, block));
-            item.addEventListener("dragend", () => itemBar.endDrag());
-            item.addEventListener("click", () => itemBar.set(itemBar.selected, block));
-            item.addEventListener("mouseenter", () => itemBar.hint(blockLabel(name)));
-            item.addEventListener("mouseleave", () => itemBar.hint(null));
-            grid.append(item);
+            if (!isShaped(block)) {
+                grid.append(item(block, "", () => {
+                    itemBar.set(itemBar.selected, block);
+                    this.#variants.hidden = true;
+                }));
+                continue;
+            }
+            grid.append(item(block, "", (element) => this.#showVariants(element, VARIANTS.map(v => item(block, v, () => {
+                itemBar.set(itemBar.selected, block, v);
+                this.#variants.hidden = true;
+            })))));
         }
         const title = document.createElement("h2");
         title.textContent = "Inventory";
         const hint = document.createElement("p");
         hint.textContent = "Drag a block onto the bar, or click it for the selected slot; drag a slot off the bar to " +
-            "empty it. E or Esc: back to the game.";
+            "empty it. A marked block is shaped: click it for its pieces (V in the game: the next one). E or Esc: back " +
+            "to the game.";
         const panel = document.createElement("div");
         panel.className = "menu-panel inventory-panel";
-        panel.append(title, grid, hint);
+        panel.append(title, grid, this.#variants, hint);
+        panel.addEventListener("click", () => this.#variants.hidden = true);
         this.#root = document.createElement("div");
         this.#root.className = "menu-screen menu-overlay inventory";
         this.#root.append(panel);
@@ -64,6 +89,17 @@ export class Inventory {
 
     hide() {
         this.#root.hidden = true;
+        this.#variants.hidden = true;
         this.#itemBar.editable = false;
+    }
+
+    /** a shaped item's variants (items) under it */
+    #showVariants(element, items) {
+        const menu = this.#variants;
+        menu.replaceChildren(...items);
+        menu.hidden = false;
+        const panel = menu.offsetParent.getBoundingClientRect(), r = element.getBoundingClientRect();
+        menu.style.left = `${r.left - panel.left}px`;
+        menu.style.top = `${r.bottom - panel.top + 4}px`;
     }
 }

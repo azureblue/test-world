@@ -15,13 +15,13 @@ export class Block {
     /**
      * @param {number} id
      * @param {string} name
-     * @param {string} model "none", "cube" (a solid cube), "liquid", "x_quads" (plants), "slab" or "stairs" (shaped blocks,
-     *   docs/proposals/shaped-blocks.md)
+     * @param {string} model "none", "cube" (a solid cube), "liquid", "x_quads" (plants), "slab" (a shaped block: any
+     *   octants, docs/proposals/shaped-blocks.md; the item placing slabs, stairs, corners, octants)
      * @param {number[]} textureIds texture layers by face: up, front, left, back, right, down (the mesher's Direction)
      * @param {number[] | null} cutoutTextureIds a cube's textures with holes (alpha 0), by face, used instead with
      *   Settings.render.cutoutLeaves: its faces are alpha tested, and it doesn't hide the faces next to it
      * @param {number} light the block light it gives, 0..15 (docs/proposals/lighting.md)
-     * @param {string | null} full a slab's full block: two of its halves make it (a name in blocks.json)
+     * @param {string | null} full a shaped block's full block: its octants all filled make it (a name in blocks.json)
      */
     constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null) {
         this.#id = id;
@@ -67,30 +67,32 @@ export class Block {
     }
 }
 
-// A block value: bit 31 solid cube, bit 30 liquid, bit 29 x-quads (plants), bit 28 shaped (slabs), bit 27 flowing
-// (water that isn't a source, see world/waterFlow.js), bits 24..26 the height in 1/8 of a block (0 meaning full: water
-// levels; see mesh/cpp/blocks.hpp), bit 16 cutout (a cube with cutout textures), bits 0..15 the block id. A plant in
-// water (waterlogged) is the plant with the liquid bit, the water level and maybe the flowing bit: it's water for
-// everything that checks isLiquid. A shaped block has no water and no cutout textures: bits 23..27 are its shape's low
-// 5 bits, bit 16 the 6th (SHAPE_OCTANTS).
+// A block value: bit 31 solid cube, bit 30 liquid, bit 29 x-quads (plants), bit 28 shaped (slabs, stairs, ...), bit 27
+// flowing (water that isn't a source, see world/waterFlow.js), bits 24..26 the height in 1/8 of a block (0 meaning full:
+// water levels; see mesh/cpp/blocks.hpp), bit 14 cutout (a cube with cutout textures), bits 0..9 the block id (the
+// meshers' input has the light in bits 10..13 and 16..19). A plant in water (waterlogged) is the plant with the liquid
+// bit, the water level and maybe the flowing bit: it's water for everything that checks isLiquid. A shaped block has no
+// water level: bits 20..27 are the octants it fills (blockOctants). With the liquid bit it's waterlogged: full water in
+// the rest of its cell (blockHeight reads it as full), flowing with bit 29 (a shaped block is never a plant: isXQuads
+// leaves them out).
 const SOLID_CUBE_BIT = 31;
 const LIQUID_BIT = 30;
 const X_QUADS = 29;
 const SHAPED_BIT = 28;
 const FLOWING_BIT = 27;
 const HEIGHT_SHIFT = 24;
-const SHAPE_SHIFT = 23;
-const CUTOUT_BIT = 16;
-const ID_MASK = 0xFFFF;
+const OCTANTS_SHIFT = 20;
+const CUTOUT_BIT = 14;
 /** the water bits of a cell: liquid, flowing, height */
 const WATER_BITS = (1 << LIQUID_BIT) | (1 << FLOWING_BIT) | (0b111 << HEIGHT_SHIFT);
-/** a shaped block's shape bits: the low 5 from SHAPE_SHIFT, the 6th the cutout bit */
-const SHAPE_BITS = (0b11111 << SHAPE_SHIFT) | (1 << CUTOUT_BIT);
+/** a shaped block's shape bits: its octants */
+const SHAPE_BITS = 0xff << OCTANTS_SHIFT;
 export const BLOCK_HEIGHT_FULL = 8;
 /** the level of water open to the air above, in 1/8 of a block (the generator's sea surface) */
 export const WATER_SURFACE_LEVEL = 7;
 /** block ids are below this: the size of the meshers' face table (MAX_BLOCK_ID in mesh/cpp/blocks.hpp) */
 export const MAX_BLOCK_ID = 1024;
+const ID_MASK = MAX_BLOCK_ID - 1;
 
 /** the kind bits of a block value by model */
 const MODEL_BITS = {
@@ -98,96 +100,54 @@ const MODEL_BITS = {
     cube: 1 << SOLID_CUBE_BIT,
     liquid: 1 << LIQUID_BIT,
     x_quads: 1 << X_QUADS,
-    slab: 1 << SHAPED_BIT,
-    stairs: 1 << SHAPED_BIT
+    slab: 1 << SHAPED_BIT
 };
 
-/**
- * Shaped blocks' shapes (docs/proposals/shaped-blocks.md): the index in a block value's shape bits. A shape is the
- * octants (half blocks) of the cell it fills, octant ox | oy << 1 | oz << 2: SHAPE_OCTANTS by index.
- */
-const shapes = {
-    SLAB_BOTTOM: 0, SLAB_TOP: 1, SLAB_X0: 2, SLAB_X1: 3, SLAB_Y0: 4, SLAB_Y1: 5,
-    // stairs rising towards the low or the high x, y (their upper step there), upright or upside down
-    STAIRS_X0: 6, STAIRS_X1: 7, STAIRS_Y0: 8, STAIRS_Y1: 9,
-    STAIRS_X0_DOWN: 10, STAIRS_X1_DOWN: 11, STAIRS_Y0_DOWN: 12, STAIRS_Y1_DOWN: 13
-};
 /** the horizontal directions, the sides stairs rise towards: -x, +x, -y, +y (axis = direction >> 1, high side = & 1) */
 const DIRECTION_NAMES = ["X0", "X1", "Y0", "Y1"];
+
 /**
- * Stairs by shape: the direction they rise towards (0..3, DIRECTION_NAMES), upside down, and a corner: "straight", or
- * "outer" (the upper step's octant towards the direction and `other`) or "inner" (the upper step's octants towards
- * either), `other` a direction across. Corner stairs (STAIRS_X1_OUTER_Y0, ...) from 14 on.
- * @type {Array<{direction: number, down: boolean, corner: string, other: number} | undefined>}
+ * Shaped blocks' shapes (docs/proposals/shaped-blocks.md): the octants (half blocks) of the cell they fill, a mask,
+ * octant ox | oy << 1 | oz << 2; any of them (1..254) is a shape. Some by name: slabs (SLAB_BOTTOM, SLAB_X0, ...) and
+ * stairs: rising towards a direction (STAIRS_X1: their upper step at the high x), upside down (_DOWN), an outer corner
+ * (STAIRS_X1_OUTER_Y0: the upper step's quarter towards both) or an inner one (the upper step's quarters towards either).
  */
-export const STAIRS_INFO = [];
-for (let s = 6; s < 14; s++)
-    STAIRS_INFO[s] = { direction: (s - 6) & 3, down: s >= 10, corner: "straight", other: -1 };
-for (const down of [false, true])
-    for (let direction = 0; direction < 4; direction++)
-        for (const across of [0, 1])
-            for (const corner of ["outer", "inner"]) {
-                const shape = 14 + ((((down ? 4 : 0) + direction) * 2 + across) * 2 + (corner === "inner" ? 1 : 0));
-                const other = (direction < 2 ? 2 : 0) + across;
-                STAIRS_INFO[shape] = { direction, down, corner, other };
-                shapes[`STAIRS_${DIRECTION_NAMES[direction]}_${corner.toUpperCase()}_${DIRECTION_NAMES[other]}${down ? "_DOWN" : ""}`] = shape;
-            }
+const shapes = {
+    SLAB_BOTTOM: 0b0000_1111, SLAB_TOP: 0b1111_0000,
+    // vertical slabs: the half at the low or the high x, y
+    SLAB_X0: 0b0101_0101, SLAB_X1: 0b1010_1010, SLAB_Y0: 0b0011_0011, SLAB_Y1: 0b1100_1100
+};
+const side = (d) => shapes[`SLAB_${DIRECTION_NAMES[d]}`];
+for (const down of [false, true]) {
+    const [base, step] = down ? [shapes.SLAB_TOP, shapes.SLAB_BOTTOM] : [shapes.SLAB_BOTTOM, shapes.SLAB_TOP];
+    const suffix = down ? "_DOWN" : "";
+    for (let d = 0; d < 4; d++) {
+        shapes[`STAIRS_${DIRECTION_NAMES[d]}${suffix}`] = base | (step & side(d));
+        for (const other of d < 2 ? [2, 3] : [0, 1]) {
+            shapes[`STAIRS_${DIRECTION_NAMES[d]}_OUTER_${DIRECTION_NAMES[other]}${suffix}`] = base | (step & side(d) & side(other));
+            shapes[`STAIRS_${DIRECTION_NAMES[d]}_INNER_${DIRECTION_NAMES[other]}${suffix}`] = base | (step & (side(d) | side(other)));
+        }
+    }
+}
 export const SHAPES = Object.freeze(shapes);
-/** shapes are below this: 6 bits (MAX_SHAPES in mesh/cpp/blocks.hpp) */
-export const MAX_SHAPES = 64;
-/** the octants of each shape, by index (the meshers get them in their block table) */
-export const SHAPE_OCTANTS = new Uint8Array(MAX_SHAPES);
-SHAPE_OCTANTS[SHAPES.SLAB_BOTTOM] = 0b0000_1111;
-SHAPE_OCTANTS[SHAPES.SLAB_TOP] = 0b1111_0000;
-// vertical slabs: the half at the low or the high x, y
-SHAPE_OCTANTS[SHAPES.SLAB_X0] = 0b0101_0101;
-SHAPE_OCTANTS[SHAPES.SLAB_X1] = 0b1010_1010;
-SHAPE_OCTANTS[SHAPES.SLAB_Y0] = 0b0011_0011;
-SHAPE_OCTANTS[SHAPES.SLAB_Y1] = 0b1100_1100;
-// stairs: a slab and of the other slab the half towards their direction (upright: the bottom slab, the top one's
-// half); a corner the quarter towards both directions (outer) or the three quarters towards either (inner)
-for (const [shape, info] of STAIRS_INFO.entries()) {
-    if (info === undefined)
-        continue;
-    const { direction, down, corner, other } = info;
-    const side = (d) => SHAPE_OCTANTS[SHAPES.SLAB_X0 + d];
-    const [base, step] = down ? [SHAPES.SLAB_TOP, SHAPES.SLAB_BOTTOM] : [SHAPES.SLAB_BOTTOM, SHAPES.SLAB_TOP];
-    const upper = corner === "straight" ? side(direction) : corner === "outer" ? side(direction) & side(other) : side(direction) | side(other);
-    SHAPE_OCTANTS[shape] = SHAPE_OCTANTS[base] | (SHAPE_OCTANTS[step] & upper);
-}
-/**
- * The stairs shape rising towards a direction (0..3: -x, +x, -y, +y), upright or upside down, straight or a corner
- * towards `other` (STAIRS_INFO).
- * @param {number} direction
- * @param {boolean} down
- * @param {"straight" | "outer" | "inner"} [corner]
- * @param {number} [other] a direction across
- */
-export function stairsShape(direction, down, corner = "straight", other = -1) {
-    if (corner === "straight")
-        return SHAPES.STAIRS_X0 + direction + (down ? 4 : 0);
-    return 14 + ((((down ? 4 : 0) + direction) * 2 + (other & 1)) * 2 + (corner === "inner" ? 1 : 0));
-}
 
-/** stairs by the axis they rise along (x, y), its side (low, high), then upright or upside down */
-export const STAIRS_SHAPES = Object.freeze([
-    [[SHAPES.STAIRS_X0, SHAPES.STAIRS_X0_DOWN], [SHAPES.STAIRS_X1, SHAPES.STAIRS_X1_DOWN]],
-    [[SHAPES.STAIRS_Y0, SHAPES.STAIRS_Y0_DOWN], [SHAPES.STAIRS_Y1, SHAPES.STAIRS_Y1_DOWN]]]);
-
-/** the slabs (halves of a cell) by axis (x, y, z), then side (low, high) */
+/** the slabs (halves of a cell) by axis (x, y, z), then side (low, high): their octants */
 export const HALF_SHAPES = Object.freeze([
     [SHAPES.SLAB_X0, SHAPES.SLAB_X1], [SHAPES.SLAB_Y0, SHAPES.SLAB_Y1], [SHAPES.SLAB_BOTTOM, SHAPES.SLAB_TOP]]);
 
 /**
- * @param {number} octants a mask (blockOctants)
- * @returns {number} the shape filling them, -1 if none
+ * The pieces a shaped item places (chosen in the inventory or with controls.variant; placed oriented by where it's aimed
+ * at, interaction.js): their names, and their octants as the icon shows them (stairs rising towards the back).
  */
-export function shapeOfOctants(octants) {
-    for (const shape of Object.values(SHAPES))
-        if (SHAPE_OCTANTS[shape] === octants)
-            return shape;
-    return -1;
-}
+export const VARIANTS = Object.freeze(["slab", "vertical", "stairs", "outer", "inner", "octant"]);
+export const VARIANT_LABELS = Object.freeze({
+    slab: "slab", vertical: "vertical slab", stairs: "stairs", outer: "outer corner", inner: "inner corner", octant: "octant"
+});
+export const VARIANT_ICONS = Object.freeze({
+    slab: SHAPES.SLAB_BOTTOM, vertical: SHAPES.SLAB_X1, stairs: SHAPES.STAIRS_X1, outer: SHAPES.STAIRS_X1_OUTER_Y0, inner: SHAPES.STAIRS_X1_INNER_Y0,
+    octant: 0b0100_0000
+});
+
 /** all 8 octants: a solid cube */
 export const FULL_OCTANTS = 0xFF;
 
@@ -323,7 +283,7 @@ export function isLiquid(block) {
 }
 
 export function isXQuads(block) {
-    return (block >>> X_QUADS & 1) !== 0;
+    return (block >>> X_QUADS & 1) !== 0 && !isShaped(block);
 }
 
 /**
@@ -336,7 +296,18 @@ export function canFlood(block) {
 
 /** water that isn't a source: it stays only as long as its neighbours feed it (world/waterFlow.js) */
 export function isFlowing(block) {
+    if (isShaped(block))
+        return isLiquid(block) && (block >>> X_QUADS & 1) !== 0;
     return (block >>> FLOWING_BIT & 1) !== 0;
+}
+
+/**
+ * Whether a block holds water up as ground: a solid block, a shaped one (with water in it or not): water on it spreads
+ * sideways.
+ * @param {number} block
+ */
+export function holdsWater(block) {
+    return isSolid(block) || isShaped(block);
 }
 
 /** source water: generated or placed, it never drains */
@@ -345,32 +316,38 @@ export function isSource(block) {
 }
 
 /**
- * The cell with water at the level in it: water for an empty cell or water, the plant in water for a plant.
- * @param {number} block a cell that {@link canFlood}, or water (its water changes)
+ * The cell with water at the level in it: water for an empty cell or water, the plant in water for a plant; a shaped
+ * block waterlogged (always full: the level left out).
+ * @param {number} block a cell that {@link canFlood}, or water (its water changes), or a shaped block
  * @param {number} level in 1/8 of a block, 1..8
  * @param {boolean} flowing
  * @returns {number} unsigned, as chunk data returns blocks
  */
 export function flooded(block, level, flowing = false) {
+    if (isShaped(block))
+        return ((block & ~(1 << X_QUADS)) | 1 << LIQUID_BIT | (flowing ? 1 << X_QUADS : 0)) >>> 0;
     const water = isXQuads(block) ? (block & ~WATER_BITS) | (1 << LIQUID_BIT) : BLOCK_IDS.WATER;
     return withHeight(flowing ? water | (1 << FLOWING_BIT) : water, level);
 }
 
 /**
- * The cell without its water: nothing for water, the plant for a plant in water.
+ * The cell without its water: nothing for water, the plant for a plant in water, the shape for a waterlogged one.
  * @param {number} block
  * @returns {number} unsigned
  */
 export function drained(block) {
+    if (isShaped(block))
+        return (block & ~(1 << LIQUID_BIT | 1 << X_QUADS)) >>> 0;
     return isXQuads(block) ? (block & ~WATER_BITS) >>> 0 : BLOCK_IDS.EMPTY;
 }
 
 /**
- * What's left of a cell when its block is removed: the water of a plant in water, otherwise nothing.
+ * What's left of a cell when its block is removed: the water of a plant in water or of a waterlogged shaped block,
+ * otherwise nothing.
  * @param {number} block
  */
 export function removed(block) {
-    return isXQuads(block) && isLiquid(block) ? flooded(BLOCK_IDS.EMPTY, blockHeight(block), isFlowing(block)) : BLOCK_IDS.EMPTY;
+    return (isXQuads(block) || isShaped(block)) && isLiquid(block) ? flooded(BLOCK_IDS.EMPTY, blockHeight(block), isFlowing(block)) : BLOCK_IDS.EMPTY;
 }
 
 /**
@@ -379,8 +356,9 @@ export function removed(block) {
  */
 const FACE_OCTANTS = [0b0101_0101, 0b1010_1010, 0b0011_0011, 0b1100_1100, 0b0000_1111, 0b1111_0000];
 export const FACE_UP = 1 << 5, FACE_DOWN = 1 << 4;
-/** by shape, the faces its octants close */
-const SHAPE_CLOSED_FACES = SHAPE_OCTANTS.map(octants => FACE_OCTANTS.reduce((faces, f, i) => faces | ((octants & f) === f ? 1 << i : 0), 0));
+/** by octants, the faces they close */
+const CLOSED_FACES = Uint8Array.from({ length: 256 }, (_, octants) =>
+    FACE_OCTANTS.reduce((faces, f, i) => faces | ((octants & f) === f ? 1 << i : 0), 0));
 
 /**
  * The faces of a shaped block's cell its octants close (bits: 0 -x, 1 +x, 2 -y, 3 +y, 4 -z, 5 +z): light passes
@@ -388,7 +366,7 @@ const SHAPE_CLOSED_FACES = SHAPE_OCTANTS.map(octants => FACE_OCTANTS.reduce((fac
  * @param {number} block
  */
 export function closedFaces(block) {
-    return isShaped(block) ? SHAPE_CLOSED_FACES[blockShape(block)] : 0;
+    return isShaped(block) ? CLOSED_FACES[blockOctants(block)] : 0;
 }
 
 /**
@@ -407,19 +385,11 @@ export function isShaped(block) {
 
 /**
  * @param {number} block a shaped block
- * @returns {number} its shape, a value of SHAPES
+ * @param {number} octants its shape: the octants it fills (1..254)
+ * @returns {number} the block with that shape (unsigned; a stair's facing kept)
  */
-export function blockShape(block) {
-    return (block >>> SHAPE_SHIFT & 0b11111) | (block >>> CUTOUT_BIT & 1) << 5;
-}
-
-/**
- * @param {number} block a shaped block
- * @param {number} shape a value of SHAPES
- * @returns {number} the block with that shape (unsigned)
- */
-export function withShape(block, shape) {
-    return ((block & ~SHAPE_BITS) | (shape & 0b11111) << SHAPE_SHIFT | (shape >> 5) << CUTOUT_BIT) >>> 0;
+export function withShape(block, octants) {
+    return ((block & ~(0xff << OCTANTS_SHIFT)) | (octants & 0xff) << OCTANTS_SHIFT) >>> 0;
 }
 
 /**
@@ -428,7 +398,7 @@ export function withShape(block, shape) {
  * @param {number} block
  */
 export function blockOctants(block) {
-    return isSolid(block) ? FULL_OCTANTS : isShaped(block) ? SHAPE_OCTANTS[blockShape(block)] : 0;
+    return isSolid(block) ? FULL_OCTANTS : isShaped(block) ? block >>> OCTANTS_SHIFT & 0xff : 0;
 }
 
 /**
@@ -468,19 +438,21 @@ export function getBlockById(id) {
 
 /**
  * The bits of a block value that are its state, not given by its kind in blocks.json: the water bits (liquid for a
- * plant in water, flowing, the level), a shaped block's shape. A block value is its kind's value (BLOCK_IDS) with
+ * plant in water, flowing, the level), a shaped block's shape and its water (waterlogged). A block value is its kind's value (BLOCK_IDS) with
  * these (save/chunkCodec.js).
  * @param {number} block
  */
 export function blockState(block) {
-    return (block & (isShaped(block) ? SHAPE_BITS : WATER_BITS)) >>> 0;
+    return (block & (isShaped(block) ? SHAPE_BITS | 1 << LIQUID_BIT | 1 << X_QUADS : WATER_BITS)) >>> 0;
 }
 
 /**
  * @param {number} block
- * @returns {number} the height in 1/8 of a block, 1..8
+ * @returns {number} the height in 1/8 of a block, 1..8 (a shaped block's water: full)
  */
 export function blockHeight(block) {
+    if (isShaped(block))
+        return BLOCK_HEIGHT_FULL;
     const height = (block >>> HEIGHT_SHIFT) & 0b111;
     return height === 0 ? BLOCK_HEIGHT_FULL : height;
 }

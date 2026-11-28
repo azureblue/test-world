@@ -428,7 +428,9 @@ extern "C"
                         shaped::encode(buffers.mesh_solid_cur, data, h, x, y, block_data, [&](Direction dir) {
                             solid_sort::keys[solid_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
                         });
-                        continue;
+                        if (!is_water(block_data))
+                            continue;
+                        // waterlogged: the water faces too
                     }
                     if (is_x_quads(block_data)) {
                         const uint(&block_textures)[6] = block_table.faces[decode_block_id(block_data)];
@@ -440,23 +442,29 @@ extern "C"
                     }
                     const uint water_texture = block_table.water_texture;
                     // no AO on water, the low byte of the face data holds the water level and the side face bottom
-                    uint level = block_height(block_data);
-                    if (!water_top_hidden(level, data.get_hxy(h + 1, x, y)))
+                    const uint sides[4] = {data.get_hxy(h, x, y - 1), data.get_hxy(h, x - 1, y), data.get_hxy(h, x, y + 1), data.get_hxy(h, x + 1, y)};
+                    uint level = water_level(block_data, data.get_hxy(h + 1, x, y), sides);
+                    if (water_top_shown(block_data, level, data.get_hxy(h + 1, x, y)))
                         set_face(layers, lights, 0, real_x, real_y, water_texture, {water_face_data(level, 0), 0});
-                    if (!water_bottom_hidden(data.get_hxy(h - 1, x, y)))
+                    if (water_bottom_shown(block_data, data.get_hxy(h - 1, x, y)))
                         set_face(layers, lights, 5, real_x, CHUNK_SIZE - 1 - real_y, water_texture, {water_face_data(level, 0), 0});
-                    uint bottom = water_side_bottom(level, data.get_hxy(h, x, y - 1));
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Front, real_x, real_y, water_texture, {water_face_data(level, bottom), 0});
-                    bottom = water_side_bottom(level, data.get_hxy(h, x - 1, y));
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Left, CHUNK_SIZE - 1 - real_y, real_x, water_texture, {water_face_data(level, bottom), 0});
-                    bottom = water_side_bottom(level, data.get_hxy(h, x, y + 1));
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Back, CHUNK_SIZE - 1 - real_x, CHUNK_SIZE - 1 - real_y, water_texture, {water_face_data(level, bottom), 0});
-                    bottom = water_side_bottom(level, data.get_hxy(h, x + 1, y));
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Right, real_y, CHUNK_SIZE - 1 - real_x, water_texture, {water_face_data(level, bottom), 0});
+                    if (shaped::water_by_quarters(block_data, sides)) {
+                        shaped::encode_water_sides(buffers.mesh_water_cur, data, h, x, y, block_data, level);
+                        continue;
+                    }
+                    uint top;
+                    uint bottom = water_side(block_data, level, data.get_hxy(h, x, y - 1), Direction::Front, top);
+                    if (bottom < top)
+                        set_face(layers, lights, current_layer_offset + Direction::Front, real_x, real_y, water_texture, {water_face_data(top, bottom), 0});
+                    bottom = water_side(block_data, level, data.get_hxy(h, x - 1, y), Direction::Left, top);
+                    if (bottom < top)
+                        set_face(layers, lights, current_layer_offset + Direction::Left, CHUNK_SIZE - 1 - real_y, real_x, water_texture, {water_face_data(top, bottom), 0});
+                    bottom = water_side(block_data, level, data.get_hxy(h, x, y + 1), Direction::Back, top);
+                    if (bottom < top)
+                        set_face(layers, lights, current_layer_offset + Direction::Back, CHUNK_SIZE - 1 - real_x, CHUNK_SIZE - 1 - real_y, water_texture, {water_face_data(top, bottom), 0});
+                    bottom = water_side(block_data, level, data.get_hxy(h, x + 1, y), Direction::Right, top);
+                    if (bottom < top)
+                        set_face(layers, lights, current_layer_offset + Direction::Right, real_y, CHUNK_SIZE - 1 - real_x, water_texture, {water_face_data(top, bottom), 0});
                     continue;
                 }
 

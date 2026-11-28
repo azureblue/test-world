@@ -6,7 +6,7 @@ import { SceneGenerator } from "../src/gen/sceneGenerator.js";
 
 export const settings = { "world.renderDistance": 3 };
 
-const stairs = (shape) => withShape(BLOCK_IDS.PLANKS_STAIRS, SHAPES[shape]);
+const stairs = (name) => withShape(BLOCK_IDS.PLANKS_SLAB, SHAPES[name]);
 
 /** the scene, built in the world worker */
 export async function world(seed) {

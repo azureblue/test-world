@@ -263,4 +263,63 @@ static inline void encode_cube_faces(uint64* __restrict& out, const array_3d<CHU
     }
     encode_octants(out, data, h, x, y, block, 0xff, directions, face);
 }
+// Whether a water cell's side faces are drawn by quarters (encode_water_sides): it's a waterlogged shaped block, or a
+// shaped block is beside it (sides: its 4 neighbours)
+static inline bool water_by_quarters(uint block, const uint sides[4]) {
+    return is_shaped(block) || is_shaped(sides[0]) || is_shaped(sides[1]) || is_shaped(sides[2]) || is_shaped(sides[3]);
+}
+
+// The side faces of a water cell in or beside shaped blocks, by quarters of the cell's side (2 columns along it, 2
+// rows up): a quarter is water where the cell's shape doesn't fill it, and shows where nothing meets it: not a
+// solid block, not the neighbour's octant there (a shaped one's), not water (a waterlogged neighbour's; plain water
+// up to its level, as water_side_bottom). Each row from its half's bottom to its top, cut to the level; a column's
+// two rows one face where they meet, the two columns one where they're alike. h, x, y: the cell in the input; level:
+// its water's (water_level).
+static inline void encode_water_sides(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block, uint level) {
+    using namespace quad_encoding;
+    constexpr Direction sides[4] = {Direction::Front, Direction::Left, Direction::Back, Direction::Right};
+    const uint idx = h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x;
+    const uint own = is_shaped(block) ? shape_octants(block) : 0;
+    const uint texture = block_table.water_texture;
+    for (const Direction d : sides) {
+        const uint n = NORMAL_AXIS[d], t = n == X ? Y : X;
+        const bool positive = NORMAL_POSITIVE[d];
+        const uint neighbour = data.get_idx(positive ? idx + AXIS_STEP[n] : idx - AXIS_STEP[n]);
+        // a solid block hides it all; a waterlogged one's water meets it (its filled octants hide the rest)
+        if (is_solid(neighbour) || (is_shaped(neighbour) && is_water(neighbour)))
+            continue;
+        const uint bottom = is_shaped(neighbour) ? 0 : water_side_bottom(level, neighbour);
+        const uint other = is_shaped(neighbour) ? shape_octants(neighbour) : 0;
+        // a column's range (z0..z1, 1/8 of a block; up to two, the rows not meeting)
+        uint ranges[2][2][2], counts[2] = {0, 0};
+        for (uint c = 0; c < 2; c++) {
+            // the column's octant along t: from the face's first corner along W
+            const uint along = MERGE_VECTOR_W[d][t] > 0 ? VERTEX_OFFSETS[d][t] * 2 + c : VERTEX_OFFSETS[d][t] * 2 - 1 - c;
+            for (uint r = 0; r < 2; r++) {
+                uint o[3];
+                o[n] = positive ? 1 : 0;
+                o[t] = along;
+                o[Z] = r;
+                const uint octant = o[0] | o[1] << 1 | o[2] << 2;
+                if ((own >> octant & 1) || (other >> (octant ^ (1u << n)) & 1))
+                    continue;
+                const uint z0 = bottom > r * 4 ? bottom : r * 4, z1 = level < r * 4 + 4 ? level : r * 4 + 4;
+                if (z0 >= z1)
+                    continue;
+                if (counts[c] > 0 && ranges[c][counts[c] - 1][1] == z0)
+                    ranges[c][counts[c] - 1][1] = z1;
+                else {
+                    ranges[c][counts[c]][0] = z0;
+                    ranges[c][counts[c]][1] = z1;
+                    counts[c]++;
+                }
+            }
+        }
+        const bool alike = counts[0] == counts[1] && (counts[0] == 0 || (ranges[0][0][0] == ranges[1][0][0] && ranges[0][0][1] == ranges[1][0][1])) &&
+                           (counts[0] < 2 || (ranges[0][1][0] == ranges[1][1][0] && ranges[0][1][1] == ranges[1][1][1]));
+        for (uint c = 0; c < (alike ? 1u : 2u); c++)
+            for (uint i = 0; i < counts[c]; i++)
+                water_encoder::encode_side_part(out, d, (x - 1) * 2, (y - 1) * 2, (h - 1) * 8, alike ? 0 : c, alike ? 2 : c + 1, ranges[c][i][0], ranges[c][i][1], texture);
+    }
+}
 }  // namespace shaped

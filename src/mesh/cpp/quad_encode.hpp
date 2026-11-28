@@ -131,7 +131,7 @@ class quad_encoder {
     }
 
     // a vertex's light (corner_light in common.hpp: the sums of 4 cells, the sky darkness in bits 10..15, the block
-    // light in 17..22) to bits 18..23 and 24..29; without it (the main mesher) 0: full sky light
+    // light in 16..21) to bits 18..23 and 24..29; without it (the main mesher) 0: full sky light
     inline_always static uint64 encode_light_bits(uint light) {
         return static_cast<uint64>((light & SKY_DARKNESS_SUM_BITS) << (18 - SKY_DARKNESS_SHIFT) |
                                    (light & BLOCK_LIGHT_SUM_BITS) << (24 - BLOCK_LIGHT_SHIFT));
@@ -190,6 +190,28 @@ class water_encoder {
         encode_face<DIR>(out, vx_x, vx_y, vx_z, 1, 1, level, bottom, tex);
     }
 
+    // A water side face of part of a cell (by quarters, next to or in shaped blocks: shaped.hpp): the cell's corner (x2,
+    // y2 in half blocks, z8 in 1/8 of a block, in the chunk), along the face from a0 to a1 (half blocks, 0..2), from z0
+    // up to z1 (1/8 of a block, 0..8)
+    static void encode_side_part(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint a0, uint a1, uint z0, uint z1, uint tex) {
+        using namespace quad_encoding;
+        const int cx = static_cast<int>(x2) + VERTEX_OFFSETS[dir][X] * 2, cy = static_cast<int>(y2) + VERTEX_OFFSETS[dir][Y] * 2;
+        const auto vertex = [&](uint a, uint z) {
+            const uint vx = static_cast<uint>(cx + MERGE_VECTOR_W[dir][X] * static_cast<int>(a));
+            const uint vy = static_cast<uint>(cy + MERGE_VECTOR_W[dir][Y] * static_cast<int>(a));
+            // texture coordinates in 1/8 of a block
+            return encode_pos_bits(vx, vy, z8 + z) | encode_tex_bits(tex) | static_cast<uint64>(a * 4) << 32 | static_cast<uint64>(z) << 41;
+        };
+        const uint64 v0 = vertex(a0, z0), v1 = vertex(a1, z0), v2 = vertex(a1, z1), v3 = vertex(a0, z1);
+        out[0] = v0;
+        out[1] = v1;
+        out[2] = v2;
+        out[3] = v0;
+        out[4] = v2;
+        out[5] = v3;
+        out += 6;
+    }
+
     template <Direction DIR>
     inline_always static void encode_water_quad(uint64& v0, uint64& v1, uint64& v2, uint64& v3, uint vx_x, uint vx_y, uint vx_z, uint w, uint h, uint level, uint bottom, uint tex_id) {
         uint64 base_bits = encode_base_bits<DIR>(vx_x, vx_y, vx_z, level, bottom, tex_id);
@@ -206,13 +228,16 @@ class water_encoder {
    private:
     template <Direction DIR>
     inline_always static uint64 encode_base_bits(uint vx_x, uint vx_y, uint vx_z, uint level, uint bottom, uint tex_id) {
-        int x = vx_x + quad_encoding::VERTEX_OFFSETS[DIR][X];
-        int y = vx_y + quad_encoding::VERTEX_OFFSETS[DIR][Y];
+        // x, y in half blocks
+        int x = (vx_x + quad_encoding::VERTEX_OFFSETS[DIR][X]) * 2;
+        int y = (vx_y + quad_encoding::VERTEX_OFFSETS[DIR][Y]) * 2;
         // the top face at the level, side faces from their bottom (0 for the bottom face)
         int z = vx_z * 8 + (quad_encoding::VERTEX_OFFSETS[DIR][Z] != 0 ? level : bottom);
         return encode_pos_bits(x, y, z) | encode_tex_bits(tex_id);
     }
 
+    // a vertex's position: x, y in half blocks (7 bits each: 0..64, faces by quarters next to shaped blocks), z in 1/8
+    // of a block
     inline_always static uint64 encode_pos_bits(uint x, uint y, uint z) {
         return encode_value<uint64, 0>(x) | encode_value<uint64, 7>(y) | encode_value<uint64, 14>(z);
     }
@@ -231,12 +256,12 @@ class water_encoder {
 
     template <Direction DIR>
     inline_always constexpr static uint64 pos_offset_w(uint level) {
-        return encode_value<uint64, 0>(quad_encoding::MERGE_VECTOR_W[DIR][0]) + encode_value<uint64, 7>(quad_encoding::MERGE_VECTOR_W[DIR][1]) + encode_value<uint64, 14>(quad_encoding::MERGE_VECTOR_W[DIR][Z] * level);
+        return encode_value<uint64, 0>(quad_encoding::MERGE_VECTOR_W[DIR][0] * 2) + encode_value<uint64, 7>(quad_encoding::MERGE_VECTOR_W[DIR][1] * 2) + encode_value<uint64, 14>(quad_encoding::MERGE_VECTOR_W[DIR][Z] * level);
     }
 
     template <Direction DIR>
     inline_always constexpr static uint64 pos_offset_h(uint level) {
-        return encode_value<uint64, 0>(quad_encoding::MERGE_VECTOR_H[DIR][0]) + encode_value<uint64, 7>(quad_encoding::MERGE_VECTOR_H[DIR][1]) + encode_value<uint64, 14>(quad_encoding::MERGE_VECTOR_H[DIR][Z] * level);
+        return encode_value<uint64, 0>(quad_encoding::MERGE_VECTOR_H[DIR][0] * 2) + encode_value<uint64, 7>(quad_encoding::MERGE_VECTOR_H[DIR][1] * 2) + encode_value<uint64, 14>(quad_encoding::MERGE_VECTOR_H[DIR][Z] * level);
     }
 };
 

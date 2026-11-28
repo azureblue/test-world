@@ -1,12 +1,11 @@
 // Stairs and their corners on flat grass: a ring rising towards a platform (outer corners), a ring rising away from a
-// pit (inner corners), a staircase up to a landing to walk up and down. The corners are set as stairsCorner would make
-// them (the scene's blocks aren't placed by the player).
+// pit (inner corners), a staircase up to a landing to walk up and down.
 import { BLOCK_IDS, SHAPES, withShape } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
 
 export const settings = { "world.renderDistance": 3 };
 
-const stairs = (shape) => withShape(BLOCK_IDS.PLANKS_STAIRS, SHAPES[shape]);
+const stairs = (name) => withShape(BLOCK_IDS.PLANKS_SLAB, SHAPES[name]);
 
 /** the scene, built in the world worker */
 export async function world(seed) {
