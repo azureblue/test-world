@@ -55,6 +55,8 @@ export class Game {
 
     #keyboard;
     #mouse;
+    /** controls.variant held, and whether the wheel turned meanwhile (the variants scrolled: no next one on release) */
+    #variantKey = { held: false, scrolled: false };
     #playerInput = new PlayerInput();
     #stats;
     #fpsCounter = new FPSCounter();
@@ -184,7 +186,19 @@ export class Game {
             [controls.toggleFly]: (pressed) => pressed && this.player.toggleFly(),
             [controls.toggleNoclip]: (pressed) => pressed && this.player.toggleNoclip(),
             [controls.stats]: (pressed) => pressed && this.#stats.nextLevel(),
-            [controls.variant]: (pressed) => pressed && this.itemBar.nextVariant(),
+            // the next variant on release, unless the wheel went through them while it was held
+            [controls.variant]: (pressed) => {
+                const key = this.#variantKey;
+                if (pressed) {
+                    key.held = true;
+                    key.scrolled = false;
+                    this.itemBar.showVariants(true);
+                } else if (key.held) {
+                    if (!key.scrolled)
+                        this.itemBar.scrollVariant(1);
+                    this.#releaseVariantKey();
+                }
+            },
             // 1..9, 0 select a slot of the bar
             ...Object.fromEntries(Array.from({ length: this.itemBar.size },
                 (_, i) => [String((i + 1) % 10), (pressed) => pressed && this.itemBar.select(i)]))
@@ -203,13 +217,25 @@ export class Game {
             else
                 this.#inventory.hide();
             this.#mouse.pause = this.#keyboard.pause = open;
-            if (open)
+            if (open) {
+                this.#releaseVariantKey();
                 document.exitPointerLock();
-            else
+            } else {
                 canvas.requestPointerLock();
+            }
         });
         this.#keyboard.pauseKey = controls.pause;
-        this.#mouse.onWheel((direction) => this.paused || this.itemBar.scroll(direction));
+        // the wheel: the slots, or with controls.variant held the selected item's variants
+        this.#mouse.onWheel((direction) => {
+            if (this.paused)
+                return;
+            if (this.#variantKey.held) {
+                this.#variantKey.scrolled = true;
+                this.itemBar.scrollVariant(direction);
+            } else {
+                this.itemBar.scroll(direction);
+            }
+        });
         this.#mouse.onMouseDown((button) => {
             if (this.paused)
                 return;
@@ -229,6 +255,15 @@ export class Game {
         this.#paused = value;
         this.#mouse.pause = value;
         this.#keyboard.pause = value;
+        // its release isn't seen while the keys are paused
+        if (value)
+            this.#releaseVariantKey();
+    }
+
+    /** controls.variant up: its variant row hidden */
+    #releaseVariantKey() {
+        this.#variantKey.held = false;
+        this.itemBar.showVariants(false);
     }
 
     /** what the last frame drew */

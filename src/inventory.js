@@ -4,7 +4,8 @@ import { drawIcon, ItemBar, itemLabel } from "./itemBar.js";
 /**
  * Every block that can be placed, over the game (Settings.controls.inventory): dragged onto the item bar's slots, or
  * clicked to put it into the selected slot; a slot dragged off the bar onto it is emptied. A shaped item (marked)
- * clicked opens its variants (the pieces it places: slab, stairs, corners, an octant), each dragged or clicked the same.
+ * clicked goes into the selected slot as a slab and opens its variants (the pieces it places: slab, stairs, corners,
+ * an octant) over it, each dragged or clicked the same.
  * The name of the item hovered shows over the bar.
  */
 export class Inventory {
@@ -41,7 +42,7 @@ export class Inventory {
             return element;
         };
         this.#variants = document.createElement("div");
-        this.#variants.className = "inventory-variants";
+        this.#variants.className = "item-variants";
         this.#variants.hidden = true;
         for (const block of Object.values(BLOCK_IDS)) {
             if (getBlockById(block).model === "none")
@@ -53,21 +54,27 @@ export class Inventory {
                 }));
                 continue;
             }
-            grid.append(item(block, "", (element) => this.#showVariants(element, VARIANTS.map(v => item(block, v, () => {
-                itemBar.set(itemBar.selected, block, v);
-                this.#variants.hidden = true;
-            })))));
+            // into the selected slot as a slab, its variants shown to pick another
+            grid.append(item(block, "", (element) => {
+                itemBar.set(itemBar.selected, block, "slab");
+                this.#showVariants(element, VARIANTS.map(v => item(block, v, () => {
+                    itemBar.set(itemBar.selected, block, v);
+                    this.#variants.hidden = true;
+                })));
+            }));
         }
         const title = document.createElement("h2");
         title.textContent = "Inventory";
         const hint = document.createElement("p");
         hint.textContent = "Drag a block onto the bar, or click it for the selected slot; drag a slot off the bar to " +
-            "empty it. A marked block is shaped: click it for its pieces (V in the game: the next one). E or Esc: back " +
-            "to the game.";
+            "empty it. A marked block is shaped: click it for its pieces (V in the game: the next one, or hold V and " +
+            "turn the wheel). E or Esc: back to the game.";
         const panel = document.createElement("div");
         panel.className = "menu-panel inventory-panel";
         panel.append(title, grid, this.#variants, hint);
         panel.addEventListener("click", () => this.#variants.hidden = true);
+        // another slot selected (the variants were for the one before)
+        itemBar.onSelect(() => this.#variants.hidden = true);
         this.#root = document.createElement("div");
         this.#root.className = "menu-screen menu-overlay inventory";
         this.#root.append(panel);
@@ -93,13 +100,14 @@ export class Inventory {
         this.#itemBar.editable = false;
     }
 
-    /** a shaped item's variants (items) under it */
+    /** a shaped item's variants (items) above it (under it the panel would grow a scroll bar) */
     #showVariants(element, items) {
         const menu = this.#variants;
         menu.replaceChildren(...items);
         menu.hidden = false;
         const panel = menu.offsetParent.getBoundingClientRect(), r = element.getBoundingClientRect();
-        menu.style.left = `${r.left - panel.left}px`;
-        menu.style.top = `${r.bottom - panel.top + 4}px`;
+        // within the panel's width (past it too a scroll bar)
+        menu.style.left = `${Math.max(0, Math.min(r.left - panel.left, panel.width - menu.offsetWidth))}px`;
+        menu.style.top = `${r.top - panel.top - menu.offsetHeight - 4}px`;
     }
 }

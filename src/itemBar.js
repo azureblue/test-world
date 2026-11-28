@@ -9,7 +9,8 @@ export const ITEM_BAR_SLOTS = 10;
 /**
  * The bar of blocks at the bottom of the screen: one slot is selected (mouse wheel, number keys) and its block is the
  * one placed; a slot can be empty. A shaped item (a slab kind: marked) has a variant, the piece it places (VARIANTS:
- * slab, stairs, corners, an octant), changed with controls.variant or in the inventory. Icons are drawn from the block
+ * slab, stairs, corners, an octant), changed with controls.variant (the next one; held, the mouse wheel goes through
+ * them) or in the inventory. Icons are drawn from the block
  * textures: a small isometric cube from the top and side textures (a shaped item's variant by its octants), a flat
  * tile for plants.
  *
@@ -33,6 +34,11 @@ export class ItemBar {
     #dragged = null;
     /** the slot a drag would drop onto (lit), -1: none */
     #target = -1;
+    /** @type {Array<(index: number) => void>} called when another slot is selected */
+    #selectListeners = [];
+    /** the selected item's variants over the bar (controls.variant held), the current one lit */
+    #variantRow;
+    #variantsShown = false;
 
     /**
      * @param {HTMLElement} container
@@ -64,6 +70,10 @@ export class ItemBar {
         }
         this.#bar.addEventListener("dragover", (e) => this.dragOver(e));
         this.#bar.addEventListener("drop", (e) => this.drop(e));
+        this.#variantRow = document.createElement("div");
+        this.#variantRow.className = "item-variants";
+        this.#variantRow.hidden = true;
+        this.#bar.append(this.#variantRow);
         container.append(this.#label, this.#bar);
         this.names = blockNames;
         this.select(0);
@@ -79,11 +89,14 @@ export class ItemBar {
         return this.#variants[this.#selected];
     }
 
-    /** the selected slot's next variant, if it's a shaped item */
-    nextVariant() {
-        const i = this.#selected, v = this.#variants[i];
+    /**
+     * Moves the selected slot's variant, if it's a shaped item, wrapping around.
+     * @param {number} steps
+     */
+    scrollVariant(steps) {
+        const i = this.#selected, v = this.#variants[i], n = VARIANTS.length;
         if (v !== "")
-            this.set(i, this.#blocks[i], VARIANTS[(VARIANTS.indexOf(v) + 1) % VARIANTS.length]);
+            this.set(i, this.#blocks[i], VARIANTS[((VARIANTS.indexOf(v) + steps) % n + n) % n]);
     }
 
     get size() {
@@ -115,10 +128,48 @@ export class ItemBar {
     select(index) {
         if (index < 0 || index >= ITEM_BAR_SLOTS)
             return;
+        const changed = index !== this.#selected;
         this.#slots[this.#selected].classList.remove("selected");
         this.#selected = index;
         this.#slots[index].classList.add("selected");
         this.#label.textContent = this.#slots[index].title;
+        this.#showVariantRow();
+        if (changed)
+            this.#selectListeners.forEach(listener => listener(index));
+    }
+
+    /**
+     * Calls a listener whenever another slot is selected.
+     * @param {(index: number) => void} listener
+     */
+    onSelect(listener) {
+        this.#selectListeners.push(listener);
+    }
+
+    /**
+     * Shows the selected item's variants over the bar (while controls.variant is held), the current one lit; hides them.
+     * @param {boolean} show
+     */
+    showVariants(show) {
+        this.#variantsShown = show;
+        this.#showVariantRow();
+    }
+
+    /** the variant row as it is now: the selected slot's variants centred over it, if shown and it's a shaped item */
+    #showVariantRow() {
+        const row = this.#variantRow, block = this.#blocks[this.#selected], current = this.#variants[this.#selected];
+        row.hidden = !this.#variantsShown || current === "";
+        if (row.hidden)
+            return;
+        row.replaceChildren(...VARIANTS.map(variant => {
+            const item = document.createElement("div");
+            item.className = "item-bar-slot";
+            item.classList.toggle("selected", variant === current);
+            item.append(drawIcon(block, this.#textures, this.#tileSize, variant));
+            return item;
+        }));
+        const slot = this.#slots[this.#selected];
+        row.style.left = `${slot.offsetLeft + (slot.offsetWidth - row.offsetWidth) / 2}px`;
     }
 
     /**
@@ -149,8 +200,10 @@ export class ItemBar {
         slot.classList.toggle("shaped", variant !== "");
         slot.title = empty ? "" : itemLabel(block, variant);
         slot.draggable = !empty;
-        if (index === this.#selected)
+        if (index === this.#selected) {
             this.#label.textContent = slot.title;
+            this.#showVariantRow();
+        }
     }
 
     /** whether blocks can be dragged onto and off its slots (the inventory open) */

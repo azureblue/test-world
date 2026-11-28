@@ -114,8 +114,9 @@ body {
     border-bottom: 8px solid rgba(255, 211, 77, 0.85);
 }
 
-/* the variants of the shaped item clicked in the inventory, under it */
-.inventory-variants {
+/* a shaped item's variants: over the one clicked in the inventory, over the item bar while controls.variant is held
+   (above the item's name) */
+.item-variants {
     position: absolute;
     z-index: 1;
     display: flex;
@@ -126,7 +127,11 @@ body {
     background-color: rgba(20, 20, 20, 0.95);
 }
 
-.inventory-variants[hidden] {
+.item-bar .item-variants {
+    bottom: calc(100% + 34px);
+}
+
+.item-variants[hidden] {
     display: none;
 }
 

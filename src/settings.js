@@ -182,7 +182,8 @@ export const Settings = {
         pause: "p",
         // the inventory: blocks dragged onto the item bar
         inventory: "e",
-        // a shaped item's next variant (the piece it places: slab, stairs, corners, an octant)
+        // a shaped item's next variant (the piece it places: slab, stairs, corners, an octant); held, the mouse wheel
+        // goes through them
         variant: "v",
         // the next level of stats (debug.statsLevel)
         stats: "Tab"
