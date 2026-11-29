@@ -73,16 +73,23 @@ the corner variant placed).
   halves don't meet). The steps to edge neighbours only go between cells without shapes. The sky light falls straight down through a shaped block only with its top and bottom open (a
   vertical slab); a bottom slab's own cell sees the sky. Exact for shapes whose empty octants are connected (all of
   slabs and stairs; not, say, two octants diagonally apart: light in one part of the cell is in all of it).
-- **AO**: a slab shades the blocks around it by its octants touching their faces' corners: near a slab a block's
-  face has its AO and light by half-block cells at its corners (`face_ao`), elsewhere by cells (the same values). A
-  top slab set into a floor shades the walls over it like a block; a bottom slab beside a wall doesn't shade the
-  wall's corners above it. A block's face next to a slab is drawn by the quarters the slab leaves open
-  (`shaped::encode_cube_faces`; its corners behind the slab would bring light from beyond it, the sky over a slab
-  ceiling): its AO blended from its whole face's corners (the shadow of two AO levels half way along an edge, the
-  vertex's second one in bits 46..47), its light by half-block cells. A slab's own faces have AO and light by
-  half-block cells (`shade_vertex` in `mesh/cpp/common.hpp`). Quarters merge into the largest rectangles: a corner in
-  the middle of a whole face's edge (a T-junction) would show as a seam, so a wall's strip under a slab spans its
-  block, and a corner still there (a slab's side beside a block) gets that face's blend of the edge's two corners.
+- **AO and light per point**: near shaped blocks a face's corners are shaded by point (`shaped::shade_point`), the
+  same for every face in a plane touching the point, whichever cell it belongs to: as a whole cell face shows it there
+  (at a cell's corner by the cells in front of it, `shade_at`; in the middle of an edge its two corners averaged; in
+  the middle of the cell face the two on the diagonal its two triangles share), so a face drawn by quarters looks as
+  before away from the shape; where a shaped block fills one of the half-block cells in front of the point, by those
+  half cells if that's darker (shapes shade like blocks at half-block resolution: a bottom slab against a wall darkens
+  it up to its top; a shape never lightens what's near it). A point's shading by half cells counts its open ones,
+  whichever is the asking face's (two open only diagonally: AO 3, the light their average). Faces near shaped blocks
+  (a shape's own, a block's with a shaped block among the 3 x 3 cells in front of it: `shaped::encode_cube_faces`) are
+  drawn by quarters, never merged, each split along the diagonal its cell face would use: they meet corner to corner,
+  no corner in the middle of another face's edge (a T-junction: a seam), and a block's whole face beside them shows at
+  the middle of its edge what the quarters have there. `test/unit/aoSeams.test.mjs` checks random scenes (along every
+  edge faces in a plane share, the same AO, the light to the rounding of its sums), a wall with an octant in front of
+  it, and random scenes with an octant added (the shading unchanged more than a block from it, inside faces too, and
+  no lighter near it). A face partly covered by a shape is drawn only where it's open (its corners behind the shape
+  would bring light from beyond it, the sky over a slab ceiling). (Before: blends towards a block's whole face's
+  corners and merged rectangles, seams wherever partial faces of two cells met.)
 - **Collision** (`player.js`): the player's box against half-block cells; walking on the ground, a ledge ahead up to
   `walk.stepHeight` high over the ground at its foot (a step, not a wall beyond a gap) is a 45° ramp up to its top:
   the feet at least its top less the distance to it, lifted at most twice the move (room to make up for gravity's
@@ -140,11 +147,7 @@ the corner variant placed).
   octants (`VARIANT_ICONS`: stairs rising to the back).
 
 Vertical slabs (`SLAB_X0`, `SLAB_X1`, `SLAB_Y0`, `SLAB_Y1`) and stairs (`STAIRS_X0` .. `STAIRS_Y1_DOWN`) needed only
-their octants and the placement: the meshers, collision, light and the ray cast take any shape. A stair's side is an L
-of quarters, a row and a quarter: the quarter's inner corner, in the middle of the row's edge, gets the row's blend
-there. A seam can still show where partial faces of two cells meet, a merged rectangle spanning an edge the other has
-a corner in the middle of (odd mixes of the shapes; not in walls, floors, ceilings or staircases of them): the edge
-blend across cells only knows whole faces.
+their octants and the placement: the meshers, collision, light and the ray cast take any shape.
 
 ## Order of work
 

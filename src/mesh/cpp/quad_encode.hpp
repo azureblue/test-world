@@ -55,7 +55,8 @@ class quad_encoder {
 
     // A face of a shaped block's box (shaped.hpp), in half blocks: the box's corner and size (pos, size: x, y, z), the
     // texture coordinates of the face's first corner (u, v), its vertices' AO and light (shade_vertex).
-    static void encode_shaped_face(uint64* __restrict& out, Direction dir, const uint pos[3], const uint size[3], uint u, uint v, uint tex_id, const vertex_shading shading[4]) {
+    // diagonal: the one its two triangles share, 0 v0-v2, 1 v1-v3 (a whole face's by its AO, encode_quad); -1: by its own AO
+    static void encode_shaped_face(uint64* __restrict& out, Direction dir, const uint pos[3], const uint size[3], uint u, uint v, uint tex_id, const vertex_shading shading[4], int diagonal = -1) {
         using namespace quad_encoding;
         uint corner[3], w[3], h[3];
         uint w_len = 0, h_len = 0;
@@ -77,7 +78,8 @@ class quad_encoder {
             }
             return bits;
         };
-        encode(out, vertex(0, 0), vertex(1, 0), vertex(1, 1), vertex(0, 1), shading[0].ao + shading[2].ao > shading[1].ao + shading[3].ao);
+        const bool v1_v3 = diagonal < 0 ? shading[0].ao + shading[2].ao > shading[1].ao + shading[3].ao : diagonal == 1;
+        encode(out, vertex(0, 0), vertex(1, 0), vertex(1, 1), vertex(0, 1), v1_v3);
     }
 
     template <Direction DIR>

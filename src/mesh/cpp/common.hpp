@@ -411,9 +411,8 @@ static inline ao_shadows::vertex_data ao_by_half_cells(const array_3d<CHUNK_SIZE
 }
 
 // A block face's AO and light (ao_shadows::compute); with a shaped block in the 3 x 3 cells in front of it by half
-// cells at its corners: a shaped block counts by its octants touching a corner (a top slab set into a floor shades the
-// wall over it like a block, a bottom slab beside a wall doesn't shade it above). AO_BY_HALF_CELLS: always, to test
-// the two against each other.
+// cells at its corners (a cutout block's: an opaque one's faces there are drawn by quarters, shaped.hpp).
+// AO_BY_HALF_CELLS: always, to test the two against each other.
 template <Direction DIR>
 inline_always static ao_shadows::vertex_data face_ao(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
 #ifdef AO_BY_HALF_CELLS
