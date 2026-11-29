@@ -22,6 +22,14 @@ const FACE_DOWN = 4;
 
 /** the level flowing water gets next to a source or a falling column; each further block one less */
 const SPREAD_LEVEL = WATER_SURFACE_LEVEL - 1;
+/** how far water on the ground looks for a drop to flow towards (#downhill), in blocks */
+const DOWNHILL_REACH = 4;
+/** all 4 directions (SIDES' bits) */
+const ALL_SIDES = 0b1111;
+/** the grid #downhill searches: DOWNHILL_REACH each way around the cell */
+const DOWNHILL_GRID = 2 * DOWNHILL_REACH + 1;
+/** #downhill's mark for a cell water can't go into */
+const NOT_OPEN = 255;
 
 /** what a block in a chunk that isn't loaded reads as: no water, holds water up */
 const UNLOADED = BLOCK_IDS.ROCK >>> 0;
@@ -50,6 +58,13 @@ const UNLOADED = BLOCK_IDS.ROCK >>> 0;
  *     doesn't spread before it lands, nor over a lake it falls into (sources spread anywhere);
  *   - nothing feeding it: it drains (a plant in it stays).
  *   So water reaches 6 blocks from a source, falls, and drains step by step when its source is gone.
+ * - Downhill (Minecraft's rule, for streams): flowing water in the open (nothing over it holding water, no source)
+ *   spreads sideways only towards the nearest drop within 4 blocks over open cells (a cell it can flow into with
+ *   nothing holding water under it, not a full lake), every shortest way there; no drop that near: every way
+ *   (#downhill). So a stream runs down a slope, landing on each step and flowing to its edge, instead of fanning out 6
+ *   blocks at every step. Sources, and water under a block or a source (caves, tunnels, under a lake), spread every
+ *   way as before: they fill what they're in. A change that may make or end a drop (anything but flowing
+ *   water) wakes the cells up to 5 blocks around, at its height and one above.
  * - A cell between two or more sources, on solid ground or on a source, becomes a source itself: a hole dug in a
  *   lake fills up for good. A hole dug next to a lake gets a curtain of falling water along the lake and flowing
  *   water on its floor, as in Minecraft.
@@ -88,6 +103,11 @@ export class WaterFlow {
     /** chunk key ({@link pos3ToKey}) -> the chunk's position and the cells waiting for it to load
      * @type {Map<string, {cx: number, cy: number, cz: number, cells: Map<string, number[]>}>} */
     #waiting = new Map();
+    /** #downhill's grid (distances, first steps) and its search fronts, kept between calls */
+    #downhillDistance = new Uint8Array(DOWNHILL_GRID * DOWNHILL_GRID);
+    #downhillFirst = new Uint8Array(DOWNHILL_GRID * DOWNHILL_GRID);
+    #downhillFront = new Uint16Array(DOWNHILL_GRID * DOWNHILL_GRID);
+    #downhillNext = new Uint16Array(DOWNHILL_GRID * DOWNHILL_GRID);
 
     /**
      * @param {BlockAccess} blocks
@@ -124,6 +144,17 @@ export class WaterFlow {
         this.#wake(ix, iy, iz);
         this.#wake(ix, iy, iz + 1);
         this.#wake(ix, iy, iz - 1);
+        // anything but flowing water (a block, air, a source): it may make or end a drop that water on the ground up to
+        // DOWNHILL_REACH away flows towards (#downhill), at its height or one above; the cells those feed with it
+        if (this.#blocks.isLoaded(ix, iy, iz) && !(isLiquid(this.#blocks.blockAt(ix, iy, iz)) && isFlowing(this.#blocks.blockAt(ix, iy, iz)))) {
+            const r = DOWNHILL_REACH + 1;
+            for (let dy = -r; dy <= r; dy++)
+                for (let dx = -r; dx <= r; dx++)
+                    if (Math.abs(dx) + Math.abs(dy) <= r && (dx !== 0 || dy !== 0)) {
+                        this.#wake(ix + dx, iy + dy, iz);
+                        this.#wake(ix + dx, iy + dy, iz + 1);
+                    }
+        }
         for (const [dx, dy] of SIDES) {
             this.#wake(ix + dx, iy + dy, iz);
             this.#wake(ix + dx, iy + dy, iz + 1);
@@ -212,7 +243,7 @@ export class WaterFlow {
         let level = 0;
         // next to a full source: under water pressure
         let pressure = false;
-        for (const [dx, dy, face] of SIDES) {
+        for (const [i, [dx, dy, face]] of SIDES.entries()) {
             const side = this.#read(ix + dx, iy + dy, iz, ix, iy, iz);
             // a shape's flowing water doesn't feed a shape sideways (a row of slabs doesn't carry water on and on); a
             // shape's source does
@@ -230,6 +261,11 @@ export class WaterFlow {
             }
             // flowing water spreads sideways only resting on solid ground (not over a lake it fell into)
             if (!holdsWater(this.#read(ix + dx, iy + dy, iz - 1, ix, iy, iz)))
+                continue;
+            // in the open (nothing over it that holds water, no source: falling water landing is in the open), only
+            // downhill: towards the nearest drop (the direction from the side to the cell: SIDES' i ^ 1)
+            const over = this.#read(ix + dx, iy + dy, iz + 1, ix, iy, iz);
+            if (!holdsWater(over) && !isSource(over) && !(this.#downhill(ix + dx, iy + dy, iz, ix, iy, iz) >> (i ^ 1) & 1))
                 continue;
             level = Math.max(level, isFalling(side) && !isShaped(side) ? SPREAD_LEVEL : sideLevel - 1);
         }
@@ -263,6 +299,69 @@ export class WaterFlow {
                 return next;
         }
         return isLiquid(cell) ? drained(cell) : cell;
+    }
+
+    /**
+     * The directions water at (x, y, z) spreads in on the ground, SIDES' bits (Minecraft's rule, so streams run down a
+     * slope instead of fanning out at every step): towards the nearest drop within DOWNHILL_REACH steps over cells it
+     * can flow into (not holding water: air, plants, water), a drop being such a cell with nothing holding water under
+     * it, and not a source (a lake below is full): the first steps of all the shortest ways there; no drop that near:
+     * all directions. (ix, iy, iz) reads it.
+     * @returns {number}
+     */
+    #downhill(x, y, z, ix, iy, iz) {
+        // a grid around (x, y), DOWNHILL_REACH each way: per cell its distance (0: not reached, NOT_OPEN: water can't
+        // go there) and the first steps of the shortest ways there; the cells at the current distance, then the next
+        const size = DOWNHILL_GRID, distance = this.#downhillDistance, first = this.#downhillFirst;
+        distance.fill(0);
+        let front = this.#downhillFront, next = this.#downhillNext, frontLength = 0;
+        const centre = DOWNHILL_REACH * size + DOWNHILL_REACH;
+        distance[centre] = NOT_OPEN;
+        const read = (g, dz) => this.#read(x + g % size - DOWNHILL_REACH, y + (g / size | 0) - DOWNHILL_REACH, z + dz, ix, iy, iz);
+        for (const [j, [dx, dy]] of SIDES.entries()) {
+            const g = centre + dy * size + dx;
+            if (holdsWater(read(g, 0))) {
+                distance[g] = NOT_OPEN;
+            } else {
+                distance[g] = 1;
+                first[g] = 1 << j;
+                front[frontLength++] = g;
+            }
+        }
+        for (let step = 1; frontLength > 0; step++) {
+            let toDrops = 0;
+            for (let k = 0; k < frontLength; k++) {
+                const below = read(front[k], -1);
+                if (!holdsWater(below) && !isSource(below))
+                    toDrops |= first[front[k]];
+            }
+            if (toDrops !== 0)
+                return toDrops;
+            if (step === DOWNHILL_REACH)
+                break;
+            let nextLength = 0;
+            for (let k = 0; k < frontLength; k++) {
+                const g = front[k];
+                for (const [dx, dy] of SIDES) {
+                    const n = g + dy * size + dx;
+                    if (distance[n] === 0) {
+                        if (holdsWater(read(n, 0))) {
+                            distance[n] = NOT_OPEN;
+                            continue;
+                        }
+                        distance[n] = step + 1;
+                        first[n] = first[g];
+                        next[nextLength++] = n;
+                    } else if (distance[n] === step + 1) {
+                        // reached as near another way: that way's first steps too
+                        first[n] |= first[g];
+                    }
+                }
+            }
+            [front, next] = [next, front];
+            frontLength = nextLength;
+        }
+        return ALL_SIDES;
     }
 
     /**

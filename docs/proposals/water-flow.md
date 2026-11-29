@@ -32,6 +32,15 @@ worker `src/worker/worldWorker.js`, `Settings.water.flow`). Further ideas under 
     flowing water one less than its own, so water reaches 6 blocks from a source. Flowing water spreads sideways only
     resting on solid ground: a falling column doesn't spread before it lands, nor over a lake it falls into;
   - nothing feeding it: it drains step by step (a plant in it stays).
+- **Downhill** (Minecraft's rule, for streams): flowing water in the open (nothing over it holding water, no source
+  over it: falling water landing is in the open) spreads sideways only towards the nearest drop within 4 blocks (a cell it can flow into with nothing
+  holding water under it, not a full lake below), every shortest way there; no drop that near: every way. Sources and
+  covered water (caves, tunnels, under a lake) spread every way as before: applied to them, caves under a sea dug
+  with air pockets stayed partly dry (random caves: the dry cells the same as without the rule but for flowing water
+  in open air pockets, which runs to their holes). A stream down terraced mountains then runs to each step's edge and falls, instead of
+  fanning out 6 blocks at every landing (a single source made a sheet over the whole slope). A search of up to 4 steps
+  per neighbour that spreads (a 9 x 9 grid); a change that may make or end a drop wakes the cells up to 5 blocks
+  around.
 - **New sources:** a cell between two or more sources, on solid ground or a source, becomes a source (Minecraft's
   rule), so a hole dug in a lake fills up for good. A hole dug next to a lake gets a curtain of falling water along
   the lake and flowing water on its floor, as in Minecraft. (A rule making water seek its level, filling such holes
