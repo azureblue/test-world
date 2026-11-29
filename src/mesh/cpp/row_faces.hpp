@@ -18,9 +18,9 @@
 // the masks of all rows, bit x for the block at x (bits 0 and 33: the border)
 namespace row_masks {
 constexpr uint ROWS = CHUNK_SIZE_E * CHUNK_SIZE_E;
-constexpr uint SOLID_BIT = 0x8000'0000u;
-// x-quads, water (liquid) and shaped blocks
-constexpr uint SPECIAL_BITS = (1u << 30) | (1u << 29) | (1u << 28);
+// a block value's solid bit, and its bits of the blocks drawn their own way: x-quads, water (liquid), shaped blocks
+constexpr uint SOLID_MASK = 1u << SOLID_BIT;
+constexpr uint SPECIAL_BITS = 1u << LIQUID_BIT | 1u << X_QUADS_BIT | 1u << SHAPED_BIT;
 
 // hides the faces next to it: solid and not cutout
 static uint64 hides[ROWS];
@@ -57,7 +57,7 @@ inline_always static uint top_bits(u32x4 blocks) {
 }
 
 inline_always static inner_masks inner_row(const uint* __restrict row, uint hide_bits) {
-    const u32x4 hide_test = hide_bits - u32x4{}, solid_bit = SOLID_BIT - u32x4{}, special_bits = SPECIAL_BITS - u32x4{};
+    const u32x4 hide_test = hide_bits - u32x4{}, solid_bit = SOLID_MASK - u32x4{}, special_bits = SPECIAL_BITS - u32x4{};
     inner_masks m{0, 0, 0, 0, 0};
     for (uint k = 0; k < CHUNK_SIZE / 4; k++) {
         const u32x4 blocks = *reinterpret_cast<const u32x4*>(row + 1 + k * 4);
@@ -65,8 +65,8 @@ inline_always static inner_masks inner_row(const uint* __restrict row, uint hide
         m.hides |= top_bits((blocks & hide_test) == solid_bit) << at;
         m.solid |= top_bits(blocks) << at;
         m.specials |= top_bits((blocks & special_bits) != 0) << at;
-        // the shaped bit (28) to the top
-        m.shaped |= top_bits(blocks << 3) << at;
+        // the shaped bit to the top
+        m.shaped |= top_bits(blocks << (31 - SHAPED_BIT)) << at;
     }
     // every cube is solid (the "cube" model, src/blocks.js); not a block value != 0 test: air has light bits
     m.cubes = m.solid & ~m.specials;
@@ -80,18 +80,18 @@ inline_always static uint64 row_mask(uint inner, bool first, bool last) {
 
 static inline void compute(const uint* __restrict data) {
     // with cutout textures off cutout_flag is 0: cutout blocks hide faces like any solid one
-    const uint hide_bits = SOLID_BIT | block_table.cutout_flag;
+    const uint hide_bits = SOLID_MASK | block_table.cutout_flag;
     uint64 any_shaped = 0;
     for (uint r = 0; r < ROWS; r++) {
         const uint* __restrict row = data + r * CHUNK_SIZE_E;
         const inner_masks m = inner_row(row, hide_bits);
         const uint first = row[0], last = row[CHUNK_SIZE + 1];
-        hides[r] = row_mask(m.hides, (first & hide_bits) == SOLID_BIT, (last & hide_bits) == SOLID_BIT);
+        hides[r] = row_mask(m.hides, (first & hide_bits) == SOLID_MASK, (last & hide_bits) == SOLID_MASK);
         solid[r] = row_mask(m.solid, is_solid(first), is_solid(last));
         // the border isn't drawn
         cubes[r] = row_mask(m.cubes, false, false);
         specials[r] = row_mask(m.specials, false, false);
-        row_masks::shaped[r] = row_mask(m.shaped, first >> 28 & 1, last >> 28 & 1);
+        row_masks::shaped[r] = row_mask(m.shaped, is_shaped(first), is_shaped(last));
         any_shaped |= row_masks::shaped[r];
     }
     input_has_shaped = any_shaped != 0;

@@ -1,4 +1,4 @@
-import { BLOCK_LIGHT, blockOctants, isShaped, MAX_BLOCK_ID } from "../blocks.js";
+import { BLOCK_LIGHT, MAX_BLOCK_ID, OCTANTS_SHIFT, SHAPED_BIT, SOLID_CUBE_BIT } from "../blocks.js";
 import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkDataLoader, posToKey3 } from "../chunk/chunk.js";
 import { Vec3 } from "../geom.js";
 import { Resources } from "../utils.js";
@@ -168,7 +168,8 @@ export class Lighting {
      */
     #gatherCells(chunkPos, cells, emits, size, ranges) {
         const idMask = MAX_BLOCK_ID - 1;
-        let shaped = false;
+        // whether a shaped block is among them (its bit, or-ed over all)
+        let shaped = 0;
         for (const [dz, [h0, h1, rh]] of ranges) {
             for (const [dy, [y0, y1, ry]] of ranges) {
                 for (const [dx, [x0, x1, rx]] of ranges) {
@@ -177,19 +178,25 @@ export class Lighting {
                         for (let y = y0; y < y1; y++) {
                             let i = (h * CHUNK_SIZE + y) * CHUNK_SIZE + x0;
                             let r = ((rh + h - h0) * size + ry + y - y0) * size + rx;
+                            // blockOctants written out (a call per cell was most of the light pass's time: some 240,000
+                            // cells a chunk); the emitters' light only for the block light's region
                             for (let x = x0; x < x1; x++, i++, r++) {
-                                const block = data[i];
-                                cells[r] = blockOctants(block);
-                                if (emits !== null)
-                                    emits[r] = BLOCK_LIGHT[block & idMask];
-                                shaped ||= isShaped(block);
+                                const block = data[i], isShapedBit = block >>> SHAPED_BIT & 1;
+                                cells[r] = block >>> SOLID_CUBE_BIT ? 0xff : isShapedBit ? block >>> OCTANTS_SHIFT & 0xff : 0;
+                                shaped |= isShapedBit;
+                            }
+                            if (emits !== null) {
+                                i -= x1 - x0;
+                                r -= x1 - x0;
+                                for (let x = x0; x < x1; x++, i++, r++)
+                                    emits[r] = BLOCK_LIGHT[data[i] & idMask];
                             }
                         }
                     }
                 }
             }
         }
-        return shaped;
+        return shaped !== 0;
     }
 
     /** whether the mesher's input cells (the chunk with a 1 block border) are all solid */

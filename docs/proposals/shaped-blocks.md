@@ -75,7 +75,7 @@ the corner variant placed).
   slabs and stairs; not, say, two octants diagonally apart: light in one part of the cell is in all of it).
 - **AO and light per point**: near shaped blocks a face's corners are shaded by point (`shaped::shade_point`), the
   same for every face in a plane touching the point, whichever cell it belongs to: as a whole cell face shows it there
-  (at a cell's corner by the cells in front of it, `shade_at`; in the middle of an edge its two corners averaged; in
+  (at a cell's corner by the half cells in front of it, `shade_from`; in the middle of an edge its two corners averaged; in
   the middle of the cell face the two on the diagonal its two triangles share), so a face drawn by quarters looks as
   before away from the shape; where a shaped block fills one of the half-block cells in front of the point, by those
   half cells if that's darker (shapes shade like blocks at half-block resolution: a bottom slab against a wall darkens

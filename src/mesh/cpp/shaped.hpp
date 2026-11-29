@@ -23,7 +23,7 @@ static inline uint open_cells(uint ao) {
     return ao == 3 ? 1 : 4 - ao;
 }
 
-// Two corners' shading (a cell face's, by shade_at: one AO level each) averaged, as a whole face shows it half way
+// Two corners' shading (a cell face's, by shade_from: one AO level each) averaged, as a whole face shows it half way
 // between them: their two AO levels (the shader averages them), the light per open cell, divided by the first level's
 // as the shader does: the order of the two with the light rounded the least (a whole number of the open cells)
 static inline vertex_shading average(const vertex_shading corners[2]) {
@@ -73,32 +73,13 @@ inline_always static bool fills_octant(uint block, uint octant) {
     return is_shaped(block) && (shape_octants(block) >> octant & 1);
 }
 
-// A point's AO and light by the 4 half-block cells in front of it (filled: in a solid block, in a shaped block's octant),
-// whichever face touching it asks (as ao_value and corner_light by cells, the face's own cell any open one): AO by the
-// open ones (4: 0, 3: 1, 2 side by side: 2, only diagonally or fewer: 3), the light the open ones' (two only diagonally:
-// their average, the point behind a wall's corner). point: in half blocks in the input; normal, across_a, across_b,
-// positive: the face's axes (face_axes); shaped: whether a shaped block fills one of them.
-static inline vertex_shading shade_at(const array_3d<CHUNK_SIZE_E>& data, const int point[3], uint normal, uint across_a, uint across_b, bool positive,
-                                      bool& shaped) {
-    uint open[4], light[4], count = 0;
-    shaped = false;
-    for (uint i = 0; i < 4; i++) {
-        // the half cell's middle, in quarter blocks: a quarter off the point in front of the face, and a quarter either
-        // way across it (i: bit 0 the side along across_a, bit 1 along across_b)
-        int quarter[3] = {point[0] * 2, point[1] * 2, point[2] * 2};
-        quarter[normal] += positive ? 1 : -1;
-        quarter[across_a] += (i & 1) ? 1 : -1;
-        quarter[across_b] += (i & 2) ? 1 : -1;
-        // in half blocks the half cell, in blocks its cell
-        const int half[3] = {quarter[0] >> 1, quarter[1] >> 1, quarter[2] >> 1};
-        const uint block = data.get_hxy(half[2] >> 1, half[0] >> 1, half[1] >> 1);
-        const uint in_cell[3] = {static_cast<uint>(half[0] & 1), static_cast<uint>(half[1] & 1), static_cast<uint>(half[2] & 1)};
-        const bool in_shape = fills_octant(block, octant_index(in_cell));
-        shaped |= in_shape;
-        open[i] = !is_solid(block) && !in_shape;
-        light[i] = open[i] ? block & LIGHT_BITS : 0;
-        count += open[i];
-    }
+// A point's AO and light by the 4 half-block cells in front of it (open: not in a solid block nor a shaped block's
+// octant; light: an open one's), whichever face touching it asks (as ao_value and corner_light by cells, the face's own
+// cell any open one): AO by the open ones (4: 0, 3: 1, 2 side by side: 2, only diagonally or fewer: 3), the light the
+// open ones' (two only diagonally: their average, the point behind a wall's corner). The 4: i bit 0 the side along the
+// face's first axis across it, bit 1 along its second.
+static inline vertex_shading shade_from(const bool open[4], const uint light[4]) {
+    const uint count = open[0] + open[1] + open[2] + open[3];
     // two open only diagonally: 0 and 3, or 1 and 2
     const bool diagonal = count == 2 && open[0] == open[3];
     const uint ao = count == 4 ? 0 : count == 3 ? 1 : count == 2 && !diagonal ? 2 : 3;
@@ -117,7 +98,7 @@ static inline vertex_shading shade_at(const array_3d<CHUNK_SIZE_E>& data, const 
 // A cell face's points by half blocks (its quarters' corners: grid[ia][ib], ia, ib 0..2 along the face's axes across_a,
 // across_b from the cell's corner), each shaded by point, the same for every face in the plane touching it (no seams
 // between them): as a whole cell face shows it there (a face drawn by quarters near a shaped block looks the same as
-// before away from it): at its corners by the half cells in front of them (shade_at: by cells there), in the middle of
+// before away from it): at its corners by the half cells in front of them (shade_from: by cells there), in the middle of
 // an edge the edge's two corners averaged, in the middle the two on the diagonal its two triangles share (a whole face
 // is two triangles: linear along that diagonal, v1_v3: which, as encode_quad picks it, the quarters split along it too);
 // where a shaped block fills one of the half cells in front of a point, by those if that's darker (a shape only adds
@@ -127,13 +108,37 @@ static inline vertex_shading shade_at(const array_3d<CHUNK_SIZE_E>& data, const 
 // whole face, one quad, shows exactly what the quarters would).
 static inline bool shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Direction dir, const int plane[3], vertex_shading grid[3][3], bool& v1_v3) {
     const face_axes axes = axes_of(dir);
+    // The half-block cells in front of the face's points, read once: 4 x 4 across it (half[ha][hb]: from the half cell
+    // before the cell's corner along each axis), one half cell deep (in front of the plane). A point at ia, ib has the 4
+    // at ha ia, ia + 1 and hb ib, ib + 1. Open: not in a solid block nor a shaped block's octant; filled_shape: in a
+    // shaped block's octant.
+    bool open[4][4], filled_shape[4][4];
+    uint light[4][4];
+    for (int ha = 0; ha < 4; ha++)
+        for (int hb = 0; hb < 4; hb++) {
+            int half[3];
+            half[axes.normal] = axes.positive ? plane[axes.normal] : plane[axes.normal] - 1;
+            half[axes.across_a] = plane[axes.across_a] - 1 + ha;
+            half[axes.across_b] = plane[axes.across_b] - 1 + hb;
+            const uint block = data.get_hxy(half[2] >> 1, half[0] >> 1, half[1] >> 1);
+            const uint in_cell[3] = {static_cast<uint>(half[0] & 1), static_cast<uint>(half[1] & 1), static_cast<uint>(half[2] & 1)};
+            filled_shape[ha][hb] = fills_octant(block, octant_index(in_cell));
+            open[ha][hb] = !is_solid(block) && !filled_shape[ha][hb];
+            light[ha][hb] = open[ha][hb] ? block & LIGHT_BITS : 0;
+        }
     bool shaped[3][3];
     for (int ia = 0; ia < 3; ia++)
         for (int ib = 0; ib < 3; ib++) {
-            int point[3] = {plane[0], plane[1], plane[2]};
-            point[axes.across_a] += ia;
-            point[axes.across_b] += ib;
-            grid[ia][ib] = shade_at(data, point, axes.normal, axes.across_a, axes.across_b, axes.positive, shaped[ia][ib]);
+            bool point_open[4];
+            uint point_light[4];
+            shaped[ia][ib] = false;
+            for (int i = 0; i < 4; i++) {
+                const int ha = ia + (i & 1), hb = ib + (i >> 1);
+                point_open[i] = open[ha][hb];
+                point_light[i] = light[ha][hb];
+                shaped[ia][ib] |= filled_shape[ha][hb];
+            }
+            grid[ia][ib] = shade_from(point_open, point_light);
         }
     // the face's corners in its vertex order (where in the grid), for its diagonal
     int corner_a[4], corner_b[4];
@@ -341,22 +346,32 @@ static inline void water_levels_at(const array_3d<CHUNK_SIZE_E>& data, uint h, u
 }
 
 // What's in an octant of a cell for the water beside it: solid (a solid block, a filled octant), or water up to `top`
-// (1/8 of a block in the cell; at most the octant's bottom: none, air). h, x, y: the cell in the input.
+// (1/8 of a block in the cell; at most the octant's bottom: none, air)
 struct octant_content {
     bool solid;
     uint top;
 };
-static inline octant_content content_at(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint octant) {
-    const uint block = data.get_hxy(h, x, y);
-    if (is_solid(block) || (is_shaped(block) && (shape_octants(block) >> octant & 1)))
-        return {true, 0};
-    if (!is_water(block))
-        return {false, 0};
+
+// A cell for the water beside it: its block and its water's level by octant (water_levels_at), worked out once for all
+// the octants asked about. h, x, y: the cell in the input.
+struct cell_water {
+    uint block;
     uint levels[8];
-    water_levels_at(data, h, x, y, levels);
-    const uint bottom = (octant >> 2) * 4;
-    return {false, levels[octant] < bottom + 4 ? levels[octant] : bottom + 4};
-}
+
+    cell_water(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) : block(data.get_hxy(h, x, y)), levels{} {
+        if (!is_solid(block) && is_water(block))
+            water_levels_at(data, h, x, y, levels);
+    }
+
+    octant_content content(uint octant) const {
+        if (is_solid(block) || fills_octant(block, octant))
+            return {true, 0};
+        if (!is_water(block))
+            return {false, 0};
+        const uint bottom = (octant >> 2) * 4;
+        return {false, levels[octant] < bottom + 4 ? levels[octant] : bottom + 4};
+    }
+};
 
 // The quarters of a top or bottom face (mask, bit ox | oy << 1) as rectangles: the whole face, rows (along x), single
 // quarters; a0..a1 along the face's W (x), b0..b1 along its H (y up for Up, down for Down), 1/8 of a block.
@@ -396,6 +411,7 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
     // top and bottom faces by column (ox, oy): the top of its highest water octant where air is above it (inside the
     // octant below its top, or the octant above), at its height (tops_at: 0 none), the bottom of its lowest one where
     // air is below
+    const cell_water above(data, h + 1, x, y), below(data, h - 1, x, y);
     uint tops_at[4] = {0, 0, 0, 0}, bottoms = 0;
     for (uint q = 0; q < 4; q++) {
         const uint upper = q | 4, highest = has_water(upper) ? upper : has_water(q) ? q : 8;
@@ -404,17 +420,16 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
             bool open = z1 < octant_top;
             if (!open) {
                 // at the octant's top: the octant above, this cell's upper one or the cell above's lower one
-                const octant_content above = highest == q ? octant_content{(own >> upper & 1) != 0, top_of(upper)}
-                                                          : content_at(data, h + 1, x, y, q);
-                open = !above.solid && above.top <= (highest == q ? 4u : 0u);
+                const octant_content over = highest == q ? octant_content{(own >> upper & 1) != 0, top_of(upper)} : above.content(q);
+                open = !over.solid && over.top <= (highest == q ? 4u : 0u);
             }
             if (open)
                 tops_at[q] = z1;
         }
         // the lowest water octant: the lower one (a filled lower octant: the upper one's water stands on it)
         if (has_water(q)) {
-            const octant_content below = content_at(data, h - 1, x, y, upper);
-            bottoms |= (!below.solid && below.top < BLOCK_HEIGHT_FULL) << q;
+            const octant_content under = below.content(upper);
+            bottoms |= (!under.solid && under.top < BLOCK_HEIGHT_FULL) << q;
         }
     }
     // the tops by height: the columns at each (components of a shape's water can have their own)
@@ -440,6 +455,7 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
         const uint normal = NORMAL_AXIS[d], along = normal == X ? Y : X;
         const bool positive = NORMAL_POSITIVE[d];
         const uint neighbour_x = normal == X ? (positive ? x + 1 : x - 1) : x, neighbour_y = normal == Y ? (positive ? y + 1 : y - 1) : y;
+        const cell_water neighbour(data, h, neighbour_x, neighbour_y);
         // per column, its water's ranges (z0..z1, 1/8 of a block; up to two, the rows not meeting)
         uint ranges[2][2][2], counts[2] = {0, 0};
         for (uint column = 0; column < 2; column++) {
@@ -455,7 +471,7 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
                 const uint z1 = top_of(octant);
                 if (z1 <= z0)
                     continue;
-                const octant_content across = content_at(data, h, neighbour_x, neighbour_y, octant ^ (1u << normal));
+                const octant_content across = neighbour.content(octant ^ (1u << normal));
                 if (across.solid)
                     continue;
                 if (across.top > z0)

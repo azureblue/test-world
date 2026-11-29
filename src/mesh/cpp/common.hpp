@@ -15,7 +15,7 @@ enum Direction : uint {
 };
 
 constexpr uint CHUNK_SIZE = 32;
-constexpr uint PLANE_SIZE = CHUNK_SIZE * CHUNK_SIZE;
+// the mesher's input: the chunk with a 1 block border
 constexpr uint CHUNK_SIZE_E = CHUNK_SIZE + 2;
 constexpr uint PLANE_SIZE_E = CHUNK_SIZE_E * CHUNK_SIZE_E;
 
@@ -36,28 +36,14 @@ constexpr uint NORMAL_AXIS[6] = {Z, Y, X, Y, X, Z};
 constexpr bool NORMAL_POSITIVE[6] = {true, false, false, true, true, false};
 
 namespace data_size {
-constexpr uint DATA_INPUT_SIZE_IN_UINT32 = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE;
-constexpr uint MAX_VISIBLE_FACES = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 3;
 constexpr uint MAX_FACES = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 3;
-constexpr uint MAX_OUTPUT_UINTS = MAX_FACES * 6 * 2;
 constexpr uint MAX_OUTPUT_UINTS64 = MAX_FACES * 6;
 // 2 quads per block, 6 vertices each, a uint64 per vertex
 constexpr uint MAX_CUTOUT_X_UINTS64 = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 12;
 // the solid faces' sort scratch (the main mesher), after the x-quads
 constexpr uint SORT_SCRATCH_UINTS64 = MAX_OUTPUT_UINTS64;
 constexpr uint HEADER_SIZE_IN_UINT64 = 4;
-}
-
-struct dir_xy {
-    int x;
-    int y;
-
-    inline void rotate_ccw() {
-        int temp_x = x;
-        x = -y;
-        y = temp_x;
-    }
-};
+}  // namespace data_size
 
 // a cube of SIZE_XY^3 values of type T (the block data, the main mesher's face layers and their 64-bit light)
 template <uint SIZE_XY, typename T = uint>
@@ -69,24 +55,12 @@ struct array_3d {
     array_3d(T* __restrict data) : data(data) {
     }
 
-    inline_always T get_xyz(uint x, uint y, uint z) const {
-        return data[z * plane_size + y * sy + x];
-    }
-
     inline_always T get_hxy(uint h, uint x, uint y) const {
         return data[h * plane_size + y * sy + x];
     }
 
-    inline_always void set_xyz(uint x, uint y, uint z, T value) {
-        data[z * plane_size + y * sy + x] = value;
-    }
-
     inline_always void set_hxy(uint h, uint x, uint y, T value) {
         data[h * plane_size + y * sy + x] = value;
-    }
-
-    inline_always T* get_plane(uint plane) const {
-        return &data[plane * plane_size];
     }
 
     inline_always uint plane_idx(uint plane) const {
@@ -108,23 +82,7 @@ struct array_3d {
     inline_always T* __restrict get_ptr_hxy(uint h, uint x, uint y) const {
         return &data[h * plane_size + y * sy + x];
     }
-
-    inline void fill_planes(uint from, uint n, T value) {
-        uint start = from * plane_size;
-        uint end = (from + n) * plane_size;
-        for (uint i = start; i < end; i++) {
-            data[i] = value;
-        }
-    }
 };
-
-inline_always constexpr static uint offset_to_dir27(int x, int y, int z) {
-    return (z + 1) * 9 + (y + 1) * 3 + (x + 1);
-}
-
-inline_always constexpr static uint dir27_is_bit_set(uint dir27, int x, int y, int z) {
-    return (dir27 >> offset_to_dir27(x, y, z)) & 1;
-}
 
 inline_always constexpr static bool is_bit_set(uint value, uint bit) {
     return (value >> bit) & 1;
@@ -161,7 +119,14 @@ inline_always static uint corner_light(uint front, uint a, uint b, uint c) {
     return (front & LIGHT_BITS) + (a & LIGHT_BITS) + (b & LIGHT_BITS) + (c & diagonal_mask);
 }
 
-// a face's AO shadows (v) and light (l, see corner_light) per vertex
+// A face vertex's AO by the cells around it in front of the face, beside the face's front cell: sides a, b (across the
+// face's two edges), diagonal c: 0..3, the solid ones, 3 with both sides solid (the corner's shadow full)
+inline_always static uint ao_value(uint a, uint b, uint c) {
+    const uint sides = is_solid_01(a) + is_solid_01(b);
+    return sides == 2 ? 3 : sides + is_solid_01(c);
+}
+
+// a face's AO shadows (v) and light (l, see corner_light) per vertex, in the face's vertex order
 class ao_shadows {
    public:
     struct vertex_data {
@@ -174,180 +139,39 @@ class ao_shadows {
         uint l2;
         uint l3;
     };
-    template <Direction DIR>
-    inline_always static vertex_data compute(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y);
 
-   private:
-    // the cells around a vertex: sides a, b, diagonal c
-    inline_always static uint ao_value(uint a, uint b, uint c) {
-        const uint s = is_solid_01(a) + is_solid_01(b);
-        return s == 2 ? 3 : s + is_solid_01(c);
+    // a block's face in direction DIR (h, x, y: the block in the input): each vertex by the face's front cell and the
+    // cells around the vertex beside it (ao_value, corner_light)
+    template <Direction DIR>
+    inline_always static vertex_data compute(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
+        using namespace quad_encoding;
+        // steps in the input: to the front cell (along the normal), along the face's edges W and H
+        constexpr int STEP[3] = {1, static_cast<int>(CHUNK_SIZE_E), static_cast<int>(PLANE_SIZE_E)};
+        constexpr int to_front = NORMAL_POSITIVE[DIR] ? STEP[NORMAL_AXIS[DIR]] : -STEP[NORMAL_AXIS[DIR]];
+        constexpr int along_w = MERGE_VECTOR_W[DIR][0] * STEP[0] + MERGE_VECTOR_W[DIR][1] * STEP[1] + MERGE_VECTOR_W[DIR][2] * STEP[2];
+        constexpr int along_h = MERGE_VECTOR_H[DIR][0] * STEP[0] + MERGE_VECTOR_H[DIR][1] * STEP[1] + MERGE_VECTOR_H[DIR][2] * STEP[2];
+        const uint* __restrict front = data.get_ptr_hxy(h, x, y) + to_front;
+        // vertex k at its end of the edges (dw, dh: the far end along W, H): the cells beyond it along them
+        uint ao[4], light[4];
+        const auto vertex = [&](uint k, int w, int hh) __attribute__((always_inline)) {
+            const uint a = front[w], b = front[hh], c = front[w + hh];
+            ao[k] = ao_value(a, b, c);
+            light[k] = corner_light(*front, a, b, c);
+        };
+        vertex(0, -along_w, -along_h);
+        vertex(1, along_w, -along_h);
+        vertex(2, along_w, along_h);
+        vertex(3, -along_w, along_h);
+        return {ao[0], ao[1], ao[2], ao[3], light[0], light[1], light[2], light[3]};
     }
 };
-
-template <>
-inline_always ao_shadows::vertex_data ao_shadows::compute<Direction::Up>(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    uint* __restrict base = data.get_ptr_hxy(h, x, y);
-    constexpr int S = CHUNK_SIZE_E;
-    constexpr int P = PLANE_SIZE_E;
-    ao_shadows::vertex_data shadows;
-    const uint front = base[P];
-    uint c0 = base[P - S - 1];
-    uint c1 = base[P - S];
-    uint c2 = base[P - S + 1];
-    uint c3 = base[P - 1];
-    shadows.v0 = ao_value(c3, c1, c0);
-    shadows.l0 = corner_light(front, c3, c1, c0);
-    uint c4 = base[P + 1];
-    shadows.v1 = ao_value(c1, c4, c2);
-    shadows.l1 = corner_light(front, c1, c4, c2);
-    uint c5 = base[P + S - 1];
-    uint c6 = base[P + S];
-    shadows.v3 = ao_value(c6, c3, c5);
-    shadows.l3 = corner_light(front, c6, c3, c5);
-    uint c7 = base[P + S + 1];
-    shadows.v2 = ao_value(c4, c6, c7);
-    shadows.l2 = corner_light(front, c4, c6, c7);
-    return shadows;
-}
-
-template <>
-inline_always ao_shadows::vertex_data ao_shadows::compute<Direction::Front>(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    uint* __restrict base = data.get_ptr_hxy(h, x, y);
-    constexpr int S = CHUNK_SIZE_E;
-    constexpr int P = PLANE_SIZE_E;
-    ao_shadows::vertex_data shadows;
-    const uint front = base[-S];
-
-    uint c0 = base[-P - S - 1];
-    uint c1 = base[-P - S];
-    uint c2 = base[-P - S + 1];
-    uint c3 = base[-S - 1];
-    shadows.v0 = ao_value(c3, c1, c0);
-    shadows.l0 = corner_light(front, c3, c1, c0);
-    uint c4 = base[-S + 1];
-    shadows.v1 = ao_value(c1, c4, c2);
-    shadows.l1 = corner_light(front, c1, c4, c2);
-    uint c5 = base[P - S - 1];
-    uint c6 = base[P - S];
-    shadows.v3 = ao_value(c6, c3, c5);
-    shadows.l3 = corner_light(front, c6, c3, c5);
-    uint c7 = base[P - S + 1];
-    shadows.v2 = ao_value(c4, c6, c7);
-    shadows.l2 = corner_light(front, c4, c6, c7);
-    return shadows;
-}
-
-template <>
-inline_always ao_shadows::vertex_data ao_shadows::compute<Direction::Left>(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    uint* __restrict base = data.get_ptr_hxy(h, x, y);
-    constexpr int S = CHUNK_SIZE_E;
-    constexpr int P = PLANE_SIZE_E;
-    ao_shadows::vertex_data shadows;
-    const uint front = base[-1];
-    uint c0 = base[-P - S - 1];
-    uint c1 = base[-P - 1];
-    uint c2 = base[-P + S - 1];
-    uint c3 = base[-S - 1];
-    shadows.v1 = ao_value(c1, c3, c0);
-    shadows.l1 = corner_light(front, c1, c3, c0);
-    uint c4 = base[S - 1];
-    shadows.v0 = ao_value(c4, c1, c2);
-    shadows.l0 = corner_light(front, c4, c1, c2);
-    uint c5 = base[P - S - 1];
-    uint c6 = base[P - 1];
-    shadows.v2 = ao_value(c3, c6, c5);
-    shadows.l2 = corner_light(front, c3, c6, c5);
-    uint c7 = base[P + S - 1];
-    shadows.v3 = ao_value(c6, c4, c7);
-    shadows.l3 = corner_light(front, c6, c4, c7);
-    return shadows;
-}
-
-template <>
-inline_always ao_shadows::vertex_data ao_shadows::compute<Direction::Back>(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    uint* __restrict base = data.get_ptr_hxy(h, x, y);
-    constexpr int S = CHUNK_SIZE_E;
-    constexpr int P = PLANE_SIZE_E;
-    ao_shadows::vertex_data shadows;
-    const uint front = base[S];
-    uint c0 = base[-P + S - 1];
-    uint c1 = base[-P + S];
-    uint c2 = base[-P + S + 1];
-    uint c3 = base[S - 1];
-    shadows.v1 = ao_value(c1, c3, c0);
-    shadows.l1 = corner_light(front, c1, c3, c0);
-    uint c4 = base[S + 1];
-    shadows.v0 = ao_value(c4, c1, c2);
-    shadows.l0 = corner_light(front, c4, c1, c2);
-    uint c5 = base[P + S - 1];
-    uint c6 = base[P + S];
-    shadows.v2 = ao_value(c3, c6, c5);
-    shadows.l2 = corner_light(front, c3, c6, c5);
-    uint c7 = base[P + S + 1];
-    shadows.v3 = ao_value(c6, c4, c7);
-    shadows.l3 = corner_light(front, c6, c4, c7);
-    return shadows;
-}
-
-template <>
-inline_always ao_shadows::vertex_data ao_shadows::compute<Direction::Right>(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    constexpr int S = CHUNK_SIZE_E;
-    constexpr int P = PLANE_SIZE_E;
-    uint* __restrict base = data.get_ptr_hxy(h, x, y);
-    ao_shadows::vertex_data shadows;
-    const uint front = base[1];
-    uint c0 = base[-P - S + 1];
-    uint c1 = base[-P + 1];
-    uint c2 = base[-P + S + 1];
-    uint c3 = base[-S + 1];
-    shadows.v0 = ao_value(c3, c1, c0);
-    shadows.l0 = corner_light(front, c3, c1, c0);
-    uint c4 = base[S + 1];
-    shadows.v1 = ao_value(c1, c4, c2);
-    shadows.l1 = corner_light(front, c1, c4, c2);
-    uint c5 = base[P - S + 1];
-    uint c6 = base[P + 1];
-    shadows.v3 = ao_value(c6, c3, c5);
-    shadows.l3 = corner_light(front, c6, c3, c5);
-    uint c7 = base[P + S + 1];
-    shadows.v2 = ao_value(c4, c6, c7);
-    shadows.l2 = corner_light(front, c4, c6, c7);
-    return shadows;
-}
-
-template <>
-inline_always ao_shadows::vertex_data ao_shadows::compute<Direction::Down>(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    uint* __restrict base = data.get_ptr_hxy(h, x, y);
-    constexpr int S = CHUNK_SIZE_E;
-    constexpr int P = PLANE_SIZE_E;
-    ao_shadows::vertex_data shadows;
-    const uint front = base[-P];
-    uint c0 = base[-P - S - 1];
-    uint c1 = base[-P - S];
-    uint c2 = base[-P - S + 1];
-    uint c3 = base[-P - 1];
-    shadows.v3 = ao_value(c1, c3, c0);
-    shadows.l3 = corner_light(front, c1, c3, c0);
-    uint c4 = base[-P + 1];
-    shadows.v2 = ao_value(c4, c1, c2);
-    shadows.l2 = corner_light(front, c4, c1, c2);
-    uint c5 = base[-P + S - 1];
-    uint c6 = base[-P + S];
-    shadows.v0 = ao_value(c3, c6, c5);
-    shadows.l0 = corner_light(front, c3, c6, c5);
-    uint c7 = base[-P + S + 1];
-    shadows.v1 = ao_value(c6, c4, c7);
-    shadows.l1 = corner_light(front, c6, c4, c7);
-    return shadows;
-}
 
 // Whether the mesher's input has a shaped block (row_masks::compute): only then do faces look for shaped blocks next to
 // them (face_ao, row_faces::next_to_shaped).
 inline bool input_has_shaped = false;
 
-// a face vertex's AO (ao_value) and light (corner_light) by half-block cells; blend: a second AO level, the shadow the
-// average of the two (half way between two corners: shaped.hpp's edge_middle), else ao
+// a face vertex's AO (ao_value) and light (corner_light); blend: a second AO level, the shadow the average of the two
+// (half way between two corners: shaped.hpp's average), else ao
 struct vertex_shading {
     uint ao, light, blend;
 };
@@ -426,29 +250,11 @@ inline_always static ao_shadows::vertex_data face_ao(const array_3d<CHUNK_SIZE_E
         for (uint i = front - step[a] - step[b], ia = 0; ia < 3; ia++, i += step[a])
             for (uint j = i, ib = 0; ib < 3; ib++, j += step[b])
                 any |= data.get_idx(j);
-        if (any >> 28 & 1)
+        if (is_shaped(any))
             return ao_by_half_cells<DIR>(data, h, x, y);
     }
     return ao_shadows::compute<DIR>(data, h, x, y);
 #endif
-}
-
-// a block's face's 4 corners (face_ao, for a direction known at run time), in the face's vertex order: h, x, y the block
-// in the input
-static inline void block_face_corners(const array_3d<CHUNK_SIZE_E>& data, Direction dir, uint h, uint x, uint y, vertex_shading out[4]) {
-    ao_shadows::vertex_data v;
-    switch (dir) {
-        case Direction::Up: v = face_ao<Direction::Up>(data, h, x, y); break;
-        case Direction::Front: v = face_ao<Direction::Front>(data, h, x, y); break;
-        case Direction::Left: v = face_ao<Direction::Left>(data, h, x, y); break;
-        case Direction::Back: v = face_ao<Direction::Back>(data, h, x, y); break;
-        case Direction::Right: v = face_ao<Direction::Right>(data, h, x, y); break;
-        default: v = face_ao<Direction::Down>(data, h, x, y); break;
-    }
-    out[0] = {v.v0, v.l0, v.v0};
-    out[1] = {v.v1, v.l1, v.v1};
-    out[2] = {v.v2, v.l2, v.v2};
-    out[3] = {v.v3, v.l3, v.v3};
 }
 
 // The output areas: solid faces, water faces, x-quads, the main mesher's sort scratch, cutout cube faces (the solid

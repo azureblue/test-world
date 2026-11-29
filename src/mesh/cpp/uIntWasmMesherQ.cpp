@@ -1,6 +1,6 @@
 #include "quad_encode.hpp"
 #include "row_faces.hpp"
-#include "shaped.hpp"
+#include "specials.hpp"
 
 extern "C"
     __attribute__((export_name("block_table"))) block_table_t*
@@ -17,69 +17,35 @@ extern "C"
 // The fast mesher: a quad per visible face (row_faces.hpp: the faces found 32 blocks at a time), each encoded as a
 // block-by-block loop would.
 
-// x-quads, water and shaped blocks: block by block, as they're few
-inline_always static void encode_special(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block_data) {
-    if (is_shaped(block_data)) {
-        shaped::encode(buffers.mesh_solid_cur, data, h, x, y, block_data, [](Direction) {});
-        if (!is_water(block_data))
-            return;
-        // waterlogged: the water faces too
-    }
-    if (is_x_quads(block_data)) {
-        const uint(&block_textures)[6] = block_table.faces[decode_block_id(block_data)];
-        x_quads_encoder::encode_quad<Direction::Diagonal0>(buffers.mesh_cutout_x_cur, x - 1, y - 1, h - 1, block_textures[1], block_data);
-        x_quads_encoder::encode_quad<Direction::Diagonal1>(buffers.mesh_cutout_x_cur, x - 1, y - 1, h - 1, block_textures[2], block_data);
-        if (!is_water(block_data))
-            return;
-        // a plant in water: the water faces too
-    }
-    const uint water_texture = block_table.water_texture;
-    auto& water_buffer = buffers.mesh_water_cur;
-    const uint sides[4] = {data.get_hxy(h, x, y - 1), data.get_hxy(h, x - 1, y), data.get_hxy(h, x, y + 1), data.get_hxy(h, x + 1, y)};
-    const uint level = water_level(block_data, data.get_hxy(h + 1, x, y), sides);
-    // in or next to a shaped block: by octants (shaped.hpp)
-    if (shaped::water_by_octants(data, h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x, block_data)) {
-        shaped::encode_water_cell(water_buffer, data, h, x, y, block_data);
-        return;
-    }
-    if (!water_top_hidden(level, data.get_hxy(h + 1, x, y)))
-        water_encoder::encode_face_q<Direction::Up>(water_buffer, x - 1, y - 1, h - 1, level, 0, water_texture);
-    if (!water_bottom_hidden(data.get_hxy(h - 1, x, y)))
-        water_encoder::encode_face_q<Direction::Down>(water_buffer, x - 1, y - 1, h - 1, level, 0, water_texture);
-    uint bottom = water_side_bottom(level, sides[0]);
-    if (bottom < level)
-        water_encoder::encode_face_q<Direction::Front>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
-    bottom = water_side_bottom(level, sides[1]);
-    if (bottom < level)
-        water_encoder::encode_face_q<Direction::Left>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
-    bottom = water_side_bottom(level, sides[2]);
-    if (bottom < level)
-        water_encoder::encode_face_q<Direction::Back>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
-    bottom = water_side_bottom(level, sides[3]);
-    if (bottom < level)
-        water_encoder::encode_face_q<Direction::Right>(water_buffer, x - 1, y - 1, h - 1, level, bottom, water_texture);
+// a cube's face in direction DIR, if it's to be drawn (has(faces, x)): h, x, y the block in the input
+template <Direction DIR>
+inline_always static void cube_face(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint64 faces, uint h, uint x, uint y, const uint (&textures)[6]) {
+    if (has(faces, x))
+        quad_encoder::encode_face_q<DIR>(out, data, x, y, h, textures[DIR]);
 }
 
-// a cube's visible faces: faces has bit d set for the face in direction d (Direction: up, front, left, back, right, down)
-inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint faces, bool buried) {
+// A cube's visible faces (f's at x). Faces with cutout textures (leaves with holes) to their own output, drawn alpha
+// tested, as in the main mesher; buried ones get the opaque textures, unless the table gives them the cutout ones too (a
+// block's faces are all cutout or none).
+inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, const row_faces& f, uint h, uint x, uint y) {
     const uint block_id = decode_block_id(data.get_hxy(h, x, y));
-    const uint(&block_textures)[6] = buried ? block_table.opaque_faces[block_id] : block_table.faces[block_id];
-    // faces with cutout textures (leaves with holes) to their own output, drawn alpha tested, as in the main mesher;
-    // buried ones get the opaque textures, unless the table gives them the cutout ones too (a block's faces are all
-    // cutout or none)
-    auto& face_buffer = block_table.cutout_textures[block_textures[0]] ? buffers.mesh_cutout_cur : buffers.mesh_solid_cur;
-    if (is_bit_set(faces, Direction::Up))
-        quad_encoder::encode_face_q<Direction::Up>(face_buffer, data, x, y, h, block_textures[Direction::Up]);
-    if (is_bit_set(faces, Direction::Down))
-        quad_encoder::encode_face_q<Direction::Down>(face_buffer, data, x, y, h, block_textures[Direction::Down]);
-    if (is_bit_set(faces, Direction::Front))
-        quad_encoder::encode_face_q<Direction::Front>(face_buffer, data, x, y, h, block_textures[Direction::Front]);
-    if (is_bit_set(faces, Direction::Left))
-        quad_encoder::encode_face_q<Direction::Left>(face_buffer, data, x, y, h, block_textures[Direction::Left]);
-    if (is_bit_set(faces, Direction::Back))
-        quad_encoder::encode_face_q<Direction::Back>(face_buffer, data, x, y, h, block_textures[Direction::Back]);
-    if (is_bit_set(faces, Direction::Right))
-        quad_encoder::encode_face_q<Direction::Right>(face_buffer, data, x, y, h, block_textures[Direction::Right]);
+    const uint(&textures)[6] = has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id];
+    uint64* __restrict& out = block_table.cutout_textures[textures[0]] ? buffers.mesh_cutout_cur : buffers.mesh_solid_cur;
+    cube_face<Direction::Up>(out, data, f.up, h, x, y, textures);
+    cube_face<Direction::Down>(out, data, f.down, h, x, y, textures);
+    cube_face<Direction::Front>(out, data, f.front, h, x, y, textures);
+    cube_face<Direction::Left>(out, data, f.left, h, x, y, textures);
+    cube_face<Direction::Back>(out, data, f.back, h, x, y, textures);
+    cube_face<Direction::Right>(out, data, f.right, h, x, y, textures);
+}
+
+// a special block (specials.hpp), each water face written out: not inlined into the loop over the blocks (most are
+// cubes, the loop stays small)
+__attribute__((noinline)) static void special(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
+    encode_special(buffers, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {}, [&](auto tag, uint level, uint bottom) {
+        constexpr Direction DIR = decltype(tag)::value;
+        water_encoder::encode_face_q<DIR>(buffers.mesh_water_cur, x - 1, y - 1, h - 1, level, bottom, block_table.water_texture);
+    });
 }
 
 extern "C"
@@ -100,13 +66,10 @@ extern "C"
             for (uint64 todo = f.blocks_to_visit(); todo != 0; todo &= todo - 1) {
                 const uint x = static_cast<uint>(__builtin_ctzll(todo));
                 if (has(f.specials, x)) {
-                    encode_special(buffers, data, h, x, y, data.get_hxy(h, x, y));
+                    special(buffers, data, h, x, y);
                     continue;
                 }
-                const uint faces = has(f.up, x) << Direction::Up | has(f.front, x) << Direction::Front |
-                                   has(f.left, x) << Direction::Left | has(f.back, x) << Direction::Back |
-                                   has(f.right, x) << Direction::Right | has(f.down, x) << Direction::Down;
-                encode_cube(buffers, data, h, x, y, faces, has(f.buried, x));
+                encode_cube(buffers, data, f, h, x, y);
                 if (has(f.next_to_shaped, x))
                     shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {});
             }

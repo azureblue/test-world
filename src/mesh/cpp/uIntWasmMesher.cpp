@@ -1,13 +1,6 @@
 #include "quad_encode.hpp"
 #include "row_faces.hpp"
-#include "shaped.hpp"
-
-constexpr int DIRECTION_ENCODE[40] = {
-    0, 0, 0, 0, 0, 0, 0, 0,
-    1, 0, 0, 0, 1, 0, 0, 0,
-    0, 1, 0, -1, 0, CHUNK_SIZE - 1, 0, 0,
-    -1, 0, CHUNK_SIZE - 1, 0, -1, CHUNK_SIZE - 1, 0, 0,
-    0, -1, CHUNK_SIZE - 1, 1, 0, 0, 0, 0};
+#include "specials.hpp"
 
 // A face in a layer, 32 bits: bits 0..7 the AO shadows (2 bits per vertex) or the water's level and bottom, 8..19 the
 // texture + 1 (0 is no face, so a face with texture 0 and no shadows is one), then the merge counters: 20..25 the
@@ -86,11 +79,58 @@ static inline face_shading_t face_shading(const array_3d<CHUNK_SIZE_E>& data, ui
             layer_vertex_light(v.l0) | layer_vertex_light(v.l1) << 12 | layer_vertex_light(v.l2) << 24 | layer_vertex_light(v.l3) << 36};
 }
 
-// a face into the layers: plane, then the layer's x and y
-static inline void set_face(array_3d<CHUNK_SIZE>& layers, light_layers& lights, uint plane, uint lx, uint ly, uint texture, face_shading_t shading) {
-    layers.set_hxy(plane, lx, ly, layer_face(texture, shading.data));
-    lights.set_hxy(plane, lx, ly, shading.light);
-    layer_rows[plane] |= 1u << ly;
+// A face's place in its layer: its block's x, y (in the chunk) turned so a layer's row runs along the face's W edge (the
+// merges go along rows, then across them), and back
+struct layer_xy {
+    uint x, y;
+};
+template <Direction DIR>
+inline_always constexpr static layer_xy to_layer(uint x, uint y) {
+    constexpr uint last = CHUNK_SIZE - 1;
+    if constexpr (DIR == Direction::Up || DIR == Direction::Front)
+        return {x, y};
+    else if constexpr (DIR == Direction::Down)
+        return {x, last - y};
+    else if constexpr (DIR == Direction::Left)
+        return {last - y, x};
+    else if constexpr (DIR == Direction::Back)
+        return {last - x, last - y};
+    else
+        return {y, last - x};
+}
+template <Direction DIR>
+inline_always constexpr static layer_xy from_layer(uint lx, uint ly) {
+    constexpr uint last = CHUNK_SIZE - 1;
+    if constexpr (DIR == Direction::Up || DIR == Direction::Front)
+        return {lx, ly};
+    else if constexpr (DIR == Direction::Down)
+        return {lx, last - ly};
+    else if constexpr (DIR == Direction::Left)
+        return {ly, last - lx};
+    else if constexpr (DIR == Direction::Back)
+        return {last - lx, last - ly};
+    else
+        return {last - ly, lx};
+}
+
+// a face's layer: the up and down faces' (planes 0, 5), a side face's of the current height (side_offset: 0 or 6, by
+// turns with the height below)
+template <Direction DIR>
+inline_always constexpr static uint layer_plane(uint side_offset) {
+    if constexpr (DIR == Direction::Up || DIR == Direction::Down)
+        return DIR;
+    else
+        return side_offset + DIR;
+}
+
+// a face into the layers: its plane, its place in it (the block's x, y in the chunk: to_layer)
+template <Direction DIR>
+inline_always static void set_face(array_3d<CHUNK_SIZE>& layers, light_layers& lights, uint side_offset, uint x, uint y, uint texture, face_shading_t shading) {
+    const uint plane = layer_plane<DIR>(side_offset);
+    const layer_xy at = to_layer<DIR>(x, y);
+    layers.set_hxy(plane, at.x, at.y, layer_face(texture, shading.data));
+    lights.set_hxy(plane, at.x, at.y, shading.light);
+    layer_rows[plane] |= 1u << at.y;
 }
 
 // Solid faces are sorted front-to-back per direction, so early depth test rejects hidden faces inside a chunk.
@@ -208,28 +248,19 @@ inline_always static void encode_merged(face_buffers& buffers, uint x, uint y, u
     }
 }
 
+// a merged face from its layer (its first corner at layer_x, layer_y: from_layer) to its output
 template <Direction DIR>
 static inline void merge_encode_face(face_buffers& buffers, uint h, uint layer_x, uint layer_y, uint width, uint height, uint face, uint64 light) {
-    constexpr uint dir_encode_base_idx = (DIR << 3);
-    constexpr int dir_xx_mul = DIRECTION_ENCODE[dir_encode_base_idx + 0];
-    constexpr int dir_xy_mul = DIRECTION_ENCODE[dir_encode_base_idx + 1];
-    constexpr int dir_xx_add = DIRECTION_ENCODE[dir_encode_base_idx + 2];
-    constexpr int dir_yx_mul = DIRECTION_ENCODE[dir_encode_base_idx + 3];
-    constexpr int dir_yy_mul = DIRECTION_ENCODE[dir_encode_base_idx + 4];
-    constexpr int dir_yy_add = DIRECTION_ENCODE[dir_encode_base_idx + 5];
-    uint x = dir_xx_add + dir_xx_mul * layer_x + dir_xy_mul * layer_y;
-    uint y = dir_yy_add + dir_yx_mul * layer_x + dir_yy_mul * layer_y;
-    encode_merged<DIR>(buffers, x, y, h, width, height, face, light);
+    const layer_xy at = from_layer<DIR>(layer_x, layer_y);
+    encode_merged<DIR>(buffers, at.x, at.y, h, width, height, face, light);
 }
 
-template <>
-inline void merge_encode_face<Direction::Up>(face_buffers& buffers, uint layer_h, uint layer_x, uint layer_y, uint width, uint height, uint face, uint64 light) {
-    encode_merged<Direction::Up>(buffers, layer_x, layer_y, layer_h, width, height, face, light);
-}
-
-template <>
-inline void merge_encode_face<Direction::Down>(face_buffers& buffers, uint layer_h, uint layer_x, uint layer_y, uint width, uint height, uint face, uint64 light) {
-    encode_merged<Direction::Down>(buffers, layer_x, (CHUNK_SIZE - 1) - layer_y, layer_h, width, height, face, light);
+// a cube's face in direction DIR (if it's to be drawn: has(faces, x)) into its layer, with its AO and light
+template <Direction DIR>
+inline_always static void layer_cube_face(array_3d<CHUNK_SIZE>& layers, light_layers& lights, const array_3d<CHUNK_SIZE_E>& data, uint64 faces, uint side_offset,
+                                          uint h, uint x, uint y, const uint* textures) {
+    if (has(faces, x))
+        set_face<DIR>(layers, lights, side_offset, x - 1, y - 1, textures[DIR], face_shading<DIR>(data, h, x, y));
 }
 
 template <Direction DIR>
@@ -429,90 +460,30 @@ extern "C"
                 const uint x = static_cast<uint>(__builtin_ctzll(todo));
                 const uint real_x = x - 1;
                 const uint block_data = data.get_hxy(h, x, y);
+                // a solid face drawn by the shaped blocks' code: its sort key
+                const auto sort_key = [&](Direction dir) {
+                    solid_sort::keys[solid_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
+                };
 
                 if (has(f.specials, x)) {
-                    if (is_shaped(block_data)) {
-                        shaped::encode(buffers.mesh_solid_cur, data, h, x, y, block_data, [&](Direction dir) {
-                            solid_sort::keys[solid_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
-                        });
-                        if (!is_water(block_data))
-                            continue;
-                        // waterlogged: the water faces too
-                    }
-                    if (is_x_quads(block_data)) {
-                        const uint(&block_textures)[6] = block_table.faces[decode_block_id(block_data)];
-                        x_quads_encoder::encode_quad<Direction::Diagonal0>(buffers.mesh_cutout_x_cur, real_x, real_y, real_h, block_textures[1], block_data);
-                        x_quads_encoder::encode_quad<Direction::Diagonal1>(buffers.mesh_cutout_x_cur, real_x, real_y, real_h, block_textures[2], block_data);
-                        if (!is_water(block_data))
-                            continue;
-                        // a plant in water: the water faces too
-                    }
-                    const uint water_texture = block_table.water_texture;
                     // no AO on water, the low byte of the face data holds the water level and the side face bottom
-                    const uint sides[4] = {data.get_hxy(h, x, y - 1), data.get_hxy(h, x - 1, y), data.get_hxy(h, x, y + 1), data.get_hxy(h, x + 1, y)};
-                    const uint level = water_level(block_data, data.get_hxy(h + 1, x, y), sides);
-                    // in or next to a shaped block: by octants (shaped.hpp)
-                    if (shaped::water_by_octants(data, h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x, block_data)) {
-                        shaped::encode_water_cell(buffers.mesh_water_cur, data, h, x, y, block_data);
-                        continue;
-                    }
-                    if (!water_top_hidden(level, data.get_hxy(h + 1, x, y)))
-                        set_face(layers, lights, 0, real_x, real_y, water_texture, {water_face_data(level, 0), 0});
-                    if (!water_bottom_hidden(data.get_hxy(h - 1, x, y)))
-                        set_face(layers, lights, 5, real_x, CHUNK_SIZE - 1 - real_y, water_texture, {water_face_data(level, 0), 0});
-                    uint bottom = water_side_bottom(level, sides[0]);
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Front, real_x, real_y, water_texture, {water_face_data(level, bottom), 0});
-                    bottom = water_side_bottom(level, sides[1]);
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Left, CHUNK_SIZE - 1 - real_y, real_x, water_texture, {water_face_data(level, bottom), 0});
-                    bottom = water_side_bottom(level, sides[2]);
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Back, CHUNK_SIZE - 1 - real_x, CHUNK_SIZE - 1 - real_y, water_texture, {water_face_data(level, bottom), 0});
-                    bottom = water_side_bottom(level, sides[3]);
-                    if (bottom < level)
-                        set_face(layers, lights, current_layer_offset + Direction::Right, real_y, CHUNK_SIZE - 1 - real_x, water_texture, {water_face_data(level, bottom), 0});
+                    encode_special(buffers, data, h, x, y, block_data, sort_key, [&](auto tag, uint level, uint bottom) {
+                        constexpr Direction DIR = decltype(tag)::value;
+                        set_face<DIR>(layers, lights, current_layer_offset, real_x, real_y, block_table.water_texture, {water_face_data(level, bottom), 0});
+                    });
                     continue;
                 }
 
                 const uint block_id = decode_block_id(block_data);
                 const uint* block_textures = has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id];
-
-                if (has(f.up, x)) {
-                    const face_shading_t shading = face_shading<Direction::Up>(data, h, x, y);
-                    set_face(layers, lights, 0, real_x, real_y, block_textures[0], shading);
-                }
-
-                if (has(f.down, x)) {
-                    const face_shading_t shading = face_shading<Direction::Down>(data, h, x, y);
-                    set_face(layers, lights, 5, real_x, CHUNK_SIZE - 1 - real_y, block_textures[5], shading);
-                }
-
-                if (has(f.front, x)) {
-                    const face_shading_t shading = face_shading<Direction::Front>(data, h, x, y);
-                    set_face(layers, lights, current_layer_offset + Direction::Front, real_x, real_y, block_textures[1], shading);
-                }
-
-                if (has(f.left, x)) {
-                    const face_shading_t shading = face_shading<Direction::Left>(data, h, x, y);
-                    set_face(layers, lights, current_layer_offset + Direction::Left, CHUNK_SIZE - 1 - real_y, real_x, block_textures[2], shading);
-                }
-
-                if (has(f.back, x)) {
-                    const face_shading_t shading = face_shading<Direction::Back>(data, h, x, y);
-                    set_face(layers, lights, current_layer_offset + Direction::Back, CHUNK_SIZE - 1 - real_x, CHUNK_SIZE - 1 - real_y, block_textures[3], shading);
-                }
-
-                if (has(f.right, x)) {
-                    const face_shading_t shading = face_shading<Direction::Right>(data, h, x, y);
-                    set_face(layers, lights, current_layer_offset + Direction::Right, real_y, CHUNK_SIZE - 1 - real_x, block_textures[4], shading);
-                }
-
-                if (has(f.next_to_shaped, x)) {
-                    shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_data, [&](Direction dir) {
-                        solid_sort::keys[solid_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
-                    });
-                }
+                layer_cube_face<Direction::Up>(layers, lights, data, f.up, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Down>(layers, lights, data, f.down, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Front>(layers, lights, data, f.front, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Left>(layers, lights, data, f.left, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Back>(layers, lights, data, f.back, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Right>(layers, lights, data, f.right, current_layer_offset, h, x, y, block_textures);
+                if (has(f.next_to_shaped, x))
+                    shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_data, sort_key);
             }
         }
 
