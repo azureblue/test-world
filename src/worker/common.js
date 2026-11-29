@@ -266,10 +266,12 @@ export class ChunkResponse extends WorkerMessage {
      * @param {number} requestId - The id of the {@link ChunkRequest} this responds to, 0 for an update.
      * @param {number} version - Increases with every chunk message the worker sends.
      * @param {number} editAck - The seq of the last {@link BlockEdit} the worker applied before this snapshot.
-     * @param {Uint8Array | null} light - The light the mesh was made with (world/lighting.js), null: full sky light;
-     *   the client's quick meshes of its edits use it until the next message.
+     * @param {Uint8Array | null} light - The light the mesh was made with (world/lighting.js), null: full sky light (or
+     *   dark, see dark); the client's quick meshes of its edits use it until the next message.
+     * @param {boolean} dark - With light null: the chunk with its border all solid, its light darkness (not full sky
+     *   light), for the quick mesh of a cave dug into it.
      */
-    constructor(chunkPos, chunkData, chunkMesh, requestId, version, editAck, light = null) {
+    constructor(chunkPos, chunkData, chunkMesh, requestId, version, editAck, light = null, dark = false) {
         super();
         this.chunkPos = chunkPos;
         this.chunkData = chunkData;
@@ -278,6 +280,7 @@ export class ChunkResponse extends WorkerMessage {
         this.version = version;
         this.editAck = editAck;
         this.light = light;
+        this.dark = dark;
     }
 
     static toMessage(chunkResponse) {
@@ -286,7 +289,8 @@ export class ChunkResponse extends WorkerMessage {
         const light = chunkResponse.light;
         return new MessageTransportData(ChunkResponse.type, {
             chunkPos: chunkResponse.chunkPos, chunkData: tChunkData.data, chunkMesh: tMeshData.data,
-            requestId: chunkResponse.requestId, version: chunkResponse.version, editAck: chunkResponse.editAck, light
+            requestId: chunkResponse.requestId, version: chunkResponse.version, editAck: chunkResponse.editAck, light,
+            dark: chunkResponse.dark
         }, [...tChunkData.transferList, ...tMeshData.transferList, ...(light === null ? [] : [light.buffer])]);
     }
 
@@ -302,7 +306,7 @@ export class ChunkResponse extends WorkerMessage {
         return new ChunkResponse(toVec3(data.chunkPos),
             CHUNK_DATA_TRANSFER.createFrom(data.chunkData),
             MESH_DATA_TRANSFER.createFrom(data.chunkMesh),
-            data.requestId, data.version, data.editAck, data.light ?? null);
+            data.requestId, data.version, data.editAck, data.light ?? null, data.dark ?? false);
     }
 }
 

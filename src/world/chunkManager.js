@@ -198,6 +198,7 @@ export class ChunkManager {
         entry.loaded = true;
         entry.version = response.version;
         entry.light = response.light;
+        entry.dark = response.dark;
         logger.debug(() => `uploading mesh time: ${perfDiff(now)}`);
         this.#onChunkData(entry, response);
     }

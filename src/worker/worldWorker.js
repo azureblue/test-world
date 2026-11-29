@@ -218,7 +218,8 @@ class WorldState {
             const light = lighting?.compute(chunkPos) ?? null;
             const meshData = mesher.createMesh(chunkPos, chunkData, light);
             // the light's own copy: the lighting's buffer is reused, the message's is transferred
-            const response = new ChunkResponse(chunkPos, chunkData, meshData, requestId, ++this.#version, target.editAck, light?.slice() ?? null);
+            const response = new ChunkResponse(chunkPos, chunkData, meshData, requestId, ++this.#version, target.editAck, light?.slice() ?? null,
+                light === null && (lighting?.dark ?? false));
             ChunkResponse.toMessage(response).post(target.connection.port);
         }
         logger.debug(() => `sent chunk (${chunkPos.x}, ${chunkPos.y}, ${chunkPos.z}) ${requestId === 0 ? "update" : "response"} in ${perfDiff(start)} ms`);

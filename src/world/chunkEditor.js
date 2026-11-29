@@ -137,10 +137,11 @@ export class ChunkEditor {
         if (ex < 0 || ex > CHUNK_SIZE + 1 || ey < 0 || ey > CHUNK_SIZE + 1 || eh < 0 || eh > CHUNK_SIZE + 1)
             return false;
         const data = /** @type {ChunkDataExt} */ (entry.chunk.data);
-        if (data.getExtVoxel(ex, ey, eh) === value)
+        const old = data.getExtVoxel(ex, ey, eh);
+        if (old === value)
             return false;
         data.setExtVoxel(ex, ey, eh, value);
-        this.#predictLight(entry, ex, ey, eh, value);
+        this.#predictLight(entry, ex, ey, eh, old, value);
         const inside = ex >= 1 && ex <= CHUNK_SIZE && ey >= 1 && ey <= CHUNK_SIZE && eh >= 1 && eh <= CHUNK_SIZE;
         if (inside && value !== BLOCK_IDS.EMPTY)
             entry.chunk.includeBlock(ex - 1, ey - 1, eh - 1);
@@ -150,18 +151,23 @@ export class ChunkEditor {
 
     /**
      * The light of a changed cell for the quick mesh, until the world worker's update has the real one: 0 for a solid
-     * block (as the mesher expects); for an open cell, its brightest open neighbour's light, 1 less (none: dark). A chunk without light (null: full sky light, or all solid) gets
-     * its own, all 0: full sky light in its open cells.
+     * block (as the mesher expects); a cell opened (solid before: dug out), its brightest open neighbour's light, 1 less
+     * (none: dark); one open before and after (a slab, an octant, water, a plant placed or changed) keeps its light, so
+     * its faces' and its neighbours' don't flash darker. A chunk without light gets its own ({@link #startLight}).
      * @param {ChunkEntry} entry
+     * @param {number} old the block before
+     * @param {number} value the block now
      */
-    #predictLight(entry, ex, ey, eh, value) {
+    #predictLight(entry, ex, ey, eh, old, value) {
         const size = CHUNK_SIZE + 2;
-        const light = entry.light ??= new Uint8Array(size ** 3);
+        const light = entry.light ??= this.#startLight(entry);
         const i = (eh * size + ey) * size + ex;
         if (value >>> 31) {
             light[i] = 0;
             return;
         }
+        if (!(old >>> 31))
+            return;
         const data = /** @type {ChunkDataExt} */ (entry.chunk.data);
         let sky = 0, block = 0;
         const from = (x, y, h) => {
@@ -175,6 +181,39 @@ export class ChunkEditor {
         from(ex, ey - 1, eh); from(ex, ey + 1, eh);
         from(ex, ey, eh - 1); from(ex, ey, eh + 1);
         light[i] = (15 - Math.max(0, sky - 1)) | Math.max(0, block - 1) << 4;
+    }
+
+    /**
+     * The light of a chunk without any (ChunkResponse.light null), for its quick meshes: full sky light (all 0); a dark
+     * one's (all solid, ChunkResponse.dark) darkness, its border cells the neighbours' light where they have it (a cave
+     * dug into it from one lit beside it isn't dark at its mouth, nor lit all the way before the light pass).
+     * @param {ChunkEntry} entry
+     * @returns {Uint8Array}
+     */
+    #startLight(entry) {
+        const size = CHUNK_SIZE + 2;
+        const light = new Uint8Array(size ** 3);
+        if (!entry.dark)
+            return light;
+        // sky darkness 15, no block light
+        light.fill(15);
+        const p = entry.position;
+        for (let eh = 0; eh < size; eh++)
+            for (let ey = 0; ey < size; ey++)
+                for (let ex = 0; ex < size; ex++) {
+                    const dx = ex === 0 ? -1 : (ex === size - 1 ? 1 : 0), dy = ey === 0 ? -1 : (ey === size - 1 ? 1 : 0);
+                    const dz = eh === 0 ? -1 : (eh === size - 1 ? 1 : 0);
+                    if (dx === 0 && dy === 0 && dz === 0)
+                        continue;
+                    const neighbour = this.#chunks.getLoaded(p.x + dx, p.y + dy, p.z + dz);
+                    if (neighbour === undefined)
+                        continue;
+                    // the cell inside the neighbour, in its light (its own border included)
+                    const nx = ex - dx * CHUNK_SIZE, ny = ey - dy * CHUNK_SIZE, nh = eh - dz * CHUNK_SIZE;
+                    light[(eh * size + ey) * size + ex] = neighbour.light === null ? (neighbour.dark ? 15 : 0)
+                        : neighbour.light[(nh * size + ny) * size + nx];
+                }
+        return light;
     }
 
     /**

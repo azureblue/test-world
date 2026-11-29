@@ -44,6 +44,8 @@ export class Lighting {
     /** chunk key -> whether it has a block giving light (emitters are rare: the block light pass only runs near them)
      * @type {Map<string, boolean>} */
     #emitters = new Map();
+    /** whether the last compute found the chunk with its border all solid (it returned null: dark, not full sky light) */
+    #dark = false;
 
     /**
      * @param {ChunkDataLoader} loader
@@ -79,9 +81,10 @@ export class Lighting {
      * @param {Vec3} chunkPos
      * @returns {Uint8Array | null} the light of the mesher's input cells ((h * 34 + y) * 34 + x): bits 0..3 the sky
      *   darkness (15 - sky light), 4..7 the block light; null: full sky light everywhere, no block light. Valid until
-     *   the next call.
+     *   the next call. Null too when the chunk with its border is all solid (nothing to light): see {@link dark}.
      */
     compute(chunkPos) {
+        this.#dark = false;
         const emitters = this.#emittersAround(chunkPos);
         // every column sees the sky from the region's bottom: no solid block in it, all air under the open sky
         const open = this.#gatherSkyFrom(chunkPos);
@@ -91,8 +94,10 @@ export class Lighting {
         if (!open) {
             const shaped = this.#gatherCells(chunkPos, this.#cells, null, SIZE, RANGES);
             // the chunk (with its border) solid: nothing to light
-            if (this.#allSolid())
+            if (this.#allSolid()) {
+                this.#dark = true;
                 return null;
+            }
             sky = this.#exports.compute(shaped ? 1 : 0) !== 0;
         }
         if (emitters) {
@@ -100,6 +105,11 @@ export class Lighting {
             return this.#exports.compute_block(open ? 0 : 1, shaped ? 1 : 0) ? this.#out : null;
         }
         return sky ? this.#out : null;
+    }
+
+    /** whether the last compute's null meant the chunk with its border all solid (dark), not full sky light */
+    get dark() {
+        return this.#dark;
     }
 
     /**

@@ -17,6 +17,8 @@ export class ChunkEntry {
     /** the light the mesh was made with (ChunkResponse.light), for the quick meshes of edits
      * @type {Uint8Array | null} */
     light = null;
+    /** with light null: the chunk all solid (dark), not full sky light (ChunkResponse.dark) */
+    dark = false;
 
     /** @param {Vec3} position */
     constructor(position) {

@@ -80,8 +80,10 @@ Lighting is its own WASM pass, run before meshing. The fast mesher only reads th
 - **The client gets the light** with each chunk (`ChunkResponse.light`, 39 KB transferred). The quick meshes of its
   own edits use it until the world worker's update, so an edit in a dark place doesn't flash lit. An edited cell gets
   a guess (`ChunkEditor`): 0 for a solid block; for an open one, its brightest open neighbour's light less a block's spread. A chunk
-  sent without light (null: open sky, or all solid) gets its own array on its first edit. Without the guess, a cell
-  just dug read as full sky light, and digging into an all-solid chunk lit the whole hole until the update.
+  sent without light gets its own array on its first edit: full sky light for open sky, darkness for one all solid
+  with its border (`ChunkResponse.dark`, the light pass's `dark`), its border cells the neighbours' light where they
+  have it. Without the guess, a cell just dug read as full sky light; before the dark flag, digging into an all-solid
+  chunk lit the whole new cave (null read as full sky light) until the update: a flash of light.
 
 ### Round spread
 
