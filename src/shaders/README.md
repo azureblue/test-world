@@ -91,13 +91,16 @@ program's variant from the settings once): when it's off, the effect isn't in th
 
 Leaves with holes (`"cutout"` textures in `blocks.json`, with `Settings.render.cutoutLeaves`): the meshers put their
 faces in their own range of the mesh (after the x-quads, in the solid faces' format), and don't let them hide the faces
-next to them, so what's behind a hole is there (the faces between two leaves both ways, the trunk inside). They're
+next to them, so what's behind a hole is there (the trunk inside). Their faces are drawn from both sides (no face
+culling in the cutout passes): a lone leaf block shows its far faces through its holes, a tree's outer leaves their
+insides. So between two leaves the meshers draw one face, not two in one plane (`row_faces.hpp`: an open leaf's face
+towards a leaf below, in front, on its left isn't drawn, the other's is there; nor towards a buried one). They're
 drawn right after the opaque blocks with the `CUTOUT` variant of the cube program (`cube_solid.vert` /
 `cube_solid.frag`), which discards texels with alpha below 0.5: only this pass discards, so the opaque blocks keep
 early depth testing, and drawn after them it's mostly hidden before its fragment shader runs. The sky comes after it
 and fills the holes with nothing behind them. A cutout block covered on all six sides (inside a canopy) is meshed with
-its opaque textures, so looking through the outer leaves ends at the canopy's core; `Settings.render.cutoutBuriedLeaves`
-makes those cutout too. The mipmaps average the alpha, so far away the holes close (less shimmer); the colour under the
+its opaque textures, so looking through the outer leaves ends at the canopy's core (not on a chunk's outer layer: both
+chunks beside a face must agree on it); `Settings.render.cutoutBuriedLeaves` makes those cutout too. The mipmaps average the alpha, so far away the holes close (less shimmer); the colour under the
 holes is the texture's average (`TextureArray`), so far leaves don't darken.
 
 With MSAA (`Settings.render.antialias` samples, `MultisampleTarget`) and `Settings.render.alphaToCoverage` the cutout

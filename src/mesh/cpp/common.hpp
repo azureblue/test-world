@@ -69,10 +69,6 @@ struct array_3d {
     array_3d(T* __restrict data) : data(data) {
     }
 
-    inline_always uint is_solid_at(uint idx) const {
-        return data[idx] >> 31;
-    }
-
     inline_always T get_xyz(uint x, uint y, uint z) const {
         return data[z * plane_size + y * sy + x];
     }
@@ -87,17 +83,6 @@ struct array_3d {
 
     inline_always void set_hxy(uint h, uint x, uint y, T value) {
         data[h * plane_size + y * sy + x] = value;
-    }
-
-    // a cutout block solid on all 6 sides: drawn opaque (opaque_faces), so looking through the outer leaves of a canopy
-    // ends at its core instead of going through every leaf layer
-    inline_always bool is_buried(uint h, uint x, uint y) const {
-        uint idx = h * plane_size + y * sy + x;
-        // the neighbours only for cutout blocks (a few of all)
-        if (!(data[idx] & block_table.cutout_flag))
-            return false;
-        return is_solid_at(idx - 1) & is_solid_at(idx + 1) & is_solid_at(idx - sy) & is_solid_at(idx + sy) &
-               is_solid_at(idx - plane_size) & is_solid_at(idx + plane_size);
     }
 
     inline_always T* get_plane(uint plane) const {

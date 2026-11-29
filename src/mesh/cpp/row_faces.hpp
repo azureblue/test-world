@@ -32,6 +32,11 @@ static uint64 cubes[ROWS];
 static uint64 specials[ROWS];
 // shaped blocks (the border too)
 static uint64 shaped[ROWS];
+// Cutout cubes solid on all 6 sides: drawn opaque (opaque_faces), so looking through the outer leaves of a canopy ends
+// at its core instead of going through every leaf layer. Not on the chunk's outer layer (input rows and x 2..31): there
+// a neighbour is beyond the input, and both chunks beside a face must agree on what's buried (row_faces: which of the
+// two faces between cutout blocks is drawn).
+static uint64 buried[ROWS];
 
 inline_always static uint row_index(uint h, uint y) {
     return h * CHUNK_SIZE_E + y;
@@ -90,6 +95,18 @@ static inline void compute(const uint* __restrict data) {
         any_shaped |= row_masks::shaped[r];
     }
     input_has_shaped = any_shaped != 0;
+    constexpr uint64 INNER = ((1ull << (CHUNK_SIZE - 2)) - 1) << 2;
+    for (uint h = 0; h < CHUNK_SIZE_E; h++) {
+        for (uint y = 0; y < CHUNK_SIZE_E; y++) {
+            const uint r = row_index(h, y);
+            if (h < 2 || h > CHUNK_SIZE - 1 || y < 2 || y > CHUNK_SIZE - 1) {
+                buried[r] = 0;
+                continue;
+            }
+            buried[r] = INNER & solid[r] & ~hides[r] & (solid[r] << 1) & (solid[r] >> 1) & solid[row_index(h + 1, y)] &
+                        solid[row_index(h - 1, y)] & solid[row_index(h, y - 1)] & solid[row_index(h, y + 1)];
+        }
+    }
 }
 }  // namespace row_masks
 
@@ -99,7 +116,7 @@ struct row_faces {
     uint64 up, down, front, left, back, right;
     // cutout cubes (leaves with holes): drawn alpha tested
     uint64 cutout;
-    // cutout cubes solid on all 6 sides: drawn opaque instead (see is_buried in common.hpp)
+    // cutout cubes solid on all 6 sides: drawn opaque instead (row_masks::buried)
     uint64 buried;
     // x-quads, water and shaped blocks
     uint64 specials;
@@ -126,8 +143,20 @@ inline_always static row_faces faces_of_row(uint h, uint y) {
     f.back = cube & ~hides[behind];
     f.right = cube & ~(hides[r] >> 1);
     // a solid cube that doesn't hide faces is a cutout one
-    f.cutout = cube & solid[r] & ~hides[r];
-    f.buried = f.cutout & (solid[r] << 1) & (solid[r] >> 1) & solid[above] & solid[below] & solid[in_front] & solid[behind];
+    const auto cutout_of = [&](uint row) { return solid[row] & ~hides[row]; };
+    f.cutout = cube & cutout_of(r);
+    f.buried = cube & buried[r];
+    // Between two cutout blocks one face, not two: cutout faces are drawn from both sides (no culling), two in one
+    // plane would fight. An open (not buried) one's face isn't drawn towards a cutout block below, in front of it, on
+    // its left (the negative directions: that block's face is there), nor towards a buried one (its opaque face is
+    // there); a buried one keeps all (opaque, culled).
+    const uint64 open = f.cutout & ~f.buried;
+    f.down &= ~(open & cutout_of(below));
+    f.front &= ~(open & cutout_of(in_front));
+    f.left &= ~(open & (cutout_of(r) << 1));
+    f.up &= ~(open & buried[above]);
+    f.back &= ~(open & buried[behind]);
+    f.right &= ~(open & (buried[r] >> 1));
     f.specials = specials[r];
     f.next_to_shaped = 0;
     // only in the chunks with a shaped block (most have none)
