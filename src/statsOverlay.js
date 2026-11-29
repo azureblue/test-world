@@ -1,4 +1,4 @@
-import { getBlockById } from "./blocks.js";
+import { blockOctants, getBlockById, isShaped } from "./blocks.js";
 import { Camera } from "./camera.js";
 import { Player } from "./player.js";
 import { WorldRenderer } from "./render/worldRenderer.js";
@@ -31,7 +31,7 @@ const LEVELS = 3;
 /**
  * The debug numbers at the top of the screen (Settings.debug.showStats), updated every statsInterval frames, in levels
  * (Settings.debug.statsLevel, the next one by Settings.controls.stats, after the last the first):
- * 0. a line: fps, the camera's position, the block looked at;
+ * 0. a line: fps, the camera's position, the block looked at (its cell, a shaped one's octants);
  * 1. the line longer: also the direction, the player (its mode, speed) and where it is (block, chunk, the block there);
  * 2. also a line under it of the draws, the chunks drawn, the overdraw, the quick mesher's time.
  */
@@ -87,7 +87,9 @@ export class StatsOverlay {
         if (!Settings.debug.showStats || frameNumber % Settings.debug.statsInterval !== 0)
             return;
         const camPos = camera.position, camDir = camera.direction;
-        const looking = target === null ? "" : ` looking at ${getBlockById(target.block).name}`;
+        // the block looked at, its cell, a shaped one's octants (bit ox | oy << 1 | oz << 2)
+        const looking = target === null ? "" : ` looking at ${getBlockById(target.block).name} ${target.x},${target.y},${target.z}` +
+            (isShaped(target.block) ? ` octants ${blockOctants(target.block).toString(2).padStart(8, "0")}` : "");
         const position = `fps ${fps} pos ${camPos.x.toFixed(1)}x ${camPos.y.toFixed(1)}y ${camPos.z.toFixed(1)}z`;
         if (this.#level === 0) {
             this.#text.data = position + looking;
