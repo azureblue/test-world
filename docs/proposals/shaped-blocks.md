@@ -82,9 +82,11 @@ the corner variant placed).
   it up to its top; a shape never lightens what's near it). A point's shading by half cells counts its open ones,
   whichever is the asking face's (two open only diagonally: AO 3, the light their average). Faces near shaped blocks
   (a shape's own, a block's with a shaped block among the 3 x 3 cells in front of it: `shaped::encode_cube_faces`) are
-  drawn by quarters, never merged, each split along the diagonal its cell face would use: they meet corner to corner,
-  no corner in the middle of another face's edge (a T-junction: a seam), and a block's whole face beside them shows at
-  the middle of its edge what the quarters have there. `test/unit/aoSeams.test.mjs` checks random scenes (along every
+  drawn by their cell face's 9 points (`shade_face_points`): one quad where all of it is drawn and no point is darker
+  by a shape's half cells (a block near a stair the stair doesn't touch: whole, as away from shapes), else by quarters,
+  not merged, each split along the diagonal its cell face would use. Either way a face shows at the middle of its edge
+  what the face beside it has there: no T-junction seams. Half way along an edge the light is the corners' average in
+  whole numbers over the open cells (the order of the two AO levels picked to round it least). `test/unit/aoSeams.test.mjs` checks random scenes (along every
   edge faces in a plane share, the same AO, the light to the rounding of its sums), a wall with an octant in front of
   it, and random scenes with an octant added (the shading unchanged more than a block from it, inside faces too, and
   no lighter near it). A face partly covered by a shape is drawn only where it's open (its corners behind the shape

@@ -8,11 +8,11 @@
 // face is hidden by an octant next to it, in the cell or in the neighbour (a shaped one), or by a neighbour that hides
 // faces.
 //
-// AO and light per point (shade_face_points): a quarter's corners by the half-block cells in front of them next to a shaped
-// block, elsewhere as a whole cell face shows them, so every face touching a point in a plane has the same shading
-// there, and the quarters aren't merged: faces near shaped blocks meet corner to corner, no corner in the middle of
-// another face's edge (a T-junction, a seam). A whole face beside them (a block's away from shaped blocks) shows at the
-// middle of its edge what a quarter's corner there has: no shaped block's half cell is in front of that point.
+// AO and light per point (shade_face_points): a cell face's 9 points (its quarters' corners) as a whole cell face shows
+// them, darker by the half-block cells a shaped block fills in front of them, so every face touching a point in a plane
+// has the same shading there. A cell face is one quad where all of it is drawn and no point is darker (it shows exactly
+// what its quarters would), else its quarters, not merged: faces near shaped blocks meet corner to corner or show at
+// the middle of an edge what the quarters beside them have there, no seam (a T-junction).
 namespace shaped {
 
 // the cells' offsets in the input along x, y, z
@@ -23,27 +23,33 @@ static inline uint open_cells(uint ao) {
     return ao == 3 ? 1 : 4 - ao;
 }
 
-// Corners' shading (a cell face's, by shade_at: one AO level each) averaged, as a whole face shows it between them
-// (2 corners: the middle of an edge, 4: the middle of the face): the mean of their shadows as two AO levels (2 corners:
-// theirs, the shader averages them; 4: their sum halved, rounded up), the light per open cell (divided by the first
-// level's, as the shader does)
-static inline vertex_shading average(const vertex_shading* corners, uint count) {
-    uint first = corners[0].ao, second = count > 1 ? corners[1].ao : first;
-    if (count == 4) {
-        const uint levels = (corners[0].ao + corners[1].ao + corners[2].ao + corners[3].ao + 1) / 2;
-        first = (levels + 1) / 2;
-        second = levels - first;
-    }
-    const float open = static_cast<float>(open_cells(first));
-    uint light = 0;
+// Two corners' shading (a cell face's, by shade_at: one AO level each) averaged, as a whole face shows it half way
+// between them: their two AO levels (the shader averages them), the light per open cell, divided by the first level's
+// as the shader does: the order of the two with the light rounded the least (a whole number of the open cells)
+static inline vertex_shading average(const vertex_shading corners[2]) {
     constexpr uint shifts[2] = {SKY_DARKNESS_SHIFT, BLOCK_LIGHT_SHIFT};
-    for (const uint shift : shifts) {
-        float per_cell = 0;
-        for (uint i = 0; i < count; i++)
-            per_cell += static_cast<float>(corners[i].light >> shift & 0x3f) / static_cast<float>(open_cells(corners[i].ao));
-        light |= static_cast<uint>(per_cell / static_cast<float>(count) * open + 0.5f) << shift;
+    vertex_shading best{};
+    float best_error = 1e9f;
+    for (uint first = 0; first < 2; first++) {
+        const uint ao = corners[first].ao, open = open_cells(ao);
+        uint light = 0;
+        float error = 0;
+        for (const uint shift : shifts) {
+            float per_cell = 0;
+            for (uint i = 0; i < 2; i++)
+                per_cell += static_cast<float>(corners[i].light >> shift & 0x3f) / static_cast<float>(open_cells(corners[i].ao));
+            const float exact = per_cell / 2 * static_cast<float>(open);
+            const uint rounded = static_cast<uint>(exact + 0.5f);
+            light |= rounded << shift;
+            const float off = (static_cast<float>(rounded) - exact) / static_cast<float>(open);
+            error += off < 0 ? -off : off;
+        }
+        if (error < best_error) {
+            best_error = error;
+            best = {ao, light, corners[1 - first].ao};
+        }
     }
-    return {first, light, second};
+    return best;
 }
 
 // A point's AO and light by the 4 half-block cells in front of it (filled: in a solid block, in a shaped block's octant),
@@ -94,8 +100,9 @@ static inline vertex_shading shade_at(const array_3d<CHUNK_SIZE_E>& data, const 
 // where a shaped block fills one of the half cells in front of a point, by those if that's darker (a shape only adds
 // shade: an octant in a corner doesn't lighten it, the half cells by it seeing less of the corner than the cell face
 // does). plane: a point of the face's plane in half blocks in the input (the cell's corner, its normal axis at the
-// plane).
-static inline void shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Direction dir, const int plane[3], vertex_shading grid[3][3], bool& v1_v3) {
+// plane). Returns whether a point between the corners is darker by half cells than the whole face shows it (else the
+// whole face, one quad, shows exactly what the quarters would).
+static inline bool shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Direction dir, const int plane[3], vertex_shading grid[3][3], bool& v1_v3) {
     const uint n = NORMAL_AXIS[dir], a = (n + 1) % 3, b = (n + 2) % 3;
     const bool n_positive = NORMAL_POSITIVE[dir];
     bool shaped[3][3];
@@ -116,21 +123,25 @@ static inline void shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Directi
     const auto corner = [&](uint k) { return grid[ka[k]][kb[k]]; };
     v1_v3 = corner(0).ao + corner(2).ao > corner(1).ao + corner(3).ao;
     // the points between the corners: what the whole face shows, darker by the half cells next to a shape
+    bool darker = false;
     const auto between = [&](int ia, int ib, const vertex_shading whole) {
         const vertex_shading half = grid[ia][ib];
-        grid[ia][ib] = shaped[ia][ib] && half.ao * 2 >= whole.ao + whole.blend ? half : whole;
+        const bool by_half = shaped[ia][ib] && half.ao * 2 >= whole.ao + whole.blend;
+        grid[ia][ib] = by_half ? half : whole;
+        darker |= by_half;
     };
     vertex_shading pair[2];
     pair[0] = grid[0][0], pair[1] = grid[2][0];
-    between(1, 0, average(pair, 2));
+    between(1, 0, average(pair));
     pair[0] = grid[0][2], pair[1] = grid[2][2];
-    between(1, 2, average(pair, 2));
+    between(1, 2, average(pair));
     pair[0] = grid[0][0], pair[1] = grid[0][2];
-    between(0, 1, average(pair, 2));
+    between(0, 1, average(pair));
     pair[0] = grid[2][0], pair[1] = grid[2][2];
-    between(2, 1, average(pair, 2));
+    between(2, 1, average(pair));
     pair[0] = corner(v1_v3 ? 1 : 0), pair[1] = corner(v1_v3 ? 3 : 2);
-    between(1, 1, average(pair, 2));
+    between(1, 1, average(pair));
+    return darker;
 }
 
 // Whether a cube's face in direction d is drawn by quarters (encode_cube_faces): a shaped block among the 3 x 3 cells in
@@ -172,46 +183,68 @@ static inline void encode_octants(uint64* __restrict& out, const array_3d<CHUNK_
         const bool neighbour_hides = hides_face(neighbour);
         const uint neighbour_octants = is_shaped(neighbour) ? shape_octants(neighbour) : 0;
         for (uint layer = 0; layer < 2; layer++) {
-            // the cell face in this layer's plane: its points (shade_face_points), once its first quarter is drawn
-            int plane[3] = {input_cell[0], input_cell[1], input_cell[2]};
-            plane[n] += static_cast<int>(layer) + quad_encoding::VERTEX_OFFSETS[d][n];
-            vertex_shading grid[3][3];
-            bool v1_v3 = false, shaded = false;
+            // the quarters drawn: the octant's face not hidden by the octant in front of it (in the neighbour, its other
+            // layer, or in the cell)
+            uint quarters = 0;
             for (uint q = 0; q < 4; q++) {
                 uint c[3];
                 c[n] = layer;
                 c[a] = q & 1;
                 c[b] = q >> 1;
                 const uint octant = c[0] | c[1] << 1 | c[2] << 2;
-                if (!(octants >> octant & 1))
-                    continue;
-                // the octant in front of the face: in the neighbour (its other layer) or in the cell
                 const uint front = octant ^ (1u << n);
-                if (layer == outer ? neighbour_hides || (neighbour_octants >> front & 1) : (octants >> front & 1))
-                    continue;
-                if (!shaded) {
-                    shade_face_points(data, dir, plane, grid, v1_v3);
-                    shaded = true;
-                }
-                // the quarter: its corners from the cell face's points
-                const int input_pos[3] = {input_cell[0] + static_cast<int>(c[0]), input_cell[1] + static_cast<int>(c[1]), input_cell[2] + static_cast<int>(c[2])};
-                const int size[3] = {1, 1, 1};
+                if ((octants >> octant & 1) && !(layer == outer ? neighbour_hides || (neighbour_octants >> front & 1) : (octants >> front & 1)))
+                    quarters |= 1u << q;
+            }
+            if (quarters == 0)
+                continue;
+            // the cell face in this layer's plane: its points (shade_face_points)
+            int plane[3] = {input_cell[0], input_cell[1], input_cell[2]};
+            plane[n] += static_cast<int>(layer) + quad_encoding::VERTEX_OFFSETS[d][n];
+            vertex_shading grid[3][3];
+            bool v1_v3;
+            const bool darker = shade_face_points(data, dir, plane, grid, v1_v3);
+            // a quad: at (local, half blocks in the cell) of a size, its corners from the grid; its texture
+            // coordinates where its first corner is on the cell's face (from the cell's face's first corner), so a
+            // quarter shows its quarter of the texture
+            const auto encode = [&](const uint local[3], const uint size[3]) {
+                const int input_pos[3] = {input_cell[0] + static_cast<int>(local[0]), input_cell[1] + static_cast<int>(local[1]), input_cell[2] + static_cast<int>(local[2])};
+                const int isize[3] = {static_cast<int>(size[0]), static_cast<int>(size[1]), static_cast<int>(size[2])};
                 vertex_shading shading[4];
-                for_face_vertices(dir, input_pos, size, [&](uint k, const int vertex[3], const int*, const int*) {
+                for_face_vertices(dir, input_pos, isize, [&](uint k, const int vertex[3], const int*, const int*) {
                     shading[k] = grid[vertex[a] - input_cell[a]][vertex[b] - input_cell[b]];
                 });
-                // the texture coordinates: where the quarter's first corner is on the cell's face (from the cell's
-                // face's first corner), so a quarter shows its quarter of the texture
-                uint pos[3], usize[3] = {1, 1, 1};
+                uint pos[3];
                 int u = 0, v = 0;
                 for (uint k = 0; k < 3; k++) {
-                    pos[k] = cell[k] + c[k];
-                    const int from_cell_corner = static_cast<int>(c[k] + quad_encoding::VERTEX_OFFSETS[d][k]) - quad_encoding::VERTEX_OFFSETS[d][k] * 2;
+                    pos[k] = cell[k] + local[k];
+                    const int from_cell_corner = static_cast<int>(local[k] + quad_encoding::VERTEX_OFFSETS[d][k] * size[k]) - quad_encoding::VERTEX_OFFSETS[d][k] * 2;
                     u += from_cell_corner * quad_encoding::MERGE_VECTOR_W[d][k];
                     v += from_cell_corner * quad_encoding::MERGE_VECTOR_H[d][k];
                 }
-                quad_encoder::encode_shaped_face(out, dir, pos, usize, static_cast<uint>(u), static_cast<uint>(v), textures[d], shading, v1_v3 ? 1 : 0);
+                quad_encoder::encode_shaped_face(out, dir, pos, size, static_cast<uint>(u), static_cast<uint>(v), textures[d], shading, v1_v3 ? 1 : 0);
                 face(dir);
+            };
+            // all of it drawn, no point darker than the whole face shows it: one quad (the same look, its edges'
+            // middles what the quarters beside it have there)
+            if (quarters == 0b1111 && !darker) {
+                uint local[3], size[3];
+                local[n] = layer;
+                size[n] = 1;
+                local[a] = local[b] = 0;
+                size[a] = size[b] = 2;
+                encode(local, size);
+                continue;
+            }
+            for (uint q = 0; q < 4; q++) {
+                if (!(quarters >> q & 1))
+                    continue;
+                uint local[3];
+                local[n] = layer;
+                local[a] = q & 1;
+                local[b] = q >> 1;
+                const uint size[3] = {1, 1, 1};
+                encode(local, size);
             }
         }
     }
