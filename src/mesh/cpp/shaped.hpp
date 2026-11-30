@@ -151,13 +151,14 @@ static inline bool shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Directi
     });
     const auto corner = [&](uint k) __attribute__((always_inline)) { return grid[corner_a[k]][corner_b[k]]; };
     v1_v3 = corner(0).ao + corner(2).ao > corner(1).ao + corner(3).ao;
-    // a point between the corners: what the whole face shows there, or by its half cells next to a shape if darker
+    // a point between the corners: what the whole face shows there, or by its half cells next to a shape if darker;
+    // darker: only where that differs from the whole face (the same shade: one quad shows it as well)
     bool darker = false;
     const auto between = [&](int ia, int ib, const vertex_shading whole) __attribute__((always_inline)) {
         const vertex_shading half = grid[ia][ib];
         const bool by_half = shaped[ia][ib] && half.ao * 2 >= whole.ao + whole.blend;
         grid[ia][ib] = by_half ? half : whole;
-        darker |= by_half;
+        darker |= by_half && (half.ao != whole.ao || half.blend != whole.blend || half.light != whole.light);
     };
     // the middles of the edges (their two ends averaged), then of the face (its diagonal's)
     vertex_shading ends[2];
