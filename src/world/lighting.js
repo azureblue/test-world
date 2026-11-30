@@ -1,4 +1,4 @@
-import { BLOCK_LIGHT, MAX_BLOCK_ID, OCTANTS_SHIFT, SHAPED_BIT, SOLID_CUBE_BIT } from "../blocks.js";
+import { BLOCK_LIGHT, MAX_BLOCK_ID } from "../blocks.js";
 import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkDataLoader, posToKey3 } from "../chunk/chunk.js";
 import { Vec3 } from "../geom.js";
 import { Resources } from "../utils.js";
@@ -24,7 +24,6 @@ const ranges = (margin) => new Map([
     [0, [0, CHUNK_SIZE, margin]],
     [1, [0, margin, margin + CHUNK_SIZE]]]);
 const RANGES = ranges(LIGHT_MARGIN);
-const BLOCK_RANGES = ranges(BLOCK_LIGHT_MARGIN);
 
 /**
  * A chunk's light (docs/proposals/lighting.md), computed when it's meshed: the blocks of the chunk and of a margin of
@@ -36,9 +35,8 @@ export class Lighting {
     #loader;
     #skyTops;
     #exports;
-    #cells;
-    #blockCells;
-    #blockEmits;
+    /** the light pass's input: the chunk's and its neighbours' blocks (chunks in mesh/cpp/light.cpp) */
+    #chunks;
     #skyFrom;
     #out;
     /** chunk key -> whether it has a block giving light (emitters are rare: the block light pass only runs near them)
@@ -56,12 +54,11 @@ export class Lighting {
         this.#loader = loader;
         this.#skyTops = skyTops;
         this.#exports = exports;
-        if (exports.region_size() !== SIZE || exports.block_region_size() !== BLOCK_SIZE)
-            throw new Error(`light pass: regions ${exports.region_size()}, ${exports.block_region_size()}, lighting.js has ${SIZE}, ${BLOCK_SIZE}`);
+        if (exports.region_size() !== SIZE || exports.block_region_size() !== BLOCK_SIZE || exports.max_block_id() !== MAX_BLOCK_ID)
+            throw new Error(`light pass: regions ${exports.region_size()}, ${exports.block_region_size()}, max block id ${exports.max_block_id()}; lighting.js has ${SIZE}, ${BLOCK_SIZE}, ${MAX_BLOCK_ID}`);
         const buffer = exports.memory.buffer;
-        this.#cells = new Uint8Array(buffer, exports.cells(), SIZE ** 3);
-        this.#blockCells = new Uint8Array(buffer, exports.block_cells(), BLOCK_SIZE ** 3);
-        this.#blockEmits = new Uint8Array(buffer, exports.block_emits(), BLOCK_SIZE ** 3);
+        this.#chunks = new Uint32Array(buffer, exports.chunks(), 27 * CHUNK_SIZE ** 3);
+        new Uint8Array(buffer, exports.block_light(), MAX_BLOCK_ID).set(BLOCK_LIGHT);
         this.#skyFrom = new Uint8Array(buffer, exports.sky_from(), SIZE * SIZE);
         this.#out = new Uint8Array(buffer, exports.out(), OUT_SIZE ** 3);
         new Uint8Array(buffer, exports.shape_open(), 256 * 6).set(shapeOpenTable());
@@ -90,19 +87,20 @@ export class Lighting {
         const open = this.#gatherSkyFrom(chunkPos);
         if (open && !emitters)
             return null;
+        this.#copyChunks(chunkPos);
         let sky = false;
         if (!open) {
-            const shaped = this.#gatherCells(chunkPos, this.#cells, null, SIZE, RANGES);
+            const gathered = this.#exports.gather_cells();
             // the chunk (with its border) solid: nothing to light
-            if (this.#allSolid()) {
+            if (gathered & 2) {
                 this.#dark = true;
                 return null;
             }
-            sky = this.#exports.compute(shaped ? 1 : 0) !== 0;
+            sky = this.#exports.compute(gathered & 1) !== 0;
         }
         if (emitters) {
-            const shaped = this.#gatherCells(chunkPos, this.#blockCells, this.#blockEmits, BLOCK_SIZE, BLOCK_RANGES);
-            return this.#exports.compute_block(open ? 0 : 1, shaped ? 1 : 0) ? this.#out : null;
+            const shaped = this.#exports.gather_block_cells();
+            return this.#exports.compute_block(open ? 0 : 1, shaped) ? this.#out : null;
         }
         return sky ? this.#out : null;
     }
@@ -159,55 +157,13 @@ export class Lighting {
         return has;
     }
 
-    /**
-     * a region's cells (its size, the ranges of its margin): the octants each fills (0xff solid, 0 open), and into emits
-     * (if given) the block light each gives (mesh/cpp/light.cpp)
-     * @param {Uint8Array} cells
-     * @param {Uint8Array | null} emits
-     * @returns {boolean} whether there's a shaped block among them
-     */
-    #gatherCells(chunkPos, cells, emits, size, ranges) {
-        const idMask = MAX_BLOCK_ID - 1;
-        // whether a shaped block is among them (its bit, or-ed over all)
-        let shaped = 0;
-        for (const [dz, [h0, h1, rh]] of ranges) {
-            for (const [dy, [y0, y1, ry]] of ranges) {
-                for (const [dx, [x0, x1, rx]] of ranges) {
-                    const data = this.#loader.blockData(new Vec3(chunkPos.x + dx, chunkPos.y + dy, chunkPos.z + dz)).data;
-                    for (let h = h0; h < h1; h++) {
-                        for (let y = y0; y < y1; y++) {
-                            let i = (h * CHUNK_SIZE + y) * CHUNK_SIZE + x0;
-                            let r = ((rh + h - h0) * size + ry + y - y0) * size + rx;
-                            // blockOctants written out (a call per cell was most of the light pass's time: some 240,000
-                            // cells a chunk); the emitters' light only for the block light's region
-                            for (let x = x0; x < x1; x++, i++, r++) {
-                                const block = data[i], isShapedBit = block >>> SHAPED_BIT & 1;
-                                cells[r] = block >>> SOLID_CUBE_BIT ? 0xff : isShapedBit ? block >>> OCTANTS_SHIFT & 0xff : 0;
-                                shaped |= isShapedBit;
-                            }
-                            if (emits !== null) {
-                                i -= x1 - x0;
-                                r -= x1 - x0;
-                                for (let x = x0; x < x1; x++, i++, r++)
-                                    emits[r] = BLOCK_LIGHT[data[i] & idMask];
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return shaped !== 0;
-    }
-
-    /** whether the mesher's input cells (the chunk with a 1 block border) are all solid */
-    #allSolid() {
-        const cells = this.#cells, start = LIGHT_MARGIN - 1;
-        for (let h = start; h < start + OUT_SIZE; h++)
-            for (let y = start; y < start + OUT_SIZE; y++)
-                for (let x = start, r = (h * SIZE + y) * SIZE + start; x < start + OUT_SIZE; x++, r++)
-                    if (cells[r] !== 0xff)
-                        return false;
-        return true;
+    /** the chunk's and its 26 neighbours' blocks into the light pass, which makes its regions' cells of them */
+    #copyChunks(chunkPos) {
+        let k = 0;
+        for (let dz = -1; dz <= 1; dz++)
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++, k++)
+                    this.#chunks.set(this.#loader.blockData(new Vec3(chunkPos.x + dx, chunkPos.y + dy, chunkPos.z + dz)).data, k * CHUNK_SIZE ** 3);
     }
 
     /**

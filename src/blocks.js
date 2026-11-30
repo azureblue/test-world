@@ -75,13 +75,13 @@ export class Block {
 // water level: bits 20..27 are the octants it fills (blockOctants). With the liquid bit it's waterlogged: full water in
 // the rest of its cell (blockHeight reads it as full), flowing with bit 29 (a shaped block is never a plant: isXQuads
 // leaves them out).
-export const SOLID_CUBE_BIT = 31;
+const SOLID_CUBE_BIT = 31;
 const LIQUID_BIT = 30;
 const X_QUADS = 29;
-export const SHAPED_BIT = 28;
+const SHAPED_BIT = 28;
 const FLOWING_BIT = 27;
 const HEIGHT_SHIFT = 24;
-export const OCTANTS_SHIFT = 20;
+const OCTANTS_SHIFT = 20;
 const CUTOUT_BIT = 14;
 /** the water bits of a cell: liquid, flowing, height */
 const WATER_BITS = (1 << LIQUID_BIT) | (1 << FLOWING_BIT) | (0b111 << HEIGHT_SHIFT);

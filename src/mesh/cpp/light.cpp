@@ -196,9 +196,22 @@ struct light_field {
     }
 };
 
-// input, per region cell: its octants (SOLID stops light)
+// input, written by the JS side (Lighting) for each compute: the chunk's and its 26 neighbours' blocks (their values,
+// src/blocks.js), chunk (dz * 3 + dy) * 3 + dx for the offsets -1..1 (+ 1), each (h * CHUNK_SIZE + y) * CHUNK_SIZE + x;
+// gather_cells turns them into the regions' cells
+constexpr uint CHUNK_VOLUME = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE;
+static uint chunks[27][CHUNK_VOLUME];
+// block ids are below this (MAX_BLOCK_ID in src/blocks.js)
+constexpr uint MAX_BLOCK_ID = 1024;
+// input, written once by the JS side: by block id, the block light it gives (BLOCK_LIGHT in src/blocks.js)
+static uint8 block_light[MAX_BLOCK_ID];
+// a block value's bits (src/blocks.js): a solid cube, a shaped block, its octants
+constexpr uint SOLID_BIT = 31, SHAPED_BIT = 28, OCTANTS_SHIFT = 20;
+
+// per region cell: its octants (SOLID stops light), from chunks (gather_cells)
 static uint8 cells[VOLUME];
-// input, per block light region cell: its octants, and the block light it gives (emitters are solid cubes)
+// per block light region cell: its octants, and the block light it gives (emitters are solid cubes), from chunks
+// (gather_block_cells)
 static uint8 block_cells[BLOCK_SIZE * BLOCK_SIZE * BLOCK_SIZE];
 static uint8 block_emits[BLOCK_SIZE * BLOCK_SIZE * BLOCK_SIZE];
 // input, per region column (y * SIZE + x): the lowest h of the cells that see the sky straight up (SIZE: none)
@@ -213,16 +226,16 @@ extern "C" export_name("shape_open") uint8* get_shape_open() {
     return &shape_open[0][0];
 }
 
-extern "C" export_name("cells") uint8* get_cells() {
-    return cells;
+extern "C" export_name("chunks") uint* get_chunks() {
+    return &chunks[0][0];
 }
 
-extern "C" export_name("block_cells") uint8* get_block_cells() {
-    return block_cells;
+extern "C" export_name("block_light") uint8* get_block_light() {
+    return block_light;
 }
 
-extern "C" export_name("block_emits") uint8* get_block_emits() {
-    return block_emits;
+extern "C" export_name("max_block_id") uint get_max_block_id() {
+    return MAX_BLOCK_ID;
 }
 
 extern "C" export_name("block_region_size") uint get_block_region_size() {
@@ -243,6 +256,59 @@ extern "C" export_name("region_size") uint get_region_size() {
 
 inline_always static bool is_solid(uint i) {
     return cells[i] == SOLID;
+}
+
+// A region's cells from chunks (its margin: MG blocks of each neighbour): the octants each block fills (SOLID a solid
+// one, 0 an open one; src/blocks.js: blockOctants), and with EMITS the block light each gives. Returns whether there's a
+// shaped block among them.
+template <uint MG, bool EMITS>
+static bool gather(uint8* __restrict region, uint8* __restrict emits) {
+    constexpr uint SZ = CHUNK_SIZE + 2 * MG;
+    // along an axis, a neighbour's part of the region (offset d - 1): its cells [from, to) and where they start in it
+    struct part {
+        uint from, to, at;
+    };
+    constexpr part PARTS[3] = {{CHUNK_SIZE - MG, CHUNK_SIZE, 0}, {0, CHUNK_SIZE, MG}, {0, MG, MG + CHUNK_SIZE}};
+    uint shaped = 0;
+    for (uint dz = 0; dz < 3; dz++) {
+        for (uint dy = 0; dy < 3; dy++) {
+            for (uint dx = 0; dx < 3; dx++) {
+                const uint* __restrict chunk = chunks[(dz * 3 + dy) * 3 + dx];
+                const part ph = PARTS[dz], py = PARTS[dy], px = PARTS[dx];
+                for (uint h = ph.from; h < ph.to; h++) {
+                    for (uint y = py.from; y < py.to; y++) {
+                        const uint* __restrict row = chunk + (h * CHUNK_SIZE + y) * CHUNK_SIZE;
+                        const uint r = ((ph.at + h - ph.from) * SZ + py.at + y - py.from) * SZ + px.at - px.from;
+                        for (uint x = px.from; x < px.to; x++) {
+                            const uint block = row[x], is_shaped = block >> SHAPED_BIT & 1;
+                            region[r + x] = block >> SOLID_BIT ? SOLID : is_shaped ? block >> OCTANTS_SHIFT & 0xff : 0;
+                            shaped |= is_shaped;
+                            if constexpr (EMITS)
+                                emits[r + x] = block_light[block & (MAX_BLOCK_ID - 1)];
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return shaped != 0;
+}
+
+// The sky light's region cells from chunks (gather). Returns bit 0: a shaped block among them; bit 1: the mesher's input
+// cells (the chunk with a 1 block border) all solid (nothing to light).
+extern "C" export_name("gather_cells") uint gather_cells() {
+    const uint shaped = gather<MARGIN, false>(cells, nullptr);
+    for (uint h = 0; h < OUT_SIZE; h++)
+        for (uint y = 0; y < OUT_SIZE; y++)
+            for (uint x = 0, i = ((h + OUT_START) * SIZE + y + OUT_START) * SIZE + OUT_START; x < OUT_SIZE; x++, i++)
+                if (!is_solid(i))
+                    return shaped;
+    return shaped | 2;
+}
+
+// The block light's region cells and emitters from chunks (gather). Returns whether a shaped block is among them.
+extern "C" export_name("gather_block_cells") uint gather_block_cells() {
+    return gather<BLOCK_MARGIN, true>(block_cells, block_emits);
 }
 
 // whether a column beside (x, y) doesn't see the sky straight up at height h
