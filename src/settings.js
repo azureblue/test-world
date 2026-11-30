@@ -296,6 +296,8 @@ export const Settings = {
         overdraw: false,
         // the overdraw view is read back every this many frames
         overdrawSampleInterval: 30,
+        // each quad's outline (merged faces as the mesher made them): magenta on solid and leaves faces, yellow on water
+        faceOutlines: false,
         // the stats are updated every this many frames
         statsInterval: 5,
         showStats: true,

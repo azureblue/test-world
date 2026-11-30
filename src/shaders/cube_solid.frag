@@ -15,6 +15,10 @@ flat in uint o_norm;
 smooth in highp vec3 v_to_cam;
 smooth in float v_shadow;
 smooth in vec3 v_light;
+#ifdef FACE_OUTLINES
+// 0 on the quad's outer edges (cube_solid.vert)
+smooth in vec2 v_outline;
+#endif
 out vec4 color_out;
 // the faces' shading by the sun's direction
 const float norm_to_light_map[8] = float[8](1.0f, 0.8f, 0.6f, 0.6f, 0.7f, 0.5f, 0.8f, 0.8f);
@@ -45,4 +49,10 @@ void main() {
     color_out.a = tex.a;
 #endif
     // color_out.a = alpha;
+#ifdef FACE_OUTLINES
+    // the quad's outer edges, about a pixel wide
+    vec2 to_edge = v_outline / fwidth(v_outline);
+    if (min(to_edge.x, to_edge.y) < 1.0)
+        color_out = vec4(vec3(1.0, 0.0, 1.0), 1.0);
+#endif
 }

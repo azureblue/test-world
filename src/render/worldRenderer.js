@@ -154,7 +154,8 @@ export class WorldRenderer {
             withDefines(await Resources.loadText(`shaders/${vert}`), defines),
             withDefines(await Resources.loadText(`shaders/${frag}`), defines));
         const cubeFrag = Settings.debug.overdraw ? "overdraw.frag" : "cube_solid.frag";
-        const light = { LIGHT_FALLOFF: Settings.light.falloff, LIGHT_SUN: Settings.light.sun };
+        // the quads' outlines (Settings.debug.faceOutlines): solid and leaves faces, water
+        const light = { LIGHT_FALLOFF: Settings.light.falloff, LIGHT_SUN: Settings.light.sun, FACE_OUTLINES: Settings.debug.faceOutlines || undefined };
         const msaa = WorldRenderer.multisampled ? MultisampleTarget.create(gl, Settings.render.antialias) : null;
         // alpha to coverage (Settings.render.alphaToCoverage) only with MSAA: with one sample per pixel it's no better
         // than the discard
@@ -167,7 +168,7 @@ export class WorldRenderer {
             // the cube program with the cutout faces' opaque textures, for the far leaves (Settings.render.cutoutDistance)
             cubeCutoutFar: await program("cube_solid.vert", cubeFrag, { ...light, OPAQUE_CUTOUT: true }),
             xQuads: await program("x_quads.vert", "x_quads.frag", light),
-            water: await program("water.vert", "water.frag", waterDefines()),
+            water: await program("water.vert", "water.frag", { ...waterDefines(), FACE_OUTLINES: Settings.debug.faceOutlines || undefined }),
             waterDepth: await program("water_depth.vert", "water_depth.frag"),
             blockHighlight: await program("blockhighlight.vert", "blockhighlight.frag"),
             particles: await program("particles.vert", "particles.frag"),

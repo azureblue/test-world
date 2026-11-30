@@ -1,7 +1,9 @@
 #version 300 es
 
 // a_in.x: position x, y, z (0..32), the light: b block light, d sky darkness (15 - sky light), each the sum of the 4
-//   cells around the vertex (solid ones add 0); a_in.y: half a block more on z, y, x (Z, Y, X: shaped blocks' faces),
+//   cells around the vertex (solid ones add 0);
+//
+// a_in.y: half a block more on z, y, x (Z, Y, X: shaped blocks' faces),
 //   texture coordinates x, y in half blocks (the merged face's size), n normal, t texture, s shadow (AO; the light is
 //   divided by its open cells), S a second shadow level, the shadow the average of the two (else the same as s)
 //  bbbbbbddddddzzzzzzyyyyyyxxxxxx
@@ -29,6 +31,12 @@ smooth out float v_shadow;
 // the light: x the sky light's brightness, y the block light's, z how direct the sky light is (sky light / 15: the
 // faces' sun shading fades with it, the light deep in a cave comes from everywhere)
 smooth out vec3 v_light;
+#ifdef FACE_OUTLINES
+// FACE_OUTLINES (Settings.debug.faceOutlines): 0 on the quad's outer edges, by the vertex's place among its quad's 6 (two
+// triangles; the meshers write the diagonal they share as vertices 0, 2 of the first and 0, 1 of the second: x is 0 on
+// the first's edge 0-1 and the second's 1-2, y on the first's 1-2 and the second's 0-2), so merged faces show
+smooth out vec2 v_outline;
+#endif
 
 // LIGHT_FALLOFF, LIGHT_SUN: Settings.light (WorldRenderer)
 
@@ -77,4 +85,8 @@ void main() {
     v_light = light_brightness((a_in_bits >> 18) & 0x3Fu, (a_in_bits >> 24) & 0x3Fu, shadow);
     v_tex_coord = vec3(m_x, m_y, float(tex_idx));
     o_norm = normal_idx;
+#ifdef FACE_OUTLINES
+    int quad_vertex = gl_VertexID % 6;
+    v_outline = vec2(quad_vertex == 2 || quad_vertex == 3, quad_vertex == 0 || quad_vertex == 4);
+#endif
 }

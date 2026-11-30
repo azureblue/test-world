@@ -20,6 +20,10 @@ smooth in highp vec3 v_to_cam;
 // on the CPU
 uniform vec2 fresnel;
 #endif
+#ifdef FACE_OUTLINES
+// 0 on the quad's outer edges (water.vert)
+smooth in vec2 v_outline;
+#endif
 out vec4 color_out;
 // FRESNEL (optional, Settings.water.fresnel): the water gets more opaque the flatter it's seen, the light going
 // through more water (1 / cos as much): 1 - (1 - alpha)^(1 + strength * (1 / cos - 1)). The angle is to the vertical on every face, as if all
@@ -43,4 +47,10 @@ void main() {
     float fog_t = clamp(fading * fog_scale + fog_bias, 0.0, 1.0);
     float fog = fog_min + fog_range * fog_t * fog_t * (3.0 - 2.0 * fog_t);
     color_out = mix(color, vec4(fog_color, 1.0), fog);
+#ifdef FACE_OUTLINES
+    // the quad's outer edges, about a pixel wide
+    vec2 to_edge = v_outline / fwidth(v_outline);
+    if (min(to_edge.x, to_edge.y) < 1.0)
+        color_out = vec4(vec3(1.0, 1.0, 0.0), 1.0);
+#endif
 }
