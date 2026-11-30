@@ -255,12 +255,23 @@ static inline void merge_encode_face(face_buffers& buffers, uint h, uint layer_x
     encode_merged<DIR>(buffers, at.x, at.y, h, width, height, face, light);
 }
 
-// a cube's face in direction DIR (if it's to be drawn: has(faces, x)) into its layer, with its AO and light
+// A cube's face in direction DIR (if it's to be drawn: has(faces, x)) into its layer, with its AO and light. One with a
+// solid block in front (a cutout one: leaves over the ground) is drawn alone: its AO is by the cells around that block,
+// not continuous with its neighbours' (theirs open in front), and merged with one of the same AO it would stretch the
+// neighbour's shadow over both.
 template <Direction DIR>
-inline_always static void layer_cube_face(array_3d<CHUNK_SIZE>& layers, light_layers& lights, const array_3d<CHUNK_SIZE_E>& data, uint64 faces, uint side_offset,
-                                          uint h, uint x, uint y, const uint* textures) {
-    if (has(faces, x))
-        set_face<DIR>(layers, lights, side_offset, x - 1, y - 1, textures[DIR], face_shading<DIR>(data, h, x, y));
+inline_always static void layer_cube_face(face_buffers& buffers, array_3d<CHUNK_SIZE>& layers, light_layers& lights, const array_3d<CHUNK_SIZE_E>& data, uint64 faces,
+                                          uint side_offset, uint h, uint x, uint y, const uint* textures) {
+    if (!has(faces, x))
+        return;
+    using namespace quad_encoding;
+    constexpr int step = NORMAL_POSITIVE[DIR] ? 1 : -1, n = NORMAL_AXIS[DIR];
+    const uint front = data.get_hxy(h + (n == Z) * step, x + (n == X) * step, y + (n == Y) * step);
+    const face_shading_t shading = face_shading<DIR>(data, h, x, y);
+    if (is_solid(front))
+        encode_merged<DIR>(buffers, x - 1, y - 1, h - 1, 1, 1, layer_face(textures[DIR], shading.data), shading.light);
+    else
+        set_face<DIR>(layers, lights, side_offset, x - 1, y - 1, textures[DIR], shading);
 }
 
 template <Direction DIR>
@@ -476,14 +487,21 @@ extern "C"
 
                 const uint block_id = decode_block_id(block_data);
                 const uint* block_textures = has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id];
-                layer_cube_face<Direction::Up>(layers, lights, data, f.up, current_layer_offset, h, x, y, block_textures);
-                layer_cube_face<Direction::Down>(layers, lights, data, f.down, current_layer_offset, h, x, y, block_textures);
-                layer_cube_face<Direction::Front>(layers, lights, data, f.front, current_layer_offset, h, x, y, block_textures);
-                layer_cube_face<Direction::Left>(layers, lights, data, f.left, current_layer_offset, h, x, y, block_textures);
-                layer_cube_face<Direction::Back>(layers, lights, data, f.back, current_layer_offset, h, x, y, block_textures);
-                layer_cube_face<Direction::Right>(layers, lights, data, f.right, current_layer_offset, h, x, y, block_textures);
-                if (has(f.next_to_shaped, x))
-                    shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_data, sort_key);
+                layer_cube_face<Direction::Up>(buffers, layers, lights, data, f.up, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Down>(buffers, layers, lights, data, f.down, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Front>(buffers, layers, lights, data, f.front, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Left>(buffers, layers, lights, data, f.left, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Back>(buffers, layers, lights, data, f.back, current_layer_offset, h, x, y, block_textures);
+                layer_cube_face<Direction::Right>(buffers, layers, lights, data, f.right, current_layer_offset, h, x, y, block_textures);
+                // the faces by quarters (a shaped block near them): a cutout cube's into the cutout output, sorted the same way
+                if (has(f.next_to_shaped, x)) {
+                    if (block_table.cutout_textures[block_textures[0]])
+                        shaped::encode_cube_faces(buffers.mesh_cutout_cur, data, h, x, y, block_textures, f.quarter_directions(x), [&](Direction dir) {
+                            cutout_sort::keys[cutout_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
+                        });
+                    else
+                        shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_textures, f.quarter_directions(x), sort_key);
+                }
             }
         }
 

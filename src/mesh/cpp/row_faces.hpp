@@ -120,12 +120,22 @@ struct row_faces {
     uint64 buried;
     // x-quads, water and shaped blocks
     uint64 specials;
-    // cubes that hide faces (not cutout) with a shaped block among the 3 x 3 cells in front of a face: those faces are
-    // drawn by quarters with their AO by half cells (shaped::encode_cube_faces), not in the ones above
+    // cubes (cutout ones too) with a shaped block among the 3 x 3 cells in front of a face: those faces are drawn by
+    // quarters with their AO by half cells (shaped::encode_cube_faces), not in the ones above; by direction
+    // (Direction), and all of them
+    uint64 by_quarters[6];
     uint64 next_to_shaped;
 
     inline_always uint64 blocks_to_visit() const {
         return up | down | front | left | back | right | specials | next_to_shaped;
+    }
+
+    // the directions of x's faces drawn by quarters, bit by Direction
+    inline_always uint quarter_directions(uint x) const {
+        uint directions = 0;
+        for (uint d = 0; d < 6; d++)
+            directions |= static_cast<uint>(by_quarters[d] >> x & 1) << d;
+        return directions;
     }
 };
 
@@ -161,7 +171,6 @@ inline_always static row_faces faces_of_row(uint h, uint y) {
     f.next_to_shaped = 0;
     // only in the chunks with a shaped block (most have none)
     if (input_has_shaped) {
-        const uint64 opaque = cube & hides[r];
         // a shaped block in the 3 x 3 cells in front of a face: in the 3 rows of a layer, along x a block either way
         const auto spread = [](uint64 m) { return m | m << 1 | m >> 1; };
         const auto rows3 = [&](uint hh, uint yy) {
@@ -171,11 +180,16 @@ inline_always static row_faces faces_of_row(uint h, uint y) {
             return shaped[row_index(h - 1, yy)] | shaped[row_index(h, yy)] | shaped[row_index(h + 1, yy)];
         };
         const uint64 beside = rows3(h - 1, y) | rows3(h, y) | rows3(h + 1, y);
-        const uint64 up_s = opaque & spread(rows3(h + 1, y)), down_s = opaque & spread(rows3(h - 1, y)),
-                     front_s = opaque & spread(across3(y - 1)), back_s = opaque & spread(across3(y + 1)),
-                     left_s = opaque & (beside << 1), right_s = opaque & (beside >> 1);
-        // the blocks with such a face visible
-        f.next_to_shaped = (f.up & up_s) | (f.down & down_s) | (f.front & front_s) | (f.back & back_s) | (f.left & left_s) | (f.right & right_s);
+        const uint64 up_s = spread(rows3(h + 1, y)), down_s = spread(rows3(h - 1, y)), front_s = spread(across3(y - 1)),
+                     back_s = spread(across3(y + 1)), left_s = beside << 1, right_s = beside >> 1;
+        // the visible such faces
+        f.by_quarters[Direction::Up] = f.up & up_s;
+        f.by_quarters[Direction::Down] = f.down & down_s;
+        f.by_quarters[Direction::Front] = f.front & front_s;
+        f.by_quarters[Direction::Back] = f.back & back_s;
+        f.by_quarters[Direction::Left] = f.left & left_s;
+        f.by_quarters[Direction::Right] = f.right & right_s;
+        f.next_to_shaped = f.by_quarters[0] | f.by_quarters[1] | f.by_quarters[2] | f.by_quarters[3] | f.by_quarters[4] | f.by_quarters[5];
         f.up &= ~up_s;
         f.down &= ~down_s;
         f.front &= ~front_s;

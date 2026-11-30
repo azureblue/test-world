@@ -37,6 +37,9 @@ inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUN
     cube_face<Direction::Left>(out, data, f.left, h, x, y, textures);
     cube_face<Direction::Back>(out, data, f.back, h, x, y, textures);
     cube_face<Direction::Right>(out, data, f.right, h, x, y, textures);
+    // the faces by quarters (a shaped block near them)
+    if (has(f.next_to_shaped, x))
+        shaped::encode_cube_faces(out, data, h, x, y, textures, f.quarter_directions(x), [](Direction) {});
 }
 
 // a special block (specials.hpp), each water face written out: not inlined into the loop over the blocks (most are
@@ -70,8 +73,6 @@ extern "C"
                     continue;
                 }
                 encode_cube(buffers, data, f, h, x, y);
-                if (has(f.next_to_shaped, x))
-                    shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {});
             }
         }
     }

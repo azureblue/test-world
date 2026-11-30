@@ -126,6 +126,16 @@ inline_always static uint ao_value(uint a, uint b, uint c) {
     return sides == 2 ? 3 : sides + is_solid_01(c);
 }
 
+// A vertex of a face with a solid block in front (only a cutout one leaves such a face visible): the 4 cells around it
+// in front with that block solid, the AO their solid ones (at most 3), the light the sum of the open ones (all solid:
+// dark, not the full sky light of a sum of 0). The same cells as a neighbouring face's vertex there (its front open,
+// this block beside it), so the shading is continuous with it.
+inline_always static void covered_vertex(uint a, uint b, uint c, uint& ao, uint& light) {
+    const uint solid = 1 + is_solid_01(a) + is_solid_01(b) + is_solid_01(c);
+    ao = solid > 3 ? 3 : solid;
+    light = solid > 3 ? 15u << SKY_DARKNESS_SHIFT : (a & LIGHT_BITS) + (b & LIGHT_BITS) + (c & LIGHT_BITS);
+}
+
 // a face's AO shadows (v) and light (l, see corner_light) per vertex, in the face's vertex order
 class ao_shadows {
    public:
@@ -151,12 +161,18 @@ class ao_shadows {
         constexpr int along_w = MERGE_VECTOR_W[DIR][0] * STEP[0] + MERGE_VECTOR_W[DIR][1] * STEP[1] + MERGE_VECTOR_W[DIR][2] * STEP[2];
         constexpr int along_h = MERGE_VECTOR_H[DIR][0] * STEP[0] + MERGE_VECTOR_H[DIR][1] * STEP[1] + MERGE_VECTOR_H[DIR][2] * STEP[2];
         const uint* __restrict front = data.get_ptr_hxy(h, x, y) + to_front;
+        // a solid block in front (a cutout one: leaves over the ground): the face is covered (covered_vertex)
+        const bool covered = is_solid(*front);
         // vertex k at its end of the edges (dw, dh: the far end along W, H): the cells beyond it along them
         uint ao[4], light[4];
         const auto vertex = [&](uint k, int w, int hh) __attribute__((always_inline)) {
             const uint a = front[w], b = front[hh], c = front[w + hh];
-            ao[k] = ao_value(a, b, c);
-            light[k] = corner_light(*front, a, b, c);
+            if (covered) {
+                covered_vertex(a, b, c, ao[k], light[k]);
+            } else {
+                ao[k] = ao_value(a, b, c);
+                light[k] = corner_light(*front, a, b, c);
+            }
         };
         vertex(0, -along_w, -along_h);
         vertex(1, along_w, -along_h);
@@ -167,7 +183,7 @@ class ao_shadows {
 };
 
 // Whether the mesher's input has a shaped block (row_masks::compute): only then do faces look for shaped blocks next to
-// them (face_ao, row_faces::next_to_shaped).
+// them (row_faces::by_quarters).
 inline bool input_has_shaped = false;
 
 // a face vertex's AO (ao_value) and light (corner_light); blend: a second AO level, the shadow the average of the two
@@ -234,25 +250,14 @@ static inline ao_shadows::vertex_data ao_by_half_cells(const array_3d<CHUNK_SIZE
     return {ao[0], ao[1], ao[2], ao[3], light[0], light[1], light[2], light[3]};
 }
 
-// A block face's AO and light (ao_shadows::compute); with a shaped block in the 3 x 3 cells in front of it by half
-// cells at its corners (a cutout block's: an opaque one's faces there are drawn by quarters, shaped.hpp).
-// AO_BY_HALF_CELLS: always, to test the two against each other.
+// A cube face's AO and light (ao_shadows::compute): one with a shaped block among the 3 x 3 cells in front of it is
+// drawn by quarters instead (row_faces::by_quarters, shaped.hpp). AO_BY_HALF_CELLS: by half cells (ao_by_half_cells),
+// to test the two against each other.
 template <Direction DIR>
 inline_always static ao_shadows::vertex_data face_ao(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
 #ifdef AO_BY_HALF_CELLS
     return ao_by_half_cells<DIR>(data, h, x, y);
 #else
-    if (input_has_shaped) {
-        constexpr uint step[3] = {1, CHUNK_SIZE_E, PLANE_SIZE_E};
-        constexpr uint n = NORMAL_AXIS[DIR], a = (n + 1) % 3, b = (n + 2) % 3;
-        const uint front = h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x + (NORMAL_POSITIVE[DIR] ? step[n] : -step[n]);
-        uint any = 0;
-        for (uint i = front - step[a] - step[b], ia = 0; ia < 3; ia++, i += step[a])
-            for (uint j = i, ib = 0; ib < 3; ib++, j += step[b])
-                any |= data.get_idx(j);
-        if (is_shaped(any))
-            return ao_by_half_cells<DIR>(data, h, x, y);
-    }
     return ao_shadows::compute<DIR>(data, h, x, y);
 #endif
 }
