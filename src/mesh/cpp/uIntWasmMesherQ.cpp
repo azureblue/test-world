@@ -17,6 +17,9 @@ extern "C"
 // The fast mesher: a quad per visible face (row_faces.hpp: the faces found 32 blocks at a time), each encoded as a
 // block-by-block loop would.
 
+// whole cell faces of shaped blocks and of cubes near them: drawn where they are (no merging here)
+constexpr auto no_whole_faces = [](Direction, uint, const vertex_shading*) { return false; };
+
 // a cube's face in direction DIR, if it's to be drawn (has(faces, x)): h, x, y the block in the input
 template <Direction DIR>
 inline_always static void cube_face(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint64 faces, uint h, uint x, uint y, const uint (&textures)[6]) {
@@ -39,13 +42,13 @@ inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUN
     cube_face<Direction::Right>(out, data, f.right, h, x, y, textures);
     // the faces by quarters (a shaped block near them)
     if (has(f.next_to_shaped, x))
-        shaped::encode_cube_faces(out, data, h, x, y, textures, f.quarter_directions(x), [](Direction) {});
+        shaped::encode_cube_faces(out, data, h, x, y, textures, f.quarter_directions(x), [](Direction) {}, no_whole_faces);
 }
 
 // a special block (specials.hpp), each water face written out: not inlined into the loop over the blocks (most are
 // cubes, the loop stays small)
 __attribute__((noinline)) static void special(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
-    encode_special(buffers, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {}, [&](auto tag, uint level, uint bottom) {
+    encode_special(buffers, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {}, no_whole_faces, [&](auto tag, uint level, uint bottom) {
         constexpr Direction DIR = decltype(tag)::value;
         water_encoder::encode_face_q<DIR>(buffers.mesh_water_cur, x - 1, y - 1, h - 1, level, bottom, block_table.water_texture);
     });

@@ -40,12 +40,13 @@ inline_always static void encode_water_faces(uint64* __restrict& water_out, cons
 }
 
 // A special block (h, x, y in the input): a shaped block's faces into the solid output (on_solid_face(dir) after each:
-// the main mesher's sort key), a plant's two quads, then the water faces of what has water (encode_water_faces).
-template <typename OnSolidFace, typename WaterFace>
+// the main mesher's sort key; whole cell faces offered to on_whole_face first: shaped::encode_octants), a plant's two
+// quads, then the water faces of what has water (encode_water_faces).
+template <typename OnSolidFace, typename OnWholeFace, typename WaterFace>
 inline_always static void encode_special(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block, OnSolidFace on_solid_face,
-                                         WaterFace water_face) {
+                                         OnWholeFace on_whole_face, WaterFace water_face) {
     if (is_shaped(block)) {
-        shaped::encode(buffers.mesh_solid_cur, data, h, x, y, block, on_solid_face);
+        shaped::encode(buffers.mesh_solid_cur, data, h, x, y, block, on_solid_face, on_whole_face);
     } else if (is_x_quads(block)) {
         const uint(&textures)[6] = block_table.faces[decode_block_id(block)];
         x_quads_encoder::encode_quad<Direction::Diagonal0>(buffers.mesh_cutout_x_cur, x - 1, y - 1, h - 1, textures[1], block);

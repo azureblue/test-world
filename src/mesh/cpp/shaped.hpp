@@ -190,10 +190,12 @@ inline_always static void quarter_octant(face_axes axes, uint layer, uint q, uin
 
 // A block's faces by octants into out, in the directions given (bit by Direction), with its faces' textures (by
 // Direction); face(dir) is called after each one (the main mesher's sort key). h, x, y: the block in the input (with its
-// border).
-template <typename OnFace>
+// border). A whole cell face in the cell's boundary plane (all 4 quarters, no point darker, open in front: shaded as a
+// cube's face there would be) is offered to whole(dir, texture, shading[4]) first: the main mesher takes it into its
+// layers, to merge with the faces beside it (a floor of top slabs); returning false, it's drawn here.
+template <typename OnFace, typename OnWhole>
 static inline void encode_octants(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, const uint* textures, uint octants, uint directions,
-                                  OnFace face) {
+                                  OnFace face, OnWhole whole) {
     const uint idx = h * PLANE_SIZE_E + y * CHUNK_SIZE_E + x;
     // the cell's corner in half blocks: in the chunk (the vertices), in the input (the shading)
     const uint chunk_corner[3] = {(x - 1) * 2, (y - 1) * 2, (h - 1) * 2};
@@ -231,14 +233,17 @@ static inline void encode_octants(uint64* __restrict& out, const array_3d<CHUNK_
             // A quad of the cell face: at local (half blocks in the cell) of a size, its corners' shading from the grid;
             // its texture coordinates where its first corner is on the cell's face (from the face's first corner), so a
             // quarter shows its quarter of the texture.
-            const auto emit_quad = [&](const uint local[3], const uint size[3]) __attribute__((always_inline)) {
+            const auto quad_shading = [&](const uint local[3], const uint size[3], vertex_shading shading[4]) __attribute__((always_inline)) {
                 const int input_pos[3] = {input_corner[0] + static_cast<int>(local[0]), input_corner[1] + static_cast<int>(local[1]),
                                           input_corner[2] + static_cast<int>(local[2])};
                 const int int_size[3] = {static_cast<int>(size[0]), static_cast<int>(size[1]), static_cast<int>(size[2])};
-                vertex_shading shading[4];
                 for_face_vertices(dir, input_pos, int_size, [&](uint k, const int vertex[3], const int*, const int*) {
                     shading[k] = grid[vertex[axes.across_a] - input_corner[axes.across_a]][vertex[axes.across_b] - input_corner[axes.across_b]];
                 });
+            };
+            const auto emit_quad = [&](const uint local[3], const uint size[3]) __attribute__((always_inline)) {
+                vertex_shading shading[4];
+                quad_shading(local, size, shading);
                 uint pos[3];
                 int u = 0, v = 0;
                 for (uint k = 0; k < 3; k++) {
@@ -258,6 +263,12 @@ static inline void encode_octants(uint64* __restrict& out, const array_3d<CHUNK_
                 size[axes.normal] = 1;
                 local[axes.across_a] = local[axes.across_b] = 0;
                 size[axes.across_a] = size[axes.across_b] = 2;
+                if (layer == outer && !is_solid(neighbour)) {
+                    vertex_shading shading[4];
+                    quad_shading(local, size, shading);
+                    if (whole(dir, textures[d], shading))
+                        continue;
+                }
                 emit_quad(local, size);
                 continue;
             }
@@ -273,18 +284,19 @@ static inline void encode_octants(uint64* __restrict& out, const array_3d<CHUNK_
     }
 }
 // a shaped block's faces (see encode_octants)
-template <typename OnFace>
-static inline void encode(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block, OnFace face) {
-    encode_octants(out, data, h, x, y, block_table.faces[decode_block_id(block)], shape_octants(block), 0x3f, face);
+template <typename OnFace, typename OnWhole>
+static inline void encode(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block, OnFace face, OnWhole whole) {
+    encode_octants(out, data, h, x, y, block_table.faces[decode_block_id(block)], shape_octants(block), 0x3f, face, whole);
 }
 
 // A cube's faces with a shaped block among the 3 x 3 cells in front of them (row_faces::by_quarters: directions, bit by
 // Direction), as a block of 8 octants: by quarters, the ones a shaped neighbour leaves open (no face reaching past
 // what's seen: a wall's face half covered by a slab, its corners behind the slab would bring the light from above the
 // slab; a leaves face where a slab's face is would flicker with it). textures: the cube's (by Direction).
-template <typename OnFace>
-static inline void encode_cube_faces(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, const uint* textures, uint directions, OnFace face) {
-    encode_octants(out, data, h, x, y, textures, 0xff, directions, face);
+template <typename OnFace, typename OnWhole>
+static inline void encode_cube_faces(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, const uint* textures, uint directions, OnFace face,
+                                     OnWhole whole) {
+    encode_octants(out, data, h, x, y, textures, 0xff, directions, face, whole);
 }
 // Water in and next to shaped blocks, on the octant grid: a cell's water fills the octants its shape doesn't, from
 // each octant's bottom up to its level (a shaped block's by the components of its open octants, shape_water_levels:

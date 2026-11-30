@@ -255,6 +255,15 @@ static inline void merge_encode_face(face_buffers& buffers, uint h, uint layer_x
     encode_merged<DIR>(buffers, at.x, at.y, h, width, height, face, light);
 }
 
+// A whole cell face of a shaped block or of a cube near one (shaped::encode_octants) into its layer, to merge as a cube's
+// face: its corners' shading in the layers' form. x, y: the block in the chunk.
+template <Direction DIR>
+inline_always static void set_whole_face(array_3d<CHUNK_SIZE>& layers, light_layers& lights, uint side_offset, uint x, uint y, uint texture, const vertex_shading s[4]) {
+    const face_shading_t shading = {s[0].ao | s[1].ao << 2 | s[2].ao << 4 | s[3].ao << 6, layer_vertex_light(s[0].light) | layer_vertex_light(s[1].light) << 12 |
+                                                                                           layer_vertex_light(s[2].light) << 24 | layer_vertex_light(s[3].light) << 36};
+    set_face<DIR>(layers, lights, side_offset, x, y, texture, shading);
+}
+
 // A cube's face in direction DIR (if it's to be drawn: has(faces, x)) into its layer, with its AO and light. One with a
 // solid block in front (a cutout one: leaves over the ground) is drawn alone: its AO is by the cells around that block,
 // not continuous with its neighbours' (theirs open in front), and merged with one of the same AO it would stretch the
@@ -475,10 +484,22 @@ extern "C"
                 const auto sort_key = [&](Direction dir) {
                     solid_sort::keys[solid_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
                 };
+                // a whole cell face from it: into the layers (its shading as a whole face, the same form as a cube's)
+                const auto whole_face = [&](Direction dir, uint texture, const vertex_shading* shading) {
+                    switch (dir) {
+                        case Direction::Up: set_whole_face<Direction::Up>(layers, lights, current_layer_offset, real_x, real_y, texture, shading); break;
+                        case Direction::Down: set_whole_face<Direction::Down>(layers, lights, current_layer_offset, real_x, real_y, texture, shading); break;
+                        case Direction::Front: set_whole_face<Direction::Front>(layers, lights, current_layer_offset, real_x, real_y, texture, shading); break;
+                        case Direction::Left: set_whole_face<Direction::Left>(layers, lights, current_layer_offset, real_x, real_y, texture, shading); break;
+                        case Direction::Back: set_whole_face<Direction::Back>(layers, lights, current_layer_offset, real_x, real_y, texture, shading); break;
+                        default: set_whole_face<Direction::Right>(layers, lights, current_layer_offset, real_x, real_y, texture, shading); break;
+                    }
+                    return true;
+                };
 
                 if (has(f.specials, x)) {
                     // no AO on water, the low byte of the face data holds the water level and the side face bottom
-                    encode_special(buffers, data, h, x, y, block_data, sort_key, [&](auto tag, uint level, uint bottom) {
+                    encode_special(buffers, data, h, x, y, block_data, sort_key, whole_face, [&](auto tag, uint level, uint bottom) {
                         constexpr Direction DIR = decltype(tag)::value;
                         set_face<DIR>(layers, lights, current_layer_offset, real_x, real_y, block_table.water_texture, {water_face_data(level, bottom), 0});
                     });
@@ -496,11 +517,11 @@ extern "C"
                 // the faces by quarters (a shaped block near them): a cutout cube's into the cutout output, sorted the same way
                 if (has(f.next_to_shaped, x)) {
                     if (block_table.cutout_textures[block_textures[0]])
-                        shaped::encode_cube_faces(buffers.mesh_cutout_cur, data, h, x, y, block_textures, f.quarter_directions(x), [&](Direction dir) {
-                            cutout_sort::keys[cutout_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
-                        });
+                        shaped::encode_cube_faces(
+                            buffers.mesh_cutout_cur, data, h, x, y, block_textures, f.quarter_directions(x),
+                            [&](Direction dir) { cutout_sort::keys[cutout_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h)); }, whole_face);
                     else
-                        shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_textures, f.quarter_directions(x), sort_key);
+                        shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_textures, f.quarter_directions(x), sort_key, whole_face);
                 }
             }
         }
