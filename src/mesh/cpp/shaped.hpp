@@ -104,7 +104,9 @@ static inline vertex_shading shade_from(const bool open[4], const uint light[4])
 // is two triangles: linear along that diagonal, v1_v3: which, as encode_quad picks it, the quarters split along it too);
 // where a shaped block fills one of the half cells in front of a point, by those if that's darker (a shape only adds
 // shade: an octant in a corner doesn't lighten it, the half cells by it seeing less of the corner than the cell face
-// does). plane: a point of the face's plane in half blocks in the input (the cell's corner, its normal axis at the
+// does) and the shape's outline matters there: a shaped block's cell around it partly open (where all of the shape's
+// half cells around it are filled, as at a slab's side flush with the cell's, it's shaded as a cube there: the whole
+// face). plane: a point of the face's plane in half blocks in the input (the cell's corner, its normal axis at the
 // plane). Returns whether a point between the corners is darker by half cells than the whole face shows it (else the
 // whole face, one quad, shows exactly what the quarters would).
 static inline bool shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Direction dir, const int plane[3], vertex_shading grid[3][3], bool& v1_v3) {
@@ -112,8 +114,8 @@ static inline bool shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Directi
     // The half-block cells in front of the face's points, read once: 4 x 4 across it (half[ha][hb]: from the half cell
     // before the cell's corner along each axis), one half cell deep (in front of the plane). A point at ia, ib has the 4
     // at ha ia, ia + 1 and hb ib, ib + 1. Open: not in a solid block nor a shaped block's octant; filled_shape: in a
-    // shaped block's octant.
-    bool open[4][4], filled_shape[4][4];
+    // shaped block's octant; open_shape: an open one in a shaped block's cell.
+    bool open[4][4], filled_shape[4][4], open_shape[4][4];
     uint light[4][4];
     for (int ha = 0; ha < 4; ha++)
         for (int hb = 0; hb < 4; hb++) {
@@ -124,22 +126,27 @@ static inline bool shade_face_points(const array_3d<CHUNK_SIZE_E>& data, Directi
             const uint block = data.get_hxy(half[2] >> 1, half[0] >> 1, half[1] >> 1);
             const uint in_cell[3] = {static_cast<uint>(half[0] & 1), static_cast<uint>(half[1] & 1), static_cast<uint>(half[2] & 1)};
             filled_shape[ha][hb] = fills_octant(block, octant_index(in_cell));
+
             open[ha][hb] = !is_solid(block) && !filled_shape[ha][hb];
             light[ha][hb] = open[ha][hb] ? block & LIGHT_BITS : 0;
+            open_shape[ha][hb] = open[ha][hb] && is_shaped(block);
         }
     bool shaped[3][3];
     for (int ia = 0; ia < 3; ia++)
         for (int ib = 0; ib < 3; ib++) {
             bool point_open[4];
             uint point_light[4];
-            shaped[ia][ib] = false;
+            bool filled = false, partly_open = false;
             for (int i = 0; i < 4; i++) {
                 const int ha = ia + (i & 1), hb = ib + (i >> 1);
                 point_open[i] = open[ha][hb];
                 point_light[i] = light[ha][hb];
-                shaped[ia][ib] |= filled_shape[ha][hb];
+                filled |= filled_shape[ha][hb];
+                partly_open |= open_shape[ha][hb];
             }
             grid[ia][ib] = shade_from(point_open, point_light);
+            // a shape's octant in front of it, and its outline there (a shaped cell partly open)
+            shaped[ia][ib] = filled && partly_open;
         }
     // the face's corners in its vertex order (where in the grid), for its diagonal
     int corner_a[4], corner_b[4];
