@@ -113,8 +113,10 @@ the corner variant placed).
   - stairs and corners upright on a top face, upside down on a bottom face, on a side by the half aimed at.
 
   Into a shaped block of the same kind the piece's octants are added (all 8: the full block; nothing new: nothing
-  placed); into another block nothing. So a slab on a slab's top makes the block, stairs on it add their step, octants
-  build any shape.
+  placed). Nothing else goes into a shaped block's cell (a cube, even of its material, a piece of another kind): aimed
+  at its inner face, or past it through its open part, it goes into the cell beyond it, next to it. So a slab on a
+  slab's top makes the block, stairs on it add their step, octants build any shape; a cube on a slab's top sits above
+  it.
 - **Water** (waterlogging): a shaped block with the liquid bit holds full water in the rest of its cell (its level
   bits are the shape's: `blockHeight` reads it as full), a source, or flowing with bit 29 (a shaped block is never a
   plant: `isXQuads` leaves it out); its state, saved, has both bits. Water used on a slab or stairs waterlogs them

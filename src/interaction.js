@@ -12,10 +12,12 @@ import { World } from "./world/world.js";
  * Breaking and placing blocks: the block the camera looks at ({@link target}, updated every frame), removed with the
  * left mouse button, the item bar's block placed on the face looked at with the right one.
  *
- * A shaped item (a slab kind) places the piece of its variant (the item bar's): into the cell in front of the face
- * aimed at (a shaped block's own inner face: its cell), its octants by where it's aimed at (pieceOctants). Into a
- * shaped block of the same kind it adds them (all filled: the full block); into another block nothing. Water used on a
- * shaped block waterlogs it, as does placing one into water; broken, it leaves the water.
+ * A block goes into the cell in front of the face aimed at. A shaped item (a slab kind) places the piece of its variant
+ * (the item bar's), its octants by where it's aimed at (pieceOctants); into a shaped block of the same kind there it
+ * adds them (all filled: the full block). Nothing else goes into a shaped block's cell (a cube, even of its material, a
+ * piece of another kind): past one there (its own inner face aimed at, or one the ray went into through its open part)
+ * the cell beyond it, next to it (#destination). Water used on a shaped block waterlogs it, as does placing one into
+ * water; broken, it leaves the water.
  */
 export class BlockInteraction {
     #world;
@@ -70,7 +72,6 @@ export class BlockInteraction {
         if (t === null || (t.nx === 0 && t.ny === 0 && t.nz === 0))
             return; // nothing looked at, or the camera is inside the block (no face was hit)
         const world = this.#world;
-        const px = t.x + t.nx, py = t.y + t.ny, pz = t.z + t.nz;
         const placed = this.#itemBar.block;
         if (placed === BLOCK_IDS.EMPTY)
             return; // an empty slot
@@ -79,10 +80,15 @@ export class BlockInteraction {
             world.setBlock(t.x, t.y, t.z, flooded(t.block, BLOCK_HEIGHT_FULL));
             return;
         }
+        // a piece merges into a shaped block of its kind; anything else goes next to one
+        const to = this.#destination(t, cell => isShaped(placed) && getBlockById(cell) === getBlockById(placed));
+        if (to === null)
+            return;
         if (isShaped(placed)) {
-            this.#placePiece(t, placed, this.#itemBar.variant);
+            this.#placePiece(to, placed, this.#itemBar.variant);
             return;
         }
+        const [px, py, pz] = to.cell;
         if (!this.#fitsPlayer(px, py, pz))
             return;
         const cell = world.blockAt(px, py, pz);
@@ -104,34 +110,49 @@ export class BlockInteraction {
     }
 
     /**
-     * A shaped item's piece placed (see the class): into the cell in front of the face hit, its octants by where it's
-     * aimed at; added to a shaped block of the same kind there.
+     * Where a block placed on the face hit goes: the cell just in front of it and the point aimed at there (in the
+     * cell, 0..1 per axis). A shaped block there (the hit block itself, its inner face hit, or one the ray went into
+     * through its open part) that it doesn't go into (mergesInto): the cell beyond it along the face's normal, the
+     * point on its face towards the shaped block. Null where that's solid, or shaped and not merged into.
+     * @param {(block: number) => boolean} mergesInto whether the block goes into a shaped block there
+     * @returns {{cell: number[], local: number[], normal: number[]} | null}
+     */
+    #destination(t, mergesInto) {
+        const normal = [t.nx, t.ny, t.nz];
+        const point = ["x", "y", "z"].map((k, i) => this.#eye[k] + this.#direction[k] * t.t + normal[i] * 1e-4);
+        let cell = point.map(Math.floor);
+        let local = point.map((v, i) => v - cell[i]);
+        const first = this.#world.blockAt(cell[0], cell[1], cell[2]);
+        if (isShaped(first) && !mergesInto(first)) {
+            cell = cell.map((c, i) => c + normal[i]);
+            local = local.map((v, i) => normal[i] > 0 ? 1e-4 : normal[i] < 0 ? 1 - 1e-4 : v);
+        }
+        const block = this.#world.blockAt(cell[0], cell[1], cell[2]);
+        return isSolid(block) || (isShaped(block) && !mergesInto(block)) ? null : { cell, local, normal };
+    }
+
+    /**
+     * A shaped item's piece placed (see the class) at the destination, its octants by where it's aimed at; added to a
+     * shaped block (of its kind) there.
+     * @param {{cell: number[], local: number[], normal: number[]}} to #destination
      * @param {number} placed the item's block (a slab kind)
      * @param {string} variant VARIANTS
      */
-    #placePiece(t, placed, variant) {
-        const world = this.#world;
-        // just in front of the face hit: in the cell the piece goes to (the hit block's own, past its octant's face)
-        const normal = [t.nx, t.ny, t.nz];
-        const point = ["x", "y", "z"].map((k, i) => this.#eye[k] + this.#direction[k] * t.t + normal[i] * 1e-4);
-        const [x, y, z] = point.map(Math.floor);
-        const octants = pieceOctants(variant, normal, point.map(v => v - Math.floor(v)), this.#direction);
-        const cell = world.blockAt(x, y, z);
+    #placePiece(to, placed, variant) {
+        const [x, y, z] = to.cell;
+        const octants = pieceOctants(variant, to.normal, to.local, this.#direction);
+        const cell = this.#world.blockAt(x, y, z);
         let block;
         if (isShaped(cell)) {
-            if (getBlockById(cell) !== getBlockById(placed))
-                return;
             const merged = blockOctants(cell) | octants;
             if (merged === blockOctants(cell))
                 return;
             block = merged === FULL_OCTANTS ? BLOCK_IDS[getBlockById(placed).full] >>> 0 : withShape(cell, merged);
-        } else if (isSolid(cell)) {
-            return;
         } else {
             block = this.#intoWater(x, y, z, withShape(placed, octants));
         }
         if (this.#fitsPlayer(x, y, z, octantsBox(octants & ~blockOctants(cell))))
-            world.setBlock(x, y, z, block);
+            this.#world.setBlock(x, y, z, block);
     }
 
     /**
