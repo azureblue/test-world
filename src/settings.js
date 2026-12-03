@@ -253,15 +253,30 @@ export const Settings = {
         // the sun is blocky: this many square pixels across its radius (more: rounder)
         sunPixels: 4,
         sunColor: "#fff5d6",
-        // the moon, opposite the sun: colour, radius in degrees (its pixels the sun's size)
+        // off: the sun, the moon not drawn (their discs and glows not in the sky's shader); they light the world either
+        // way
+        drawSun: true,
+        drawMoon: true,
+        // the moon: colour, radius in degrees (its pixels the sun's size)
         moonColor: "#e2e8f4",
         moonSize: 2,
+        // where the moon is: on the sun's path, moonOffset degrees behind the sun (180: opposite, up at night), moonDrift
+        // degrees more each day (the real moon about 12: rising later each day, its phases' cycle), moonTilt degrees
+        // off the path (the real moon up to 5); pale by day, its glow and light only at night
+        moonOffset: 180,
+        moonDrift: 12,
+        moonTilt: 0,
         // the glow around the moon: strength and how far it reaches, in degrees (as sunGlow)
         moonGlow: 0.25,
         moonGlowSize: 12,
         // the stars, coming out after sunset (gone twilight degrees before it), turning with the sun: brightness, the
-        // share of the sky's cells that are a star, a cell's size in degrees (square, like the sun's pixels)
-        stars: { brightness: 0.5, share: 0.001, size: 0.2 },
+        // share of the sky's cells that are a star, a cell's size in degrees (square, like the sun's pixels); twinkling:
+        // each dimmed by up to amount (all of it at the horizon, half overhead), two waves at speed (radians per second)
+        // and 1.6 times it, in its own phase; off (enabled, twinkle.enabled): not in the shader (no stars: no texture)
+        stars: {
+            enabled: true, brightness: 0.5, share: 0.001, size: 0.2,
+            twinkle: { enabled: true, amount: 0.6, speed: 2 }
+        },
         // seconds of a whole day: the sun goes round from noon (sunElevation, sunAzimuth: its highest) through sunset,
         // as far below the horizon at midnight; 0: it stays
         dayLength: 0,

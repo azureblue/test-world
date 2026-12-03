@@ -71,6 +71,18 @@ function waterDepthDefines(multisampled) {
 }
 
 /**
+ * The sky program's variant: the sun, the moon (Settings.sky.drawSun, drawMoon), the stars and their twinkle
+ * (Settings.sky.stars: enabled, twinkle.enabled) compiled in only when on.
+ */
+function skyDefines() {
+    const sky = Settings.sky, stars = sky.stars, twinkle = stars.twinkle;
+    const defines = { SKY_SUN: sky.drawSun || undefined, SKY_MOON: sky.drawMoon || undefined, SKY_STARS: stars.enabled || undefined };
+    if (!stars.enabled || !twinkle.enabled)
+        return defines;
+    return { ...defines, STAR_TWINKLE: true, STAR_TWINKLE_AMOUNT: twinkle.amount, STAR_TWINKLE_SPEED: twinkle.speed };
+}
+
+/**
  * What the water program gets for one camera state (above or under water).
  * @param {number} colorScale the texture colour's scale
  * @param {number} alpha the water's alpha
@@ -196,7 +208,7 @@ export class WorldRenderer {
             waterDepth: await program("water_depth.vert", "water_depth.frag"),
             blockHighlight: await program("blockhighlight.vert", "blockhighlight.frag"),
             particles: await program("particles.vert", "particles.frag"),
-            sky: await program("sky.vert", "sky.frag")
+            sky: await program("sky.vert", "sky.frag", skyDefines())
         };
         return new WorldRenderer(gl, programs, textures, camera, msaa, alphaToCoverage);
     }
@@ -379,7 +391,6 @@ export class WorldRenderer {
      */
     setDayCycle(day) {
         const gl = this.#gl;
-        this.#sky.setSun(day.elevation, day.azimuth);
         this.#sky.setLook(day);
         this.#skyLight[0] = day.skyLight;
         gl.bindBuffer(gl.UNIFORM_BUFFER, this.#cameraBuffer);

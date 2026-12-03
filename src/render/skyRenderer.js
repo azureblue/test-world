@@ -4,10 +4,9 @@ import { Program } from "../gl.js";
 import { Settings } from "../settings.js";
 
 /**
- * The sky (sky.vert / sky.frag): the colour gradient, the sun's glow and its blocky disc, the moon's opposite it, the
- * stars. One triangle covering the
- * screen on the far plane, drawn after the opaque blocks. The sun's size comes from Settings.sky; the sun is moved
- * ({@link SkyRenderer.setSun}) and the colours set for its height ({@link SkyRenderer.setLook}) by WorldRenderer.setDayCycle.
+ * The sky (sky.vert / sky.frag): the colour gradient, the sun's and the moon's glows and blocky discs, the stars. One
+ * triangle covering the screen on the far plane, drawn after the opaque blocks. The sizes come from Settings.sky; the
+ * rest from the time of day ({@link SkyRenderer.setLook}, by WorldRenderer.setDayCycle).
  */
 export class SkyRenderer {
     /** @type {WebGL2RenderingContext} */
@@ -22,10 +21,9 @@ export class SkyRenderer {
      * tan(fov / 2) * aspect, tan(fov / 2) */
     #scaleX;
     #scaleY;
-    /** the sun's uniforms: the direction towards it, the two axes across it */
-    #sunDir;
-    #sunU;
-    #sunV;
+    /** the sun's and the moon's uniforms: the direction towards it, the two axes across it */
+    #sunAxes;
+    #moonAxes;
     /** the size of the sun's pixels: tan(sunSize) / sunPixels */
     #sunCell;
     /** the colours' uniforms (setLook), the glow's exponent */
@@ -35,14 +33,15 @@ export class SkyRenderer {
     #sunGlow;
     #sunLow;
     #moonColor;
-    /** the stars' cube map (texture unit STAR_UNIT) */
+    /** the stars' cube map (texture unit STAR_UNIT); the twinkle's time uniform */
     #starMap;
+    #time;
     #starFrame;
     #stars;
     #moonGlow;
     #moonGlowExponent;
     #glowExponent;
-    /** setSun's vectors: towards the sun, the two axes across it */
+    /** #setBody's vectors: towards it, the two axes across it */
     #dir = new FVec3(0, 0, 0);
     #u = new FVec3(0, 0, 0);
     #v = new FVec3(0, 0, 0);
@@ -61,9 +60,9 @@ export class SkyRenderer {
         this.#up = program.getUniformLocation("sky_up");
         this.#scaleX = Math.tan(fieldOfView / 2) * aspect;
         this.#scaleY = Math.tan(fieldOfView / 2);
-        this.#sunDir = program.getUniformLocation("sun_dir");
-        this.#sunU = program.getUniformLocation("sun_u");
-        this.#sunV = program.getUniformLocation("sun_v");
+        const axes = (name) => ({ dir: program.getUniformLocation(`${name}_dir`), u: program.getUniformLocation(`${name}_u`), v: program.getUniformLocation(`${name}_v`) });
+        this.#sunAxes = axes("sun");
+        this.#moonAxes = axes("moon");
 
         const s = Settings.sky;
         program.use();
@@ -83,44 +82,45 @@ export class SkyRenderer {
         gl.uniform1f(program.getUniformLocation("moon_radius"), s.sunPixels * Math.tan(s.moonSize * Math.PI / 180) / Math.tan(s.sunSize * Math.PI / 180));
         this.#glowExponent = tenPercentExponent(s.sunGlowSize);
         this.#sunCell = Math.tan(s.sunSize * Math.PI / 180) / s.sunPixels;
+        // the stars' texture only with them (Settings.sky.stars.enabled)
         gl.uniform1i(program.getUniformLocation("star_map"), STAR_UNIT);
-        this.#starMap = starMap(gl, s.stars);
+        // null without STAR_TWINKLE: setting it does nothing
+        this.#time = program.getUniformLocation("sky_time");
+        this.#starMap = s.stars.enabled ? starMap(gl, s.stars) : null;
     }
 
     /**
-     * Moves the sun: its direction and the two axes across it (its pixel grid, on the plane facing it; sky.frag draws
-     * the disc from them every frame); leaves the sky program in use.
-     * @param {number} elevation degrees above the horizon
-     * @param {number} azimuth degrees, like the camera's yaw (0 along +x, growing clockwise seen from above)
+     * A body's direction and the two axes across it (its pixel grid, on the plane facing it, scaled to the sun's pixel
+     * size: sky.frag draws the discs from them).
+     * @param {number[]} dir towards it, unit length
+     * @param {{dir: WebGLUniformLocation, u: WebGLUniformLocation, v: WebGLUniformLocation}} locations
      */
-    setSun(elevation, azimuth) {
-        const gl = this.#gl, rad = Math.PI / 180;
-        const e = elevation * rad, a = azimuth * rad;
-        const dir = this.#dir, u = this.#u, v = this.#v;
-        dir.set(Math.cos(e) * Math.cos(a), -Math.cos(e) * Math.sin(a), Math.sin(e));
-        // two axes across it (one horizontal, unless the sun is straight up), scaled to the pixel size
-        u.set(-dir.y, dir.x, 0);
+    #setBody(dir, locations) {
+        const gl = this.#gl, u = this.#u, v = this.#v, d = this.#dir;
+        d.set(dir[0], dir[1], dir[2]);
+        // one axis horizontal, unless it's straight up or down
+        u.set(-d.y, d.x, 0);
         if (u.magnitude < 1e-6)
             u.set(1, 0, 0);
         u.normalizeIn();
-        dir.crossOut(u, v);
+        d.crossOut(u, v);
         const scale = 1 / this.#sunCell;
         u.mulByScalarInPlace(scale);
         v.mulByScalarInPlace(scale);
-        this.#program.use();
-        gl.uniform3fv(this.#sunDir, dir.values);
-        gl.uniform3fv(this.#sunU, u.values);
-        gl.uniform3fv(this.#sunV, v.values);
+        gl.uniform3fv(locations.dir, d.values);
+        gl.uniform3fv(locations.u, u.values);
+        gl.uniform3fv(locations.v, v.values);
     }
 
     /**
-     * The sky's colours, the sun's colour and glow, the moon's, the stars for the sun's height; leaves the sky program in
-     * use.
+     * The sun and the moon, the sky's colours, their colours and glows, the stars; leaves the sky program in use.
      * @param {import("../sun.js").DayCycle} look
      */
     setLook(look) {
         const gl = this.#gl;
         this.#program.use();
+        this.#setBody(look.sunDir, this.#sunAxes);
+        this.#setBody(look.moonDir, this.#moonAxes);
         gl.uniform3fv(this.#zenith, look.zenith);
         gl.uniform3fv(this.#horizon, look.horizon);
         gl.uniform3fv(this.#sunColor, look.sunColor);
@@ -145,9 +145,13 @@ export class SkyRenderer {
         gl.uniform3f(this.#forward, direction.x, direction.y, direction.z);
         gl.uniform3f(this.#right, right.x * scaleX, right.y * scaleX, right.z * scaleX);
         gl.uniform3f(this.#up, up.x * scaleY, up.y * scaleY, up.z * scaleY);
-        gl.activeTexture(gl.TEXTURE0 + STAR_UNIT);
-        gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.#starMap);
-        gl.activeTexture(gl.TEXTURE0);
+        // seconds, wrapped (an hour: the float keeps its precision; a tiny jump in the twinkle then)
+        gl.uniform1f(this.#time, (performance.now() / 1000) % 3600);
+        if (this.#starMap !== null) {
+            gl.activeTexture(gl.TEXTURE0 + STAR_UNIT);
+            gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.#starMap);
+            gl.activeTexture(gl.TEXTURE0);
+        }
         gl.depthFunc(gl.LEQUAL);
         gl.depthMask(false);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -160,8 +164,9 @@ export class SkyRenderer {
 const STAR_UNIT = 2;
 
 /**
- * The stars: a cube map, a texel each (square, size degrees across at a face's centre), share of the texels a star,
- * most faint (0.15 .. 1, cubed); the rest black. Made once, the same every time (a fixed seed).
+ * The stars: a cube map, a texel each (square, size degrees across at a face's centre), share of the texels a star:
+ * r its brightness, most faint (0.15 .. 1, cubed), g its twinkle's phase; the rest black. Made once, the same every
+ * time (a fixed seed).
  * @param {WebGL2RenderingContext} gl
  * @param {{share: number, size: number}} stars Settings.sky.stars
  */
@@ -178,14 +183,15 @@ function starMap(gl, { share, size }) {
     const texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    const face = new Uint8Array(cells * cells);
+    const face = new Uint8Array(cells * cells * 2);
     for (let f = 0; f < 6; f++) {
         face.fill(0);
         for (let n = Math.round(share * cells * cells); n > 0; n--) {
-            const b = random();
-            face[Math.floor(random() * cells * cells)] = Math.round(255 * (0.15 + 0.85 * b * b * b));
+            const b = random(), i = Math.floor(random() * cells * cells) * 2;
+            face[i] = Math.round(255 * (0.15 + 0.85 * b * b * b));
+            face[i + 1] = Math.floor(random() * 256);
         }
-        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.R8, cells, cells, 0, gl.RED, gl.UNSIGNED_BYTE, face);
+        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.RG8, cells, cells, 0, gl.RG, gl.UNSIGNED_BYTE, face);
     }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
