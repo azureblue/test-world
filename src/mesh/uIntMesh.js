@@ -14,8 +14,11 @@ export class UIntMeshData extends MeshData {
     * @param {number} liquidEnd
     * @param {number} xQuadEnd
     * @param {number} cutoutEnd the cutout cube faces (the solid faces' format) are from xQuadEnd to here
+    * @param {number} [solidOpenEnd] the solid faces up to here have no solid block in front, the rest are covered by a
+    *   cutout one (drawn opaque far away, it hides them: not drawn there); all by default
+    * @param {number} [cutoutOpenEnd] the same for the cutout faces (from xQuadEnd)
     */
-    constructor(mTranslation, data, solidEnd, liquidEnd, xQuadEnd, cutoutEnd) {
+    constructor(mTranslation, data, solidEnd, liquidEnd, xQuadEnd, cutoutEnd, solidOpenEnd = solidEnd, cutoutOpenEnd = cutoutEnd) {
         super();
         this.mTranslation = mTranslation;        
         this.data = data;
@@ -23,6 +26,8 @@ export class UIntMeshData extends MeshData {
         this.liquidEnd = liquidEnd;
         this.xQuadEnd = xQuadEnd;
         this.cutoutEnd = cutoutEnd;
+        this.solidOpenEnd = solidOpenEnd;
+        this.cutoutOpenEnd = cutoutOpenEnd;
     }
 
     isEmpty() {
@@ -43,6 +48,8 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
             liquidEnd: uintMeshData.liquidEnd,
             xQuadEnd: uintMeshData.xQuadEnd,
             cutoutEnd: uintMeshData.cutoutEnd,
+            solidOpenEnd: uintMeshData.solidOpenEnd,
+            cutoutOpenEnd: uintMeshData.cutoutOpenEnd,
             mTranslation: uintMeshData.mTranslation,
             data: uintMeshData.data.buffer
         };
@@ -50,7 +57,8 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
     }
 
     createFrom(data) {
-        return new UIntMeshData(vec3(data.mTranslation.x, data.mTranslation.y, data.mTranslation.z), new Uint32Array(data.data), data.solidEnd, data.liquidEnd, data.xQuadEnd, data.cutoutEnd);
+        return new UIntMeshData(vec3(data.mTranslation.x, data.mTranslation.y, data.mTranslation.z), new Uint32Array(data.data), data.solidEnd, data.liquidEnd, data.xQuadEnd, data.cutoutEnd,
+            data.solidOpenEnd, data.cutoutOpenEnd);
     }
 }
 
@@ -88,6 +96,9 @@ export class UIntMeshHandler extends MeshHandler {
         const liquidLen = (meshData.liquidEnd - meshData.solidEnd) >> 1;
         const xQuadLen = (meshData.xQuadEnd - meshData.liquidEnd) >> 1;
         const cutoutLen = (meshData.cutoutEnd - meshData.xQuadEnd) >> 1;
+        // drawn far away (the leaves opaque): without the faces covered by a cutout block
+        const solidOpenLen = meshData.solidOpenEnd >> 1;
+        const cutoutOpenLen = (meshData.cutoutOpenEnd - meshData.xQuadEnd) >> 1;
         const gl = this.#gl;
         const va = gl.createVertexArray();
         const vb = gl.createBuffer();
@@ -135,7 +146,7 @@ export class UIntMeshHandler extends MeshHandler {
         }
 
         return new UIntMesh(va, vb, vaWater, vbWater, vaXQuads, vbXQuads, vaCutout, vbCutout, meshData.mTranslation,
-            solidLen, liquidLen, xQuadLen, cutoutLen);
+            solidLen, liquidLen, xQuadLen, cutoutLen, solidOpenLen, cutoutOpenLen);
     }
 
     /**
@@ -191,8 +202,12 @@ export class UIntMesh extends ChunkMesh {
      * @param {number} liquidLen
      * @param {number} xQuadLen
      * @param {number} cutoutLen
+     * @param {number} solidOpenLen the solid vertices drawn far away: the first ones, without the faces a cutout block
+     *   covers (it's drawn opaque there)
+     * @param {number} cutoutOpenLen the same for the cutout vertices
      */
-    constructor(va, vb, vaWater, vbWater, vaXQuads, vbXQuads, vaCutout, vbCutout, translation, solidLen, liquidLen, xQuadLen, cutoutLen) {
+    constructor(va, vb, vaWater, vbWater, vaXQuads, vbXQuads, vaCutout, vbCutout, translation, solidLen, liquidLen, xQuadLen, cutoutLen,
+                solidOpenLen, cutoutOpenLen) {
         super();
         this.va = va;
         this.vb = vb;
@@ -207,6 +222,8 @@ export class UIntMesh extends ChunkMesh {
         this.liquidLen = liquidLen;
         this.xQuadLen = xQuadLen;
         this.cutoutLen = cutoutLen;
+        this.solidOpenLen = solidOpenLen;
+        this.cutoutOpenLen = cutoutOpenLen;
     }
 
     get modelTranslation() {
@@ -239,7 +256,7 @@ export class UIntMesher extends ChunkMesher {
         const meshData = this.mesh(chunkData, light);
         this.#lastMeshTime = perfDiff(meshStart);
         return new UIntMeshData(vec3(position.x * CHUNK_SIZE, position.y * CHUNK_SIZE, position.z * CHUNK_SIZE),
-            meshData.data, meshData.solidEnd, meshData.liquidEnd, meshData.xQuadEnd, meshData.cutoutEnd);
+            meshData.data, meshData.solidEnd, meshData.liquidEnd, meshData.xQuadEnd, meshData.cutoutEnd, meshData.solidOpenEnd, meshData.cutoutOpenEnd);
     }
 
     lastMeshTime() {
@@ -256,6 +273,9 @@ export class DrawStats {
     xQuadTris = 0;
     cutoutDraws = 0;
     cutoutTris = 0;
+    /** the far leaves, drawn opaque (Settings.render.cutoutDistance): the cutout faces without the alpha test */
+    opaqueCutoutDraws = 0;
+    opaqueCutoutTris = 0;
     /** particles drawn (one instanced draw) */
     particles = 0;
 
@@ -268,6 +288,8 @@ export class DrawStats {
         this.xQuadTris = 0;
         this.cutoutDraws = 0;
         this.cutoutTris = 0;
+        this.opaqueCutoutDraws = 0;
+        this.opaqueCutoutTris = 0;
         this.particles = 0;
     }
 }
@@ -296,17 +318,20 @@ export class UIntMeshDrawer {
     
     /**
      * @param {UIntMesh} mesh 
+     * @param {boolean} [far] the chunk's leaves drawn opaque (Settings.render.cutoutDistance): without the faces they
+     *   cover
      */
-    draw(mesh) {
-        if (mesh.solidLen === 0)
+    draw(mesh, far = false) {
+        const len = far ? mesh.solidOpenLen : mesh.solidLen;
+        if (len === 0)
             return;
         const gl = this.#gl;
         gl.bindVertexArray(mesh.va);
         const modelTranslation = mesh.modelTranslation;
         gl.uniform3f(this.#uTranslation, modelTranslation.x, modelTranslation.y, modelTranslation.z);
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.solidLen);
+        gl.drawArrays(gl.TRIANGLES, 0, len);
         this.stats.solidDraws++;
-        this.stats.solidTris += mesh.solidLen / 3;
+        this.stats.solidTris += len / 3;
     }
 
     /**
@@ -330,18 +355,25 @@ export class UIntMeshDrawer {
      * The cutout cube faces (leaves with holes), with the cutout program.
      * @param {UIntMesh} mesh
      * @param {WebGLUniformLocation} [uTranslation] the translation uniform of the program in use, when it's not the
-     *   cutout program (the far leaves, drawn opaque)
+     *   cutout program (the far leaves, drawn opaque: counted as such)
      */
     drawCutout(mesh, uTranslation = this.#uCutoutTranslation) {
-        if (mesh.cutoutLen === 0)
+        // drawn opaque (far away): without the faces between leaves (covered by a leaves block: hidden)
+        const far = uTranslation !== this.#uCutoutTranslation, len = far ? mesh.cutoutOpenLen : mesh.cutoutLen;
+        if (len === 0)
             return;
         const gl = this.#gl;
         gl.bindVertexArray(mesh.vaCutout);
         const modelTranslation = mesh.modelTranslation;
         gl.uniform3f(uTranslation, modelTranslation.x, modelTranslation.y, modelTranslation.z);
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.cutoutLen);
-        this.stats.cutoutDraws++;
-        this.stats.cutoutTris += mesh.cutoutLen / 3;
+        gl.drawArrays(gl.TRIANGLES, 0, len);
+        if (far) {
+            this.stats.opaqueCutoutDraws++;
+            this.stats.opaqueCutoutTris += len / 3;
+        } else {
+            this.stats.cutoutDraws++;
+            this.stats.cutoutTris += len / 3;
+        }
     }
 
     /**

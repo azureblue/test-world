@@ -140,7 +140,8 @@ inline_always static void set_face(array_3d<CHUNK_SIZE>& layers, light_layers& l
 namespace solid_sort {
 constexpr uint BUCKETS = SORT_BUCKETS;
 
-static uint8 keys[data_size::MAX_FACES];
+// a bucket per face: its key, a covered face's COVERED_BUCKETS more (after all the others)
+static uint16 keys[data_size::MAX_FACES];
 static uint count;
 
 // x, y, h - block position of the face, normal is +h for Up, -h for Down, -y Front, -x Left, +y Back, +x Right
@@ -183,19 +184,21 @@ static inline void begin(face_buffers& buffers) {
 }
 
 template <Direction DIR>
-inline_always static void encode_face(face_buffers& buffers, uint x, uint y, uint h, uint width, uint height, uint texture_id, uint shadows, uint64 light) {
-    keys[count++] = static_cast<uint8>(key<DIR>(x, y, h));
+inline_always static void encode_face(face_buffers& buffers, uint x, uint y, uint h, uint width, uint height, uint texture_id, uint shadows, uint64 light, bool covered) {
+    keys[count++] = static_cast<uint16>(key<DIR>(x, y, h) + (covered ? COVERED_BUCKETS : 0));
     quad_encoder::encode_face<DIR>(buffers.mesh_solid_cur, x, y, h, width, height, texture_id, shadows, light);
 }
 
 static void finish(face_buffers& buffers) {
-    uint offsets[BUCKETS];
-    for (uint i = 0; i < BUCKETS; i++)
+    uint offsets[BUCKETS + COVERED_BUCKETS];
+    for (uint i = 0; i < BUCKETS + COVERED_BUCKETS; i++)
         offsets[i] = 0;
     for (uint i = 0; i < count; i++)
         offsets[keys[i]]++;
     uint sum = 0;
-    for (uint i = 0; i < BUCKETS; i++) {
+    for (uint i = 0; i < BUCKETS + COVERED_BUCKETS; i++) {
+        if (i == BUCKETS)
+            buffers.solid_covered_start = buffers.mesh_base + sum * 6;
         uint n = offsets[i];
         offsets[i] = sum;
         sum += n;
@@ -220,7 +223,7 @@ static void finish(face_buffers& buffers) {
 // the alpha tested shader runs: written in place with a bucket key each, ordered by complete_buffers as it packs them.
 // Up to twice as many as solid faces (the faces between cutout blocks are drawn too).
 namespace cutout_sort {
-static uint8 keys[data_size::MAX_FACES * 2];
+static uint16 keys[data_size::MAX_FACES * 2];
 static uint count;
 
 static inline void begin() {
@@ -228,23 +231,24 @@ static inline void begin() {
 }
 
 template <Direction DIR>
-inline_always static void encode_face(face_buffers& buffers, uint x, uint y, uint h, uint width, uint height, uint texture_id, uint shadows, uint64 light) {
-    keys[count++] = static_cast<uint8>(solid_sort::key<DIR>(x, y, h));
+inline_always static void encode_face(face_buffers& buffers, uint x, uint y, uint h, uint width, uint height, uint texture_id, uint shadows, uint64 light, bool covered) {
+    keys[count++] = static_cast<uint16>(solid_sort::key<DIR>(x, y, h) + (covered ? COVERED_BUCKETS : 0));
     quad_encoder::encode_face<DIR>(buffers.mesh_cutout_cur, x, y, h, width, height, texture_id, shadows, light);
 }
 }  // namespace cutout_sort
 
-// a merged face to its output: water, cutout or solid; x, y, h the block position of its first corner
+// a merged face to its output: water, cutout or solid; x, y, h the block position of its first corner; covered: a solid
+// block in front of it (to the end of its output: not drawn far away, complete_buffers)
 template <Direction DIR>
-inline_always static void encode_merged(face_buffers& buffers, uint x, uint y, uint h, uint width, uint height, uint face, uint64 light) {
+inline_always static void encode_merged(face_buffers& buffers, uint x, uint y, uint h, uint width, uint height, uint face, uint64 light, bool covered = false) {
     const uint texture_id = layer_face_texture(face);
     const uint shadows = face & 0xff;
     if (texture_id == block_table.water_texture) {
         water_encoder::encode_face<DIR>(buffers.mesh_water_cur, x, y, h, width, height, shadows & 0b1111, shadows >> 4, texture_id);
     } else if (block_table.cutout_textures[texture_id]) {
-        cutout_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light);
+        cutout_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light, covered);
     } else {
-        solid_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light);
+        solid_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light, covered);
     }
 }
 
@@ -278,7 +282,7 @@ inline_always static void layer_cube_face(face_buffers& buffers, array_3d<CHUNK_
     const uint front = data.get_hxy(h + (n == Z) * step, x + (n == X) * step, y + (n == Y) * step);
     const face_shading_t shading = face_shading<DIR>(data, h, x, y);
     if (is_solid(front))
-        encode_merged<DIR>(buffers, x - 1, y - 1, h - 1, 1, 1, layer_face(textures[DIR], shading.data), shading.light);
+        encode_merged<DIR>(buffers, x - 1, y - 1, h - 1, 1, 1, layer_face(textures[DIR], shading.data), shading.light, true);
     else
         set_face<DIR>(layers, lights, side_offset, x - 1, y - 1, textures[DIR], shading);
 }
@@ -482,7 +486,7 @@ extern "C"
                 const uint block_data = data.get_hxy(h, x, y);
                 // a solid face drawn by the shaped blocks' code: its sort key
                 const auto sort_key = [&](Direction dir) {
-                    solid_sort::keys[solid_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h));
+                    solid_sort::keys[solid_sort::count++] = static_cast<uint16>(solid_sort::key(dir, real_x, real_y, real_h));
                 };
                 // a whole cell face from it: into the layers (its shading as a whole face, the same form as a cube's)
                 const auto whole_face = [&](Direction dir, uint texture, const vertex_shading* shading) {
@@ -519,7 +523,7 @@ extern "C"
                     if (block_table.cutout_textures[block_textures[0]])
                         shaped::encode_cube_faces(
                             buffers.mesh_cutout_cur, data, h, x, y, block_textures, f.quarter_directions(x),
-                            [&](Direction dir) { cutout_sort::keys[cutout_sort::count++] = static_cast<uint8>(solid_sort::key(dir, real_x, real_y, real_h)); }, whole_face);
+                            [&](Direction dir) { cutout_sort::keys[cutout_sort::count++] = static_cast<uint16>(solid_sort::key(dir, real_x, real_y, real_h)); }, whole_face);
                     else
                         shaped::encode_cube_faces(buffers.mesh_solid_cur, data, h, x, y, block_textures, f.quarter_directions(x), sort_key, whole_face);
                 }

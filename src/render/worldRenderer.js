@@ -401,22 +401,21 @@ export class WorldRenderer {
                 farChunks++;
         // the far leaves opaque, without the discard, before the opaque blocks: what's under the canopy (the ground,
         // the trunks, the faces between the leaves) is then hidden before shading; the far program only when there are
-        // far chunks (none with the default distance)
-        // Leaves' faces are drawn from both sides (no culling): a lone block shows its far faces through its holes, a
-        // tree's outer leaves their insides; the meshers draw one face between two leaves blocks (row_faces.hpp)
+        // far chunks (none with the default distance). Culled like the opaque blocks: without holes nothing shows a
+        // face's back (the near ones below are drawn from both sides)
         if (farChunks > 0) {
-            gl.disable(gl.CULL_FACE);
             cubeCutoutFar.use();
             for (const chunk of visibleChunks)
                 if (!this.#isNear(chunk, camPos))
                     meshDrawer.drawCutout(chunk.mesh, this.#locations.cutoutFarTranslation);
-            gl.enable(gl.CULL_FACE);
             cubeSolid.use();
         }
+        // a far chunk without the faces its opaque leaves cover
         for (const chunk of visibleChunks)
-            meshDrawer.draw(chunk.mesh);
+            meshDrawer.draw(chunk.mesh, !this.#isNear(chunk, camPos));
         // the near leaves after all opaque blocks, so they hide most of it before its fragment shader (with its
-        // discard) runs
+        // discard) runs. Drawn from both sides (no culling): a lone block shows its far faces through its holes, a
+        // tree's outer leaves their insides; the meshers draw one face between two leaves blocks (row_faces.hpp)
         cubeCutout.use();
         const alphaToCoverage = this.#alphaToCoverage;
         if (alphaToCoverage)

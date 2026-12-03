@@ -31,8 +31,10 @@ const BUFFERS_BYTES = INPUT_SIZE_BYTES + OUTPUT_SIZE_BYTES_SOLID * 2 + OUTPUT_SI
 // mesher puts it into the cells (apply_light in mesh/cpp/common.hpp)
 const LIGHT_BYTES = CHUNK_SIZE_EXTENDED ** 3;
 
+// the stack and the meshers' static data (the main mesher's: its layers, the sort keys; about 900 KB) come before
+// __heap_base, where the buffers start (#create checks they fit)
 const STACK_BYTES = 512 * 1024;
-const STATIC_BYTES = 128 * 1024;
+const STATIC_BYTES = 512 * 1024;
 
 const TOTAL_BYTES = BUFFERS_BYTES + HEADER_SIZE_IN_BYTES + LIGHT_BYTES + STACK_BYTES + STATIC_BYTES;
 const INITIAL_PAGES = WASM.bytesToPages(TOTAL_BYTES);
@@ -87,7 +89,7 @@ export class UIntExtWasmMesher extends UIntMesher {
      * @param {Uint8Array | null} [light] the light of its cells (Lighting.compute: bits 0..3 the sky darkness, 4..7
      *   the block light); none: full sky light
      * @param {Uint32Array} [destData] Optional pre-allocated array to store the result data.
-     * @return {{data: Uint32Array, solidEnd: number, liquidEnd: number, xQuadEnd: number, cutoutEnd: number}}
+     * @return {{data: Uint32Array, solidEnd: number, liquidEnd: number, xQuadEnd: number, cutoutEnd: number, solidOpenEnd: number, cutoutOpenEnd: number}}
      */
     mesh(chunkData, light = null, destData = null) {
         const rawData = chunkData.rawData();
@@ -104,6 +106,9 @@ export class UIntExtWasmMesher extends UIntMesher {
         const liquidEnd = header[1];
         const xQuadEnd = header[2];
         const cutoutEnd = header[3];
+        // where the faces with a solid (cutout) block in front start: far away, with the leaves drawn opaque, not drawn
+        const solidOpenEnd = header[4];
+        const cutoutOpenEnd = header[5];
         const outputData = new Uint32Array(this.#mem.buffer, this.#byteOutputDataOffset, dataLength);
         const resultData = destData || new Uint32Array(dataLength);
         resultData.set(outputData);
@@ -113,7 +118,9 @@ export class UIntExtWasmMesher extends UIntMesher {
             solidEnd: solidEnd,
             liquidEnd: liquidEnd,
             xQuadEnd: xQuadEnd,
-            cutoutEnd: cutoutEnd
+            cutoutEnd: cutoutEnd,
+            solidOpenEnd,
+            cutoutOpenEnd
         };
     }
 
@@ -147,6 +154,8 @@ export class UIntExtWasmMesher extends UIntMesher {
         });
         writeTextureTable(result.instance.exports, mem, cutout, cutoutBuried);
         const heapBase = WASM.alignUp(result.instance.exports.__heap_base.value, 16);
+        if (heapBase + BUFFERS_BYTES + HEADER_SIZE_IN_BYTES + LIGHT_BYTES > mem.buffer.byteLength)
+            throw new Error(`mesher ${path}: its static data (to ${heapBase}) leaves too little memory: raise STATIC_BYTES`);
         return new UIntExtWasmMesher(result.instance.exports.create_mesh, heapBase, mem);
     }
 }

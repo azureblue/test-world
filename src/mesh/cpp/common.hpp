@@ -276,6 +276,9 @@ struct face_buffers {
     uint64* __restrict mesh_water_cur;
     uint64* __restrict mesh_cutout_x_cur;
     uint64* __restrict mesh_cutout_cur;
+    // the solid faces not covered (complete_buffers: the header's solid open end): after them the covered ones (a solid
+    // block in front: a cutout one, drawn opaque far away, hides them; uIntWasmMesher.cpp's solid_sort); nullptr: all
+    uint64* solid_covered_start = nullptr;
 
     face_buffers(uint64* output_data_ptr) {
         output_base = output_data_ptr;
@@ -290,14 +293,18 @@ struct face_buffers {
     }
 };
 
-// sort buckets of faces (front-to-back per direction, see solid_sort in uIntWasmMesher.cpp)
+// sort buckets of faces (front-to-back per direction, see solid_sort in uIntWasmMesher.cpp); the covered faces' (a
+// solid block in front) are as many after them, so they're last
 constexpr uint SORT_BUCKETS = 6 * CHUNK_SIZE;
+constexpr uint COVERED_BUCKETS = SORT_BUCKETS;
 
-// header (uint32): solid end, water end, x-quads end, cutout end (in uint32 of the output after the header).
-// cutout_keys: a sort bucket per cutout face, to order them (a counting sort, as they're copied); nullptr: as written.
-// The cutout faces are copied to before their area (at most twice as many faces as solid faces can be, solid and
-// cutout together; see face_buffers), so writing them in any order doesn't overwrite one not copied yet.
-static uint complete_buffers(face_buffers& buffers, const uint8* cutout_keys = nullptr) {
+// header (uint32): solid end, water end, x-quads end, cutout end, solid open end, cutout open end (in uint32 of the
+// output after the header). The open ends: where the solid and the cutout faces with a solid block in front (covered:
+// a cutout one, which drawn opaque far away hides them) start, after the others; without them the faces drawn far away.
+// cutout_keys: a sort bucket per cutout face, to order them (a counting sort, as they're copied); nullptr: as written,
+// none covered. The cutout faces are copied to before their area (at most twice as many faces as solid faces can be,
+// solid and cutout together; see face_buffers), so writing them in any order doesn't overwrite one not copied yet.
+static uint complete_buffers(face_buffers& buffers, const uint16* cutout_keys = nullptr) {
     uint n_cutout_x = static_cast<uint>(buffers.mesh_cutout_x_cur - buffers.mesh_cutout_x_base);
     uint n_water = static_cast<uint>(buffers.mesh_water_cur - buffers.mesh_water_base);
     uint n_solid = static_cast<uint>(buffers.mesh_solid_cur - buffers.mesh_base);
@@ -311,18 +318,21 @@ static uint complete_buffers(face_buffers& buffers, const uint8* cutout_keys = n
     for (uint i = 0; i < n_cutout_x; i++)
         *out++ = buffers.mesh_cutout_x_base[i];
 
+    uint n_cutout_open = n_cutout;
     if (cutout_keys == nullptr) {
         for (uint i = 0; i < n_cutout; i++)
             *out++ = buffers.mesh_cutout_base[i];
     } else {
-        uint offsets[SORT_BUCKETS];
-        for (uint i = 0; i < SORT_BUCKETS; i++)
+        uint offsets[SORT_BUCKETS + COVERED_BUCKETS];
+        for (uint i = 0; i < SORT_BUCKETS + COVERED_BUCKETS; i++)
             offsets[i] = 0;
         uint faces = n_cutout / 6;
         for (uint i = 0; i < faces; i++)
             offsets[cutout_keys[i]]++;
         uint sum = 0;
-        for (uint i = 0; i < SORT_BUCKETS; i++) {
+        for (uint i = 0; i < SORT_BUCKETS + COVERED_BUCKETS; i++) {
+            if (i == SORT_BUCKETS)
+                n_cutout_open = sum * 6;
             uint n = offsets[i];
             offsets[i] = sum;
             sum += n;
@@ -339,9 +349,13 @@ static uint complete_buffers(face_buffers& buffers, const uint8* cutout_keys = n
     uint water_end = (n_solid + n_water) * 2;
     uint cutout_x_end = (n_solid + n_water + n_cutout_x) * 2;
     uint cutout_end = (n_solid + n_water + n_cutout_x + n_cutout) * 2;
+    const uint n_solid_open = buffers.solid_covered_start == nullptr ? n_solid : static_cast<uint>(buffers.solid_covered_start - buffers.mesh_base);
+    uint solid_open_end = n_solid_open * 2;
+    uint cutout_open_end = (n_solid + n_water + n_cutout_x + n_cutout_open) * 2;
 
     buffers.output_base[0] = (static_cast<uint64>(water_end) << 32) | solid_end;
     buffers.output_base[1] = (static_cast<uint64>(cutout_end) << 32) | cutout_x_end;
+    buffers.output_base[2] = (static_cast<uint64>(cutout_open_end) << 32) | solid_open_end;
 
     return cutout_end;
 }

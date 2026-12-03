@@ -12,3 +12,5 @@ static_assert(sizeof(uint64) == 8, "uint64 must be 64-bit");
 static_assert(sizeof(int64) == 8, "int64 must be 64-bit");
 typedef unsigned char uint8;
 static_assert(sizeof(uint8) == 1, "uint8 must be 8-bit");
+typedef unsigned short uint16;
+static_assert(sizeof(uint16) == 2, "uint16 must be 16-bit");
