@@ -1,3 +1,4 @@
+import { Settings } from "./settings.js";
 import { is2Pow } from "./utils.js";
 
 /**
@@ -56,7 +57,11 @@ export class TextureArray {
             fillTransparent(flipped);
             gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, id, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
         });
-        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+        // far away (Settings.render.mipmaps): one mipmap level, the two nearest blended, or the texels blended too
+        const minFilter = { nearest: gl.NEAREST_MIPMAP_NEAREST, blend: gl.NEAREST_MIPMAP_LINEAR, linear: gl.LINEAR_MIPMAP_LINEAR }[Settings.render.mipmaps];
+        if (minFilter === undefined)
+            throw new Error(`render.mipmaps: "${Settings.render.mipmaps}", not nearest, blend or linear`);
+        gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, minFilter);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);

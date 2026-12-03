@@ -50,7 +50,12 @@ export const Settings = {
         cutoutBuriedLeaves: false,
         // blocks: chunks whose centre is farther from the camera draw their leaves opaque (no alpha test, the ones
         // behind hidden before shading; a chunk's leaves switch as it crosses it); Infinity: never, e.g. 48 to use it
-        cutoutDistance: Infinity
+        cutoutDistance: Infinity,
+        // the block textures far away (minified): "nearest" one mipmap level per pixel (its switch to the next is a
+        // line across the ground), "blend" the two nearest levels blended by distance (no line; still the nearest texel
+        // in each, as crisp; two texture reads), "linear" also the texels blended (softer, the least shimmer; a line
+        // where it starts, the near textures nearest filtered: the pixels' look up close)
+        mipmaps: "blend"
     },
 
     // sky and block light, 16 levels (0..15) each (docs/proposals/lighting.md)
