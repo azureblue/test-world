@@ -14,6 +14,7 @@ layout (location = 0) in uvec2 a_in;
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
     highp vec3 cam_pos;
+    highp float cam_sun;
 };
 uniform vec3 m_translation;
 #ifdef OPAQUE_CUTOUT
@@ -38,7 +39,7 @@ smooth out vec3 v_light;
 smooth out vec2 v_outline;
 #endif
 
-// LIGHT_FALLOFF, LIGHT_SUN: Settings.light (WorldRenderer)
+// LIGHT_FALLOFF: Settings.light (WorldRenderer); cam_sun: the sky light's strength (sun.js)
 
 // block light 0..15 to its brightness: Minecraft's lightmap curve (bright near the source, falling late), from the
 // darkness of sky light 0 (level 0 matches it) to 1
@@ -55,7 +56,7 @@ vec3 light_brightness(uint sky_darkness_sum, uint block_light_sum, uint shadow) 
     float sky = 15.0f - min(float(sky_darkness_sum) / open_cells, 15.0f);
     float block = min(float(block_light_sum) / open_cells, 15.0f);
     // sky light: from LIGHT_FALLOFF ^ 7 (level 0, as dark as block light 0) to 1
-    return vec3(pow(LIGHT_FALLOFF, (15.0f - sky * LIGHT_SUN) * (7.0f / 15.0f)), block_brightness(block), sky / 15.0f);
+    return vec3(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block), sky / 15.0f);
 }
 
 void main() {

@@ -13,6 +13,7 @@ bound to binding 1, used by the fragment shaders. Each is declared in every shad
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
     highp vec3 cam_pos;
+    highp float cam_sun;
 };
 
 layout (std140) uniform Fog {
@@ -27,7 +28,7 @@ layout (std140) uniform Fog {
 
 The declarations are copied into each shader and every copy must be identical: members, order, types and precision
 (`highp` explicitly, as fragment shaders default to `mediump`). When a block changes, change it in all of them:
-Camera in `cube_solid.vert`, `x_quads.vert`, `water.vert`, `water_depth.vert`, `blockhighlight.vert`; Fog in
+Camera in `cube_solid.vert`, `x_quads.vert`, `water.vert`, `water_depth.vert`, `blockhighlight.vert`, `particles.vert`; Fog in
 `cube_solid.frag`, `x_quads.frag`, `water.frag`. `WorldRenderer` binds every program that declares a block to its
 binding.
 
@@ -35,6 +36,7 @@ binding.
 |---|---|
 | `cam_projection_view` | projection × view matrix |
 | `cam_pos` | camera position in world space |
+| `cam_sun` | the sky light's strength, 0..1: full sky light as bright as an up face in open sky now, less at night (`sun.js`: `DayCycle`, `WorldRenderer.setDayCycle`; in std140 it fills the slot after `cam_pos`) |
 | `fog_color` | colour things fade to: the sky above water, dark water under water |
 | `fog_inv_dist_sq` | 1 / fog distance²; `fading = distance² * fog_inv_dist_sq`, clamped to 0..1 |
 | `fog_scale`, `fog_bias` | `t = clamp(fading * fog_scale + fog_bias, 0, 1)`; the fog starts at `fading = -fog_bias / fog_scale` |
@@ -46,7 +48,8 @@ Scale and bias are precomputed so the shaders don't divide. The distance comes f
 vector the vertex shaders pass on.
 
 `WorldRenderer` (`render/worldRenderer.js`) writes the Camera buffer each frame (the matrix and the position
-separately), and the Fog buffer only when the fog changes (the camera going into or out of water): all of it in one
+separately; `cam_sun` when the sun moves), and the Fog buffer only when the fog changes (the camera going into or out of
+water, the sun moving: its colours): all of it in one
 `bufferSubData` from `Fog` in `fog.js` (in std140 `fog_inv_dist_sq` fills the slot after the `vec3 fog_color`, the
 rest follows without padding: 8 consecutive floats). Above and under water the values differ; see `Settings.sky` and
 `Settings.water` in `settings.js`.

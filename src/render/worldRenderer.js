@@ -7,6 +7,7 @@ import { FVec3, mat4, Projection } from "../geom.js";
 import { Program, withDefines } from "../gl.js";
 import { UIntMeshDrawer, UIntMeshHandler } from "../mesh/uIntMesh.js";
 import { Settings } from "../settings.js";
+import { DayCycle, dayCycle } from "../sun.js";
 import { TextureArray } from "../textures.js";
 import { GenericBuffer, Resources, writeVoxelWireframe } from "../utils.js";
 import { PARTICLE_FLOATS, PARTICLE_INSTANCE, Particles } from "../world/particles.js";
@@ -171,7 +172,7 @@ export class WorldRenderer {
             withDefines(await Resources.loadText(`shaders/${frag}`), defines));
         const cubeFrag = Settings.debug.overdraw ? "overdraw.frag" : "cube_solid.frag";
         // the quads' outlines (Settings.debug.faceOutlines): solid and leaves faces, water
-        const light = { LIGHT_FALLOFF: Settings.light.falloff, LIGHT_SUN: Settings.light.sun, FACE_OUTLINES: Settings.debug.faceOutlines || undefined };
+        const light = { LIGHT_FALLOFF: Settings.light.falloff, FACE_OUTLINES: Settings.debug.faceOutlines || undefined };
         const msaa = WorldRenderer.multisampled ? MultisampleTarget.create(gl, Settings.render.antialias) : null;
         // alpha to coverage (Settings.render.alphaToCoverage) only with MSAA: with one sample per pixel it's no better
         // than the discard
@@ -252,9 +253,9 @@ export class WorldRenderer {
             return buffer;
         };
         this.#cameraBuffer = blockBuffer(cubeSolid, "Camera", 0);
-        const cameraBlockIndices = gl.getUniformIndices(cubeSolid.program, ["cam_projection_view", "cam_pos"]);
-        const [projectionView, cameraPos] = gl.getActiveUniforms(cubeSolid.program, cameraBlockIndices, gl.UNIFORM_OFFSET);
-        this.#cameraOffsets = { projectionView, cameraPos };
+        const cameraBlockIndices = gl.getUniformIndices(cubeSolid.program, ["cam_projection_view", "cam_pos", "cam_sun"]);
+        const [projectionView, cameraPos, sun] = gl.getActiveUniforms(cubeSolid.program, cameraBlockIndices, gl.UNIFORM_OFFSET);
+        this.#cameraOffsets = { projectionView, cameraPos, sun };
         // x_quads.frag: cube_solid's fragment shader is overdraw.frag in the overdraw view, without fog
         this.#fogBuffer = blockBuffer(xQuads, "Fog", 1);
 
@@ -269,6 +270,7 @@ export class WorldRenderer {
         this.#nearPlaneReach = cameraSettings.near * Math.hypot(1, Math.tan(fieldOfView / 2), Math.tan(fieldOfView / 2) * aspect);
 
         this.#sky = new SkyRenderer(gl, programs.sky, fieldOfView, aspect);
+        this.setDayCycle(dayCycle);
 
         this.#locations.waterColor = water.getUniformLocation("water_color");
         // null without FRESNEL: setting it does nothing
@@ -362,6 +364,32 @@ export class WorldRenderer {
     #isNear(chunk, camPos) {
         return chunk.worldCenterPosition.dist2(camPos) <= this.#cutoutDistanceSq;
     }
+
+    /**
+     * Draws by the time of day (sun.js): the sun and the moon, the sky's colours and the fog's, the sky light's strength
+     * (cam_sun), the faces' shading (norm_to_light_map).
+     * @param {DayCycle} day
+     */
+    setDayCycle(day) {
+        const gl = this.#gl;
+        this.#sky.setSun(day.elevation, day.azimuth);
+        this.#sky.setLook(day);
+        this.#skyLight[0] = day.skyLight;
+        gl.bindBuffer(gl.UNIFORM_BUFFER, this.#cameraBuffer);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, this.#cameraOffsets.sun, this.#skyLight);
+        // the fog under water: the water's colour as bright as full sky light
+        this.#fog.setSky(day.horizon, day.brightness);
+        this.#fogInBuffer = null;
+        const { cubeSolid, cubeCutout, cubeCutoutFar } = this.#programs;
+        for (const program of [cubeSolid, cubeCutout, cubeCutoutFar]) {
+            program.use();
+            // null in the overdraw view (overdraw.frag): setting it does nothing
+            gl.uniform1fv(program.getUniformLocation("norm_to_light_map"), day.faceLights);
+        }
+    }
+
+    /** setDayCycle's cam_sun, written into the Camera buffer */
+    #skyLight = new Float32Array(1);
 
     /**
      * Draws a frame. The camera's position and direction are the frame's (camera.update() done).

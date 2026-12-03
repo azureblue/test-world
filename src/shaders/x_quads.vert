@@ -22,6 +22,7 @@ layout (location = 0) in uvec2 a_in;
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
     highp vec3 cam_pos;
+    highp float cam_sun;
 };
 uniform vec3 m_translation;
 
@@ -48,10 +49,10 @@ void main() {
     float m_y = float(a_in.x >> 22 & 1u);
     uint tex_idx = (a_in.x >> 23) & b_1111_1111;
 
-    // LIGHT_FALLOFF, LIGHT_SUN: Settings.light (WorldRenderer), as in cube_solid.vert
+    // LIGHT_FALLOFF: Settings.light (WorldRenderer); cam_sun: the sky light's strength (sun.js), as in cube_solid.vert
     float sky = 15.0f - float(a_in.y >> 10 & b1111);
     float block = float(a_in.y >> 16 & b1111);
-    v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * LIGHT_SUN) * (7.0f / 15.0f)), block_brightness(block));
+    v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block));
 
     vec3 pos = vec3(float(x), float(y), float(z)) + m_translation;
 

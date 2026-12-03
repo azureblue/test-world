@@ -6,6 +6,7 @@ out vec3 v_color;
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
     highp vec3 cam_pos;
+    highp float cam_sun;
 };
 
 

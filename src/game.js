@@ -13,6 +13,7 @@ import { WorldInfo } from "./save/worldInfo.js";
 import { WorldStore } from "./save/worldStore.js";
 import { Settings } from "./settings.js";
 import { StatsOverlay } from "./statsOverlay.js";
+import { dayCycle } from "./sun.js";
 import { Ticker } from "./ticker.js";
 import { Particles } from "./world/particles.js";
 import { World } from "./world/world.js";
@@ -316,6 +317,8 @@ export class Game {
         world.update();
         this.interaction.update(camPos, camera.direction);
         this.particles.update(frameTime, world);
+        if (dayCycle.advance(frameTime))
+            this.renderer.setDayCycle(dayCycle);
 
         const frameNumber = this.#fpsCounter.getCurrentFrame();
         this.#lastFrame = this.renderer.render(world, this.interaction.target,

@@ -25,6 +25,14 @@ class FogState {
         this.uniformData = new Float32Array([...color, 1 / (fogDistance * fogDistance), scale, -start * scale, min, max - min]);
         this.clearColor = color;
     }
+
+    /**
+     * @param {number[]} color the fog's colour (and the clear colour)
+     */
+    setColor(color) {
+        this.uniformData.set(color, 0);
+        this.clearColor = color;
+    }
 }
 
 /**
@@ -51,8 +59,22 @@ export class Fog {
         const alpha = water.opacity;
         const waterColor = rgb(water.textureColor).map(v => v / alpha);
         const under = water.underwater;
-        const color = waterColor.map(v => v * under.colorScale);
-        this.underWater = new FogState(under.fogDistance, color, under.fogStart, under.fogMin, under.fogMax);
+        this.#underWaterColor = waterColor.map(v => v * under.colorScale);
+        this.underWater = new FogState(under.fogDistance, this.#underWaterColor, under.fogStart, under.fogMin, under.fogMax);
+    }
+
+    /** the water fog's colour by day */
+    #underWaterColor;
+
+    /**
+     * The colours for the sun's height (sun.js): above water the sky's at the horizon, under water the water's by the
+     * sky light's brightness.
+     * @param {number[]} horizon
+     * @param {number} brightness 0..1
+     */
+    setSky(horizon, brightness) {
+        this.aboveWater.setColor(horizon);
+        this.underWater.setColor(this.#underWaterColor.map(v => v * brightness));
     }
 
     /**

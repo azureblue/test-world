@@ -351,7 +351,8 @@ Particles, and later the player's view and held items, need light at a point.
 3. **Edits (done).** Resend the chunks within 15 blocks and under a moved sky top; the client's quick meshes use the
    last light.
 4. **The rest of the scene (done).** Particles, plants, water.
-5. **Later.** `u_sun` driven by a day and night cycle.
+5. **Day and night (done).** `cam_sun` and the faces' shading from the time of day (`sun.js`: `DayCycle`): the sky's, the
+   sun's and the moon's light added up, `sky.dayLength`.
 
 ## Open questions
 

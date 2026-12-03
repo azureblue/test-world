@@ -3,6 +3,7 @@ import { Chunk, CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK } from "../chunk
 import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
 import { Settings } from "../settings.js";
+import { dayCycle } from "../sun.js";
 import { ChunkEditor } from "./chunkEditor.js";
 import { ChunkManager } from "./chunkManager.js";
 
@@ -200,7 +201,7 @@ export class World {
 
     /**
      * The brightness of a cell's light, 0..1, as cube_solid.vert works it out (without the faces' shading): in chunks
-     * without light (ChunkResponse.light null) or not loaded, full sky light's (Settings.light.sun) and no block light,
+     * without light (ChunkResponse.light null) or not loaded, full sky light's (its strength now: sun.js) and no block light,
      * in a dark one's (ChunkResponse.dark) none.
      */
     brightnessAt(ix, iy, iz) {
@@ -209,7 +210,7 @@ export class World {
         const size = CHUNK_SIZE + 2;
         const l = entry?.light == null ? (entry?.dark ? 15 : 0)
             : entry.light[(((iz & CHUNK_SIZE_MASK) + 1) * size + (iy & CHUNK_SIZE_MASK) + 1) * size + (ix & CHUNK_SIZE_MASK) + 1];
-        const { falloff, sun } = Settings.light;
+        const falloff = Settings.light.falloff, sun = dayCycle.skyLight;
         // sky light 0..15 from falloff ^ 7 to 1; block light 0..15 on the lightmap curve, from sky light 0's darkness
         const dark = Math.pow(falloff, 7), r = 1 - (l >> 4) / 15;
         return Math.max(Math.pow(falloff, (15 - (15 - (l & 15)) * sun) * 7 / 15), dark + (1 - dark) * (1 - r) / (r * 3 + 1));

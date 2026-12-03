@@ -1,12 +1,12 @@
 import { Camera } from "../camera.js";
 import { FVec3 } from "../geom.js";
 import { Program } from "../gl.js";
-import { rgb, Settings } from "../settings.js";
+import { Settings } from "../settings.js";
 
 /**
- * The sky (sky.vert / sky.frag): the colour gradient, the sun's glow and its blocky disc. One triangle covering the
- * screen on the far plane, drawn after the opaque blocks. The colours and the sun's size come from Settings.sky; the
- * sun can be moved ({@link SkyRenderer.setSun}).
+ * The sky (sky.vert / sky.frag): the colour gradient, the sun's glow and its blocky disc, the moon's opposite it. One triangle covering the
+ * screen on the far plane, drawn after the opaque blocks. The sun's size comes from Settings.sky; the sun is moved
+ * ({@link SkyRenderer.setSun}) and the colours set for its height ({@link SkyRenderer.setLook}) by WorldRenderer.setDayCycle.
  */
 export class SkyRenderer {
     /** @type {WebGL2RenderingContext} */
@@ -27,6 +27,16 @@ export class SkyRenderer {
     #sunV;
     /** the size of the sun's pixels: tan(sunSize) / sunPixels */
     #sunCell;
+    /** the colours' uniforms (setLook), the glow's exponent */
+    #zenith;
+    #horizon;
+    #sunColor;
+    #sunGlow;
+    #sunLow;
+    #moonColor;
+    #moonGlow;
+    #moonGlowExponent;
+    #glowExponent;
     /** setSun's vectors: towards the sun, the two axes across it */
     #dir = new FVec3(0, 0, 0);
     #u = new FVec3(0, 0, 0);
@@ -52,14 +62,20 @@ export class SkyRenderer {
 
         const s = Settings.sky;
         program.use();
-        gl.uniform3fv(program.getUniformLocation("sky_zenith"), rgb(s.zenithColor));
-        gl.uniform3fv(program.getUniformLocation("sky_horizon"), rgb(s.horizonColor));
         gl.uniform1f(program.getUniformLocation("sky_height"), s.gradientHeight);
-        gl.uniform3fv(program.getUniformLocation("sun_color"), rgb(s.sunColor));
         gl.uniform1f(program.getUniformLocation("sun_radius"), s.sunPixels);
-        gl.uniform2f(program.getUniformLocation("sun_glow"), s.sunGlow, tenPercentExponent(s.sunGlowSize));
+        this.#zenith = program.getUniformLocation("sky_zenith");
+        this.#horizon = program.getUniformLocation("sky_horizon");
+        this.#sunColor = program.getUniformLocation("sun_color");
+        this.#sunGlow = program.getUniformLocation("sun_glow");
+        this.#sunLow = program.getUniformLocation("sun_low");
+        this.#moonColor = program.getUniformLocation("moon_color");
+        this.#moonGlow = program.getUniformLocation("moon_glow");
+        this.#moonGlowExponent = tenPercentExponent(s.moonGlowSize);
+        // the moon's radius in the sun's pixels (the same grid, seen from the other side)
+        gl.uniform1f(program.getUniformLocation("moon_radius"), s.sunPixels * Math.tan(s.moonSize * Math.PI / 180) / Math.tan(s.sunSize * Math.PI / 180));
+        this.#glowExponent = tenPercentExponent(s.sunGlowSize);
         this.#sunCell = Math.tan(s.sunSize * Math.PI / 180) / s.sunPixels;
-        this.setSun(s.sunElevation, s.sunAzimuth);
     }
 
     /**
@@ -86,6 +102,22 @@ export class SkyRenderer {
         gl.uniform3fv(this.#sunDir, dir.values);
         gl.uniform3fv(this.#sunU, u.values);
         gl.uniform3fv(this.#sunV, v.values);
+    }
+
+    /**
+     * The sky's colours, the sun's colour and glow, the moon's for the sun's height; leaves the sky program in use.
+     * @param {import("../sun.js").DayCycle} look
+     */
+    setLook(look) {
+        const gl = this.#gl;
+        this.#program.use();
+        gl.uniform3fv(this.#zenith, look.zenith);
+        gl.uniform3fv(this.#horizon, look.horizon);
+        gl.uniform3fv(this.#sunColor, look.sunColor);
+        gl.uniform2f(this.#sunGlow, look.glow, this.#glowExponent);
+        gl.uniform1f(this.#sunLow, look.lowGlow);
+        gl.uniform4fv(this.#moonColor, look.moon);
+        gl.uniform2f(this.#moonGlow, look.moonGlow, this.#moonGlowExponent);
     }
 
     /**

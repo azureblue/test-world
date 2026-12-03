@@ -62,8 +62,13 @@ export const Settings = {
     light: {
         // sky light level l's brightness is falloff^(7 (15 - l) / 15): 0.75 makes level 0 (a cave) 0.13 of full light
         falloff: 0.75,
-        // the sky light's strength, 0..1 (later: day and night)
-        sun: 1,
+        // the light in open sky, three sources added up (sun.js: DayCycle), changing across sky.twilight: by day the
+        // sky's and the sun's (times the cosine to it, on the faces turned towards it); at night the sky's and the
+        // moon's (the same); an up face under the sky alone shows sky, at most 1 in all
+        day: { sky: 0.75, sun: 0.45 },
+        night: { sky: 0.2, moon: 0.15 },
+        // how much darker the sky makes the down faces than the up ones (half that on the sides)
+        faces: 0.4,
         // off: no light computed, full sky light everywhere (the light pass costs time per chunk)
         enabled: true,
         // water dims the light: under open sky levelsPerBlock levels less per block of water above (0: water as air;
@@ -248,9 +253,25 @@ export const Settings = {
         // the sun is blocky: this many square pixels across its radius (more: rounder)
         sunPixels: 4,
         sunColor: "#fff5d6",
+        // the moon, opposite the sun: colour, radius in degrees (its pixels the sun's size)
+        moonColor: "#e2e8f4",
+        moonSize: 2,
+        // the glow around the moon: strength and how far it reaches, in degrees (as sunGlow)
+        moonGlow: 0.25,
+        moonGlowSize: 12,
+        // seconds of a whole day: the sun goes round from noon (sunElevation, sunAzimuth: its highest) through sunset,
+        // as far below the horizon at midnight; 0: it stays
+        dayLength: 0,
         // the glow around the sun: strength (added to the sky) and how far it reaches, in degrees (where it's 10%)
         sunGlow: 0.35,
         sunGlowSize: 20,
+        // degrees either side of the horizon where day turns to night (sun.js: DayCycle): the sky's colours, the sun's
+        // and the moon's light fading in from the horizon, the sky's light (Settings.light.day, night)
+        twilight: 10,
+        // with the sun at the horizon: the sky's colours, the sun's (its glow too, reaching down to the horizon)
+        sunset: { zenithColor: "#5b6ea8", horizonColor: "#f2a46e", sunColor: "#ff9040" },
+        // with the sun twilight degrees below the horizon and lower: the sky's colours (the glow gone)
+        night: { zenithColor: "#03060e", horizonColor: "#0c1426" },
         // in blocks, terrain fades into the sky towards this distance; 0: as far as the loaded chunks reach in every
         // direction (see WorldRenderer), so the world's edge, and chunks dropped there when the camera moves, are
         // always in the fog

@@ -9,6 +9,7 @@ layout (location = 2) in float a_light;
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
     highp vec3 cam_pos;
+    highp float cam_sun;
 };
 // the camera's right and up, unit length
 uniform vec3 u_right;

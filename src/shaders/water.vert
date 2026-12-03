@@ -9,6 +9,7 @@ layout (location = 0) in uvec2 a_in;
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
     highp vec3 cam_pos;
+    highp float cam_sun;
 };
 uniform vec3 m_translation;
 
@@ -22,7 +23,7 @@ out highp vec3 v_tex_coord;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
 // the face's brightness by its cell's light (the brighter of the sky light's and the block light's, as on the blocks:
-// cube_solid.vert); LIGHT_FALLOFF, LIGHT_SUN: Settings.light (WorldRenderer)
+// cube_solid.vert); LIGHT_FALLOFF: Settings.light (WorldRenderer); cam_sun: the sky light's strength (sun.js)
 flat out float v_light;
 // the depth of the water under it (a top face's, else 0), in blocks: its colour darkens by it (water.frag)
 smooth out float v_depth;
@@ -60,7 +61,7 @@ void main() {
     v_to_cam = cam_pos - pos;
     v_tex_coord = vec3(m_x, m_y, float(tex));
     float sky = 15.0f - float((a_in_bits >> 23) & 0xFu), block = float((a_in_bits >> 27) & 0xFu);
-    v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * LIGHT_SUN) * (7.0f / 15.0f)), block_brightness(block));
+    v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block));
     v_depth = float((a_in_aux_bits >> 18) & 0x3Fu) * 0.25f;
 #ifdef FACE_OUTLINES
     int quad_vertex = gl_VertexID % 6;

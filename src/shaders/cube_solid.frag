@@ -20,8 +20,10 @@ smooth in vec3 v_light;
 smooth in vec2 v_outline;
 #endif
 out vec4 color_out;
-// the faces' shading by the sun's direction
-const float norm_to_light_map[8] = float[8](1.0f, 0.8f, 0.6f, 0.6f, 0.7f, 0.5f, 0.8f, 0.8f);
+// the faces' shading by direction (up, front, left, back, right, down, the two diagonals): the sky's, the sun's and the
+// moon's light on each, relative to full sky light (sun.js: DayCycle); above 1 on a face brighter than an up one (the
+// sun or the moon low)
+uniform float norm_to_light_map[8];
 // how much of it light from no direction keeps (block light, the sky light deep in caves): enough to tell faces apart
 const float AMBIENT_FACE_CONTRAST = 0.3f;
 
@@ -34,7 +36,7 @@ void main() {
         discard;
 #endif
     float sun_face = norm_to_light_map[o_norm];
-    float ambient_face = 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - sun_face);
+    float ambient_face = 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sun_face, 1.0f));
     float light = max(v_light.x * mix(ambient_face, sun_face, v_light.z), v_light.y * ambient_face);
     vec4 tex_lighted = vec4(tex.xyz * light, tex.a);
     vec4 tex_shadowed = mix(tex_lighted, vec4(0.0, 0.0, 0.0, 1.0), smoothstep(0.0, 1.0, v_shadow));
