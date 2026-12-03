@@ -167,9 +167,16 @@ export class WorldRenderer {
      * @returns {Promise<WorldRenderer>}
      */
     static async create(gl, textures, camera) {
-        const program = async (vert, frag, defines = {}) => new Program(gl,
-            withDefines(await Resources.loadText(`shaders/${vert}`), defines),
-            withDefines(await Resources.loadText(`shaders/${frag}`), defines));
+        const program = async (vert, frag, defines = {}) => {
+            const replaced = new Set();
+            const vertSource = withDefines(await Resources.loadText(`shaders/${vert}`), defines, replaced);
+            const fragSource = withDefines(await Resources.loadText(`shaders/${frag}`), defines, replaced);
+            // a value no shader has a default for would be silently left out
+            for (const [name, value] of Object.entries(defines))
+                if (value !== undefined && value !== true && !replaced.has(name))
+                    throw new Error(`${vert} / ${frag}: no default value tagged /*@${name}*/`);
+            return new Program(gl, vertSource, fragSource);
+        };
         const cubeFrag = Settings.debug.overdraw ? "overdraw.frag" : "cube_solid.frag";
         // the quads' outlines (Settings.debug.faceOutlines): solid and leaves faces, water
         const light = { LIGHT_FALLOFF: Settings.light.falloff, FACE_OUTLINES: Settings.debug.faceOutlines || undefined };

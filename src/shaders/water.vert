@@ -23,7 +23,7 @@ out highp vec3 v_tex_coord;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
 // the face's brightness by its cell's light (the brighter of the sky light's and the block light's, as on the blocks:
-// cube_solid.vert); LIGHT_FALLOFF: Settings.light (WorldRenderer); cam_sun: the sky light's strength (sun.js)
+// cube_solid.vert)
 flat out float v_light;
 // the depth of the water under it (a top face's, else 0), in blocks: its colour darkens by it (water.frag)
 smooth out float v_depth;
@@ -33,6 +33,9 @@ smooth out float v_depth;
 // the first's edge 0-1 and the second's 1-2, y on the first's 1-2 and the second's 0-2), so merged faces show (as in cube_solid.vert)
 smooth out vec2 v_outline;
 #endif
+
+// sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
+const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;
 
 // block light 0..15 to its brightness (cube_solid.vert)
 float block_brightness(float block) {

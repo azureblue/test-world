@@ -4,7 +4,8 @@ import { Program } from "../gl.js";
 import { Settings } from "../settings.js";
 
 /**
- * The sky (sky.vert / sky.frag): the colour gradient, the sun's glow and its blocky disc, the moon's opposite it. One triangle covering the
+ * The sky (sky.vert / sky.frag): the colour gradient, the sun's glow and its blocky disc, the moon's opposite it, the
+ * stars. One triangle covering the
  * screen on the far plane, drawn after the opaque blocks. The sun's size comes from Settings.sky; the sun is moved
  * ({@link SkyRenderer.setSun}) and the colours set for its height ({@link SkyRenderer.setLook}) by WorldRenderer.setDayCycle.
  */
@@ -34,6 +35,10 @@ export class SkyRenderer {
     #sunGlow;
     #sunLow;
     #moonColor;
+    /** the stars' cube map (texture unit STAR_UNIT) */
+    #starMap;
+    #starFrame;
+    #stars;
     #moonGlow;
     #moonGlowExponent;
     #glowExponent;
@@ -70,12 +75,16 @@ export class SkyRenderer {
         this.#sunGlow = program.getUniformLocation("sun_glow");
         this.#sunLow = program.getUniformLocation("sun_low");
         this.#moonColor = program.getUniformLocation("moon_color");
+        this.#starFrame = program.getUniformLocation("star_frame");
+        this.#stars = program.getUniformLocation("stars");
         this.#moonGlow = program.getUniformLocation("moon_glow");
         this.#moonGlowExponent = tenPercentExponent(s.moonGlowSize);
         // the moon's radius in the sun's pixels (the same grid, seen from the other side)
         gl.uniform1f(program.getUniformLocation("moon_radius"), s.sunPixels * Math.tan(s.moonSize * Math.PI / 180) / Math.tan(s.sunSize * Math.PI / 180));
         this.#glowExponent = tenPercentExponent(s.sunGlowSize);
         this.#sunCell = Math.tan(s.sunSize * Math.PI / 180) / s.sunPixels;
+        gl.uniform1i(program.getUniformLocation("star_map"), STAR_UNIT);
+        this.#starMap = starMap(gl, s.stars);
     }
 
     /**
@@ -105,7 +114,8 @@ export class SkyRenderer {
     }
 
     /**
-     * The sky's colours, the sun's colour and glow, the moon's for the sun's height; leaves the sky program in use.
+     * The sky's colours, the sun's colour and glow, the moon's, the stars for the sun's height; leaves the sky program in
+     * use.
      * @param {import("../sun.js").DayCycle} look
      */
     setLook(look) {
@@ -117,6 +127,8 @@ export class SkyRenderer {
         gl.uniform2f(this.#sunGlow, look.glow, this.#glowExponent);
         gl.uniform1f(this.#sunLow, look.lowGlow);
         gl.uniform4fv(this.#moonColor, look.moon);
+        gl.uniformMatrix3fv(this.#starFrame, false, look.starFrame);
+        gl.uniform1f(this.#stars, look.stars);
         gl.uniform2f(this.#moonGlow, look.moonGlow, this.#moonGlowExponent);
     }
 
@@ -133,12 +145,55 @@ export class SkyRenderer {
         gl.uniform3f(this.#forward, direction.x, direction.y, direction.z);
         gl.uniform3f(this.#right, right.x * scaleX, right.y * scaleX, right.z * scaleX);
         gl.uniform3f(this.#up, up.x * scaleY, up.y * scaleY, up.z * scaleY);
+        gl.activeTexture(gl.TEXTURE0 + STAR_UNIT);
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.#starMap);
+        gl.activeTexture(gl.TEXTURE0);
         gl.depthFunc(gl.LEQUAL);
         gl.depthMask(false);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         gl.depthMask(true);
         gl.depthFunc(gl.LESS);
     }
+}
+
+/** the stars' texture unit (0: the blocks, 1: the scene's depth for the water) */
+const STAR_UNIT = 2;
+
+/**
+ * The stars: a cube map, a texel each (square, size degrees across at a face's centre), share of the texels a star,
+ * most faint (0.15 .. 1, cubed); the rest black. Made once, the same every time (a fixed seed).
+ * @param {WebGL2RenderingContext} gl
+ * @param {{share: number, size: number}} stars Settings.sky.stars
+ */
+function starMap(gl, { share, size }) {
+    const cells = Math.max(1, Math.round(90 / size));
+    let seed = 0x2545f491;
+    // mulberry32
+    const random = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, texture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    const face = new Uint8Array(cells * cells);
+    for (let f = 0; f < 6; f++) {
+        face.fill(0);
+        for (let n = Math.round(share * cells * cells); n > 0; n--) {
+            const b = random();
+            face[Math.floor(random() * cells * cells)] = Math.round(255 * (0.15 + 0.85 * b * b * b));
+        }
+        gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + f, 0, gl.R8, cells, cells, 0, gl.RED, gl.UNSIGNED_BYTE, face);
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+    return texture;
 }
 
 /**

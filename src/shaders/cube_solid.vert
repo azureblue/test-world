@@ -24,8 +24,16 @@ uniform uvec4 u_opaque_texture[64];
 
 const float[4] shadow_values = float[4](0.0f, 0.3f, 0.4f, 0.5f);
 
+// the faces' shading by direction (up, front, left, back, right, down, the two diagonals): the sky's, the sun's and the
+// moon's light on each, relative to full sky light (sun.js: DayCycle); above 1 on a face brighter than an up one (the
+// sun or the moon low)
+uniform float norm_to_light_map[8];
+// how much of it light from no direction keeps (block light, the sky light deep in caves): enough to tell faces apart
+const float AMBIENT_FACE_CONTRAST = 0.3f;
+
 out highp vec3 v_tex_coord;
-flat out uint o_norm;
+// the face's shading (cube_solid.frag): x under the sky (norm_to_light_map), y under light from no direction
+flat out vec2 v_face;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
 smooth out float v_shadow;
@@ -39,7 +47,8 @@ smooth out vec3 v_light;
 smooth out vec2 v_outline;
 #endif
 
-// LIGHT_FALLOFF: Settings.light (WorldRenderer); cam_sun: the sky light's strength (sun.js)
+// sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
+const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;
 
 // block light 0..15 to its brightness: Minecraft's lightmap curve (bright near the source, falling late), from the
 // darkness of sky light 0 (level 0 matches it) to 1
@@ -85,7 +94,8 @@ void main() {
     v_shadow = (shadow_values[shadow] + shadow_values[shadow_blend]) * 0.5f;
     v_light = light_brightness((a_in_bits >> 18) & 0x3Fu, (a_in_bits >> 24) & 0x3Fu, shadow);
     v_tex_coord = vec3(m_x, m_y, float(tex_idx));
-    o_norm = normal_idx;
+    float sky_face = norm_to_light_map[normal_idx];
+    v_face = vec2(sky_face, 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f)));
 #ifdef FACE_OUTLINES
     int quad_vertex = gl_VertexID % 6;
     v_outline = vec2(quad_vertex == 2 || quad_vertex == 3, quad_vertex == 0 || quad_vertex == 4);

@@ -44,27 +44,40 @@ export class Program {
 }
 
 /**
- * Adds #define lines to a shader source, after its #version line: a variant of a shader, compiled as its own program,
- * so features that are off cost nothing and constants fold. true defines the name alone (for #ifdef), undefined leaves
- * it out; numbers become float literals, arrays of 2..4 numbers vecN; anything else (false too) is an error.
+ * A shader variant's source: compiled as its own program, so features that are off cost nothing and constants fold.
+ * true adds `#define name` after the #version line (for #ifdef), undefined leaves it out. Numbers (float literals) and
+ * arrays of 2..4 numbers (vecN) replace the shader's own default value, the literal tagged with the name in a comment,
+ * `const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*\/;`: the source compiles as it is, with its defaults (an editor
+ * checks it). Anything else (false too) is an error.
  * @param {string} source
  * @param {{[name: string]: true | number | number[] | undefined}} defines
+ * @param {Set<string>} [replaced] the values' names replaced in source are added to it (WorldRenderer checks that each
+ *     is in one of a program's shaders)
  * @returns {string}
  */
-export function withDefines(source, defines) {
+export function withDefines(source, defines, replaced = new Set()) {
     const float = (n) => Number.isInteger(n) ? n.toFixed(1) : String(n);
     const lines = [];
     for (const [name, value] of Object.entries(defines)) {
         if (value === undefined)
             continue;
-        if (value === true)
+        if (value === true) {
             lines.push(`#define ${name}`);
-        else if (typeof value === "number")
-            lines.push(`#define ${name} ${float(value)}`);
+            continue;
+        }
+        let literal;
+        if (typeof value === "number")
+            literal = float(value);
         else if (Array.isArray(value))
-            lines.push(`#define ${name} vec${value.length}(${value.map(float).join(", ")})`);
+            literal = `vec${value.length}(${value.map(float).join(", ")})`;
         else
             throw new Error(`withDefines: ${name} is ${JSON.stringify(value)}: true, a number, an array or undefined`);
+        // a float literal (1, 1.0, .5f, 1e-3) or vecN(...), then the tag
+        const tagged = new RegExp(String.raw`(?:vec[234]\([^()]*\)|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?f?)\s*/\*@${name}\*/`, "g");
+        source = source.replace(tagged, () => {
+            replaced.add(name);
+            return `${literal} /*@${name}*/`;
+        });
     }
     const end = source.indexOf("\n");
     return source.slice(0, end + 1) + lines.join("\n") + (lines.length > 0 ? "\n" : "") + source.slice(end + 1);

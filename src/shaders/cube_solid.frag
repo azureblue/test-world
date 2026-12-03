@@ -11,7 +11,8 @@ layout (std140) uniform Fog {
 };
 uniform mediump sampler2DArray u_array_sampler;
 in highp vec3 v_tex_coord;
-flat in uint o_norm;
+// the face's shading by its direction: under the sky (by the sun and moon), under no direction's light
+flat in vec2 v_face;
 smooth in highp vec3 v_to_cam;
 smooth in float v_shadow;
 smooth in vec3 v_light;
@@ -20,12 +21,6 @@ smooth in vec3 v_light;
 smooth in vec2 v_outline;
 #endif
 out vec4 color_out;
-// the faces' shading by direction (up, front, left, back, right, down, the two diagonals): the sky's, the sun's and the
-// moon's light on each, relative to full sky light (sun.js: DayCycle); above 1 on a face brighter than an up one (the
-// sun or the moon low)
-uniform float norm_to_light_map[8];
-// how much of it light from no direction keeps (block light, the sky light deep in caves): enough to tell faces apart
-const float AMBIENT_FACE_CONTRAST = 0.3f;
 
 void main() {
 
@@ -35,9 +30,7 @@ void main() {
     if (tex.a < 0.5)
         discard;
 #endif
-    float sun_face = norm_to_light_map[o_norm];
-    float ambient_face = 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sun_face, 1.0f));
-    float light = max(v_light.x * mix(ambient_face, sun_face, v_light.z), v_light.y * ambient_face);
+    float light = max(v_light.x * mix(v_face.y, v_face.x, v_light.z), v_light.y * v_face.y);
     vec4 tex_lighted = vec4(tex.xyz * light, tex.a);
     vec4 tex_shadowed = mix(tex_lighted, vec4(0.0, 0.0, 0.0, 1.0), smoothstep(0.0, 1.0, v_shadow));
     // highp: distances squared go far beyond the mediump range

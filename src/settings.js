@@ -259,6 +259,9 @@ export const Settings = {
         // the glow around the moon: strength and how far it reaches, in degrees (as sunGlow)
         moonGlow: 0.25,
         moonGlowSize: 12,
+        // the stars, coming out after sunset (gone twilight degrees before it), turning with the sun: brightness, the
+        // share of the sky's cells that are a star, a cell's size in degrees (square, like the sun's pixels)
+        stars: { brightness: 0.5, share: 0.001, size: 0.2 },
         // seconds of a whole day: the sun goes round from noon (sunElevation, sunAzimuth: its highest) through sunset,
         // as far below the horizon at midnight; 0: it stays
         dayLength: 0,

@@ -12,6 +12,9 @@ uniform vec3 sun_color;
 uniform vec4 moon_color;   // the moon's colour, how much it shows (a)
 uniform float moon_radius; // in the sun's pixels
 uniform vec2 moon_glow;    // the moon's glow: strength and exponent, as sun_glow
+uniform mat3 star_frame;   // the sky turning with the sun: its columns the sun's direction, along its path, the path's axis
+uniform float stars;       // the stars' brightness, 0 by day (sun.js)
+uniform lowp samplerCube star_map; // the stars (SkyRenderer: a texel each, Settings.sky.stars), in the sky's frame
 uniform vec2 sun_glow;     // the glow's strength and exponent (cos(angle to the sun) to the exponent)
 uniform float sun_low;     // how much of the glow reaches down to the horizon: 1 at sunset, 0 by day (sun.js)
 in vec3 v_dir;
@@ -22,18 +25,27 @@ void main() {
     // smoothstep: no edge at the horizon (the colour starts changing slowly), none where it reaches the zenith colour
     vec3 color = mix(sky_horizon, sky_zenith, smoothstep(0.0, sky_height, dir.z));
 
-    // the glow is smooth; by day it fades out towards the horizon: there the sky stays the fog's colour, so far terrain
-    // fading into the fog doesn't stand out against a glowing sky; at sunset it reaches down (terrain against it)
+    // the stars, turning with the sun, fading towards the horizon (the haze)
+    if (stars > 0.0)
+        color += texture(star_map, dir * star_frame).r * (stars * smoothstep(0.0, 0.15, dir.z));
+
+    // the sun, or the moon opposite it: only one is on the side the pixel looks at, so they share the glow and the disc
     float toSun = dot(dir, sun_dir);
-    color += sun_color * (sun_glow.x * pow(max(toSun, 0.0), sun_glow.y) * max(smoothstep(0.0, 0.2, dir.z), sun_low));
-    // the disc is blocky: the direction projected onto the plane facing the sun, cut into square pixels; a pixel is in
+    bool sun_side = toSun >= 0.0;
+    // the body's colour and how much it shows (the moon's from dusk on), the glow's strength and exponent, the disc's
+    // radius in the sun's pixels
+    vec4 body = sun_side ? vec4(sun_color, 1.0) : moon_color;
+    vec2 glow = sun_side ? sun_glow : moon_glow;
+    float radius = sun_side ? sun_radius : moon_radius;
+    // the glow is smooth. The sun's fades out towards the horizon by day: there the sky stays the fog's colour, so far
+    // terrain fading into the fog doesn't stand out against a glowing sky; at sunset it reaches down (terrain against
+    // it). The moon's reaches the horizon (at night the fog is dark too).
+    float reach = sun_side ? max(smoothstep(0.0, 0.2, dir.z), sun_low) : 1.0;
+    float facing = abs(toSun);
+    color += body.rgb * (glow.x * pow(facing, glow.y) * reach);
+    // the disc is blocky: the direction projected onto the plane facing the body, cut into square pixels; a pixel is in
     // the disc if its centre is
-    vec2 pixel = floor(vec2(dot(dir, sun_u), dot(dir, sun_v)) / max(toSun, 1e-3)) + 0.5;
-    color = mix(color, sun_color, step(length(pixel), sun_radius) * step(0.0, toSun));
-    // the moon, opposite the sun, a pale glow around it (to the horizon: at night the fog is dark too)
-    color += moon_color.rgb * (moon_glow.x * pow(max(-toSun, 0.0), moon_glow.y));
-    // its disc: the sun's pixels (the projection onto the plane facing it, the other way)
-    vec2 moon_pixel = floor(vec2(dot(dir, sun_u), dot(dir, sun_v)) / max(-toSun, 1e-3)) + 0.5;
-    color = mix(color, moon_color.rgb, moon_color.a * step(length(moon_pixel), moon_radius) * step(toSun, 0.0));
+    vec2 pixel = floor(vec2(dot(dir, sun_u), dot(dir, sun_v)) / max(facing, 1e-3)) + 0.5;
+    color = mix(color, body.rgb, body.a * step(length(pixel), radius));
     color_out = vec4(color, 1.0);
 }

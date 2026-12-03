@@ -33,6 +33,9 @@ smooth out highp vec3 v_to_cam;
 // the light's brightness, 0..1: light from no direction, a plant's faces get no shading
 flat out float v_light;
 
+// sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
+const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;
+
 // as in cube_solid.vert
 float block_brightness(float block) {
     float r = 1.0f - block / 15.0f;
@@ -49,7 +52,7 @@ void main() {
     float m_y = float(a_in.x >> 22 & 1u);
     uint tex_idx = (a_in.x >> 23) & b_1111_1111;
 
-    // LIGHT_FALLOFF: Settings.light (WorldRenderer); cam_sun: the sky light's strength (sun.js), as in cube_solid.vert
+    // as in cube_solid.vert
     float sky = 15.0f - float(a_in.y >> 10 & b1111);
     float block = float(a_in.y >> 16 & b1111);
     v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block));

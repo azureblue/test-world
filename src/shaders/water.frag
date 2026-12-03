@@ -12,6 +12,9 @@ layout (std140) uniform Fog {
 // multiplies vec4(texture.rgb, 1): rgb 1 and alpha the opacity (Settings.water.opacity) above water; from inside water
 // darker and fainter (Settings.water.underwater.faceColorScale, faceAlphaScale)
 uniform vec4 water_color;
+// the water's colour darker by the depth below (Settings.water.deepColor: halfDepth, scale)
+const float WATER_COLOR_HALF_DEPTH = 6.0 /*@WATER_COLOR_HALF_DEPTH*/;
+const float WATER_COLOR_DEEP_SCALE = 0.4 /*@WATER_COLOR_DEEP_SCALE*/;
 uniform mediump sampler2DArray u_array_sampler;
 in highp vec3 v_tex_coord;
 smooth in highp vec3 v_to_cam;
@@ -31,6 +34,11 @@ smooth in vec2 v_outline;
 // find how much water the view goes through; u_water_depth 1 above water, 0 under it (then the fog does it)
 uniform highp sampler2D u_scene_depth;
 uniform float u_water_depth;
+// Settings.water.depth: halfDepth, deepColorScale; Settings.camera: near, far
+const float WATER_HALF_DEPTH = 5.0 /*@WATER_HALF_DEPTH*/;
+const float WATER_DEEP_SCALE = 0.6 /*@WATER_DEEP_SCALE*/;
+const highp float CAM_NEAR = 0.1 /*@CAM_NEAR*/;
+const highp float CAM_FAR = 640.0 /*@CAM_FAR*/;
 
 // a depth buffer value to the distance from the eye along the view direction (CAM_NEAR, CAM_FAR: Settings.camera)
 highp float eye_depth(highp float depth) {

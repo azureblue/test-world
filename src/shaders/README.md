@@ -4,6 +4,16 @@ World space is the blocks' space everywhere: x, y on the ground, z up. The verte
 (x, y, z) plus the chunk's `m_translation`, and only the camera's view matrix (`Camera`, its up vector z) turns that
 into the screen's y up. Shaders that need "up" (the sky's gradient, the water's Fresnel angle) use z.
 
+## Settings in shaders
+
+Shaders get settings compiled in (`withDefines` in `gl.js`, from `WorldRenderer`): a program per variant, so options
+that are off cost nothing and constants fold.
+
+- **Flags** (`FRESNEL`, `WATER_DEPTH`, `CUTOUT`, ...): `#define NAME` after the `#version` line, for `#ifdef`.
+- **Values** (numbers, `vecN`): the shader declares each with its default, tagged with the name in a comment, and the
+  setting's value replaces the literal: `const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;`. So every shader
+  compiles as it is (an editor checks it). A value with no tagged default in either of a program's shaders is an error.
+
 ## Camera and Fog blocks
 
 Two uniform buffers shared by all programs: the camera, bound to binding 0, used by the vertex shaders, and the fog,

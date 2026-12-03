@@ -9,6 +9,9 @@ function smooth(a, b, x) {
 /** colours (or numbers) a to b by t */
 const mix = (a, b, t) => Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * t) : a + (b - a) * t;
 
+/** a × b */
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
 const SQRT1_2 = Math.SQRT1_2;
 /** the faces' normals by direction (the meshers' order: up, front, left, back, right, down, the two diagonals) */
 const NORMALS = [[0, 0, 1], [0, -1, 0], [-1, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, -1], [SQRT1_2, -SQRT1_2, 0], [SQRT1_2, SQRT1_2, 0]];
@@ -44,6 +47,10 @@ export class DayCycle {
     /** the moon's colour and how much it shows (a), its glow's strength */
     moon = [0, 0, 0, 0];
     moonGlow = 0;
+    /** the stars' brightness (none by day); the sky's frame, turning with the sun (sky.frag's star_frame: the sun's
+     * direction, the one along its path, the path's axis) */
+    stars = 0;
+    starFrame = new Float32Array(9);
     /** cam_sun: the sky light's strength, 0..1 */
     skyLight = 1;
     /** full sky light's brightness (an up face's in open sky) */
@@ -99,12 +106,19 @@ export class DayCycle {
         this.lowGlow = 1 - smooth(0, twilight, Math.abs(elevation));
         this.moon = [...rgb(sky.moonColor), 1 - up];
         this.moonGlow = sky.moonGlow * (1 - up);
+        this.stars = sky.stars.brightness * (1 - down);
 
         // the light: the sky's, the sun's and the moon's (opposite it), each face's in open sky
         const skyStrength = mix(light.night.sky, light.day.sky, smooth(-twilight, twilight, elevation));
         const sunStrength = light.day.sun * up, moonStrength = light.night.moon * smooth(0, twilight, -elevation);
         const e = elevation * Math.PI / 180, a = azimuth * Math.PI / 180;
         const sun = [Math.cos(e) * Math.cos(a), -Math.cos(e) * Math.sin(a), Math.sin(e)];
+        // the sun's path's axis (advance: noon's direction across the horizontal one where it sets), the direction along
+        // the path; the stars turn with them
+        const ne = sky.sunElevation * Math.PI / 180, na = sky.sunAzimuth * Math.PI / 180;
+        const noon = [Math.cos(ne) * Math.cos(na), -Math.cos(ne) * Math.sin(na), Math.sin(ne)], side = [Math.sin(na), Math.cos(na), 0];
+        const axis = cross(noon, side), along = cross(axis, sun);
+        this.starFrame.set([...sun, ...along, ...axis]);
         const faces = NORMALS.map((n, i) => {
             const cos = n[0] * sun[0] + n[1] * sun[1] + n[2] * sun[2];
             // both sides of a diagonal face whichever it is
