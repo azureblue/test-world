@@ -51,8 +51,8 @@ export class DayCycle {
     /** the moon's colour and how much it shows (a), its glow's strength */
     moon = [0, 0, 0, 0];
     moonGlow = 0;
-    /** the stars' brightness (none by day); the sky's frame, turning with the sun (sky.frag's star_frame: the sun's
-     * direction, the one along its path, the path's axis) */
+    /** the stars' brightness (none by day); the sky's frame, turning with the sun: the sun's direction, the one along
+     * its path, the path's axis (sky.frag's star_frame has them as rows) */
     stars = 0;
     starFrame = new Float32Array(9);
     /** cam_sun: the sky light's strength, 0..1 */

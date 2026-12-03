@@ -67,7 +67,7 @@ export class SkyRenderer {
         const s = Settings.sky;
         program.use();
         gl.uniform1f(program.getUniformLocation("sky_height"), s.gradientHeight);
-        gl.uniform1f(program.getUniformLocation("sun_radius"), s.sunPixels);
+        gl.uniform1f(program.getUniformLocation("sun_radius_sq"), s.sunPixels * s.sunPixels);
         this.#zenith = program.getUniformLocation("sky_zenith");
         this.#horizon = program.getUniformLocation("sky_horizon");
         this.#sunColor = program.getUniformLocation("sun_color");
@@ -78,8 +78,9 @@ export class SkyRenderer {
         this.#stars = program.getUniformLocation("stars");
         this.#moonGlow = program.getUniformLocation("moon_glow");
         this.#moonGlowExponent = tenPercentExponent(s.moonGlowSize);
-        // the moon's radius in the sun's pixels (the same grid, seen from the other side)
-        gl.uniform1f(program.getUniformLocation("moon_radius"), s.sunPixels * Math.tan(s.moonSize * Math.PI / 180) / Math.tan(s.sunSize * Math.PI / 180));
+        // the moon's radius in the sun's pixels, squared
+        const moonRadius = s.sunPixels * Math.tan(s.moonSize * Math.PI / 180) / Math.tan(s.sunSize * Math.PI / 180);
+        gl.uniform1f(program.getUniformLocation("moon_radius_sq"), moonRadius * moonRadius);
         this.#glowExponent = tenPercentExponent(s.sunGlowSize);
         this.#sunCell = Math.tan(s.sunSize * Math.PI / 180) / s.sunPixels;
         // the stars' texture only with them (Settings.sky.stars.enabled)
@@ -127,7 +128,8 @@ export class SkyRenderer {
         gl.uniform2f(this.#sunGlow, look.glow, this.#glowExponent);
         gl.uniform1f(this.#sunLow, look.lowGlow);
         gl.uniform4fv(this.#moonColor, look.moon);
-        gl.uniformMatrix3fv(this.#starFrame, false, look.starFrame);
+        // transposed: the three directions as rows, star_frame * dir in the shader
+        gl.uniformMatrix3fv(this.#starFrame, true, look.starFrame);
         gl.uniform1f(this.#stars, look.stars);
         gl.uniform2f(this.#moonGlow, look.moonGlow, this.#moonGlowExponent);
     }

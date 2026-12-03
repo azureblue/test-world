@@ -1,6 +1,6 @@
 # Lighting: sky light and block light, 16 levels each
 
-Status: steps 1 (plumbing) and 2 (the light pass, with edits) done for the cubes' faces, plants, particles and water.
+Status: done: the light pass with edits; the cubes' faces, plants, particles, water; day and night ([Day and night](day-night.md)).
 
 ## Goal
 
@@ -12,8 +12,8 @@ can emit light. As in Minecraft, with as few rules as possible:
 - **Block light:** a light block's own level in the open cells next to it (a lamp is solid; its faces are as bright as
   it), spreading out 1 level less per block. A level 15 lamp: 15 next to it, then 14, 13, ... 1 fifteen blocks away.
 
-A face's brightness is the brighter of the sky light's (times `sun`) and the block light's, with the sun's face
-shading only for direct sky light. `sun` is a uniform, which leaves room for day and night later.
+A face's brightness is the brighter of the sky light's (by the time of day: `cam_sun`) and the block light's, with the
+face shading by direction only for direct sky light. Day and night: [Day and night](day-night.md).
 
 Light reaches at most 15 blocks. That is what keeps the design below small: a chunk's light depends only on the blocks
 that close to it.
@@ -300,25 +300,31 @@ return dark + (1.0 - dark) * (1.0 - r) / (r * 3.0 + 1.0);
 The same is in `x_quads.vert` and `World.brightnessAt` (particles).
 
 The fragment shader adds the face shading:
-- The faces' fixed shading by the sun's direction (top 1.0, sides 0.6–0.8, bottom 0.5) is for sunlight only.
+- The faces' shading by direction (`norm_to_light_map`, from the time of day: the sky's, the sun's and the moon's
+  light added up, see [Day and night](day-night.md); by day top 1, sides 0.6–0.9, bottom 0.45) is for sky light
+  only. The vertex shader looks it up and passes it on flat, with the ambient shading.
 - Light from no particular direction keeps 30% of that contrast (`AMBIENT_FACE_CONTRAST`): the bottom is 0.85. That
   covers lamps, whose ceiling would otherwise get half their light, and the scattered light deep in a cave.
 - Sky light moves from the sun shading at level 15 to the flat shading at level 0, linearly. Daylight looks the same
   as without light.
 
 ```glsl
-float ambient_face = 1.0 - AMBIENT_FACE_CONTRAST * (1.0 - sun_face);
-float light = max(v_light.x * mix(ambient_face, sun_face, v_light.z), v_light.y * ambient_face);
+// cube_solid.vert
+float sky_face = norm_to_light_map[normal_idx];
+v_face = vec2(sky_face, 1.0 - AMBIENT_FACE_CONTRAST * (1.0 - min(sky_face, 1.0)));
+// cube_solid.frag
+float light = max(v_light.x * mix(v_face.y, v_face.x, v_light.z), v_light.y * v_face.y);
 ```
 
 `Settings.light`:
 
 - `falloff` (0.75): level 0, a cave, is 0.13 of full light.
-- `sun` (1).
+- `day`, `night`, `faces`: the light by the time of day ([Day and night](day-night.md)).
 - `enabled` (true): off, no light is computed, and everything has full sky light.
 - The lamp (`LAMP`, `"light": 15` in `blocks.json`) is in the item bar.
 
-These are `#define`s for now. `sun` becomes a uniform with day and night.
+`falloff` is compiled into the shaders (a tagged default, `shaders/README.md`); the time of day is uniforms
+(`cam_sun`, `norm_to_light_map`).
 
 ## The client
 
@@ -351,8 +357,7 @@ Particles, and later the player's view and held items, need light at a point.
 3. **Edits (done).** Resend the chunks within 15 blocks and under a moved sky top; the client's quick meshes use the
    last light.
 4. **The rest of the scene (done).** Particles, plants, water.
-5. **Day and night (done).** `cam_sun` and the faces' shading from the time of day (`sun.js`: `DayCycle`): the sky's, the
-   sun's and the moon's light added up, `sky.dayLength`.
+5. **Day and night (done).** `cam_sun` and the faces' shading from the time of day: [Day and night](day-night.md).
 
 ## Open questions
 

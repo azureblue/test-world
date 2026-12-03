@@ -73,13 +73,17 @@ empty run the fragment shader. The colour goes from `sky_horizon` to `sky_zenith
 comes from three vectors set per frame (`sky_forward`, and `sky_right`, `sky_up` scaled to the screen's edges), not a
 matrix inverse. Not drawn under water (the clear colour, the water fog, stays). No Camera or Fog block.
 
-The sun is drawn in the same shader, blocky: the view direction is projected onto a plane facing the sun and cut
-into square pixels (`sun_u`, `sun_v`: two axes across the sun, scaled so one unit is one pixel); a pixel is in the
-disc if its centre is within `sun_radius` pixels. The glow around it is smooth (`sun_glow`: strength, and the exponent
-of the cosine of the angle to the sun). Everything is set once from `Settings.sky` (elevation and azimuth in
-degrees, size, `sunPixels` across the radius). The glow fades out towards the horizon, where the sky has to stay the
-fog colour so far terrain fading into the fog doesn't stand out. Being part of the sky, the sun is hidden by terrain
-in front of it; nothing is lit by it. `highp`: the pixels are fractions of a degree, beyond `mediump`.
+The sun and the moon are drawn in the same shader, blocky: the view direction is projected onto a plane facing the
+nearer of them and cut into square pixels (`sun_u`, `sun_v`, `moon_u`, `moon_v`: two axes across each, scaled so one
+unit is one of the sun's pixels); a pixel is in the disc if its centre is within the radius. Their glows are smooth
+(`sun_glow`, `moon_glow`: strength, and the exponent of the cosine of the angle to it). The sun's glow fades out
+towards the horizon by day, where the sky has to stay the fog colour so far terrain fading into the fog doesn't stand
+out; at sunset (`sun_low`) it reaches down. The stars are a cube map (`star_map`, made once by `SkyRenderer`) looked
+up in the sky's frame (`star_frame`), skipped by day (`stars` 0), twinkling by `sky_time`. Everything but the view
+comes from the time of day (`DayCycle` in `sun.js`, `SkyRenderer.setLook`): see `docs/proposals/day-night.md`. Each
+part is compiled in only when on (`SKY_SUN`, `SKY_MOON`, `SKY_STARS`, `STAR_TWINKLE`). Being part of the sky, the
+sun and the moon are hidden by terrain in front of them; their light is the faces' shading, not this. `highp`: the
+pixels are fractions of a degree, beyond `mediump`.
 
 ## Water opacity and shader variants
 
