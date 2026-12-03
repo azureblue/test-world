@@ -325,7 +325,8 @@ export class Game {
             frameNumber % Settings.debug.overdrawSampleInterval === 0, this.particles);
         this.#stats.update(frameNumber, {
             camera, player, world, renderer: this.renderer, frame: this.#lastFrame,
-            fps: this.#fpsCounter.fps(), target: this.interaction.target
+            fps: this.#fpsCounter.fps(), target: this.interaction.target,
+            seed: this.#openWorld?.info.seed ?? Settings.world.seed
         });
         this.#fpsCounter.frame();
     }

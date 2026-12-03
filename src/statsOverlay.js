@@ -3,6 +3,7 @@ import { Camera } from "./camera.js";
 import { Player } from "./player.js";
 import { WorldRenderer } from "./render/worldRenderer.js";
 import { Settings } from "./settings.js";
+import { dayCycle } from "./sun.js";
 import { Position, World } from "./world/world.js";
 
 function formatK(n) {
@@ -25,6 +26,12 @@ function drawStatsLine(d) {
         `| particles ${d.particles}`;
 }
 
+/** hours (0..24) as hh:mm */
+function clock(hours) {
+    const minutes = Math.floor(hours * 60);
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
 /** the levels of stats, see StatsOverlay */
 const LEVELS = 3;
 
@@ -33,7 +40,7 @@ const LEVELS = 3;
  * (Settings.debug.statsLevel, the next one by Settings.controls.stats, after the last the first):
  * 0. a line: fps, the camera's position, the block looked at (its cell);
  * 1. the line longer: also the direction, the player (its mode, speed) and where it is (block, chunk, the block there),
- *    the octants of a shaped block looked at;
+ *    the octants of a shaped block looked at, the time of day (the sun's height), the world's seed;
  * 2. also a line under it of the draws, the chunks drawn, the overdraw, the quick mesher's time.
  */
 export class StatsOverlay {
@@ -83,8 +90,9 @@ export class StatsOverlay {
      * @param {import("./render/worldRenderer.js").FrameStats} state.frame what the frame drew
      * @param {number} state.fps
      * @param {{x: number, y: number, z: number, block: number} | null} state.target the block looked at
+     * @param {number} state.seed the world's
      */
-    update(frameNumber, { camera, player, world, renderer, frame: frameStats, fps, target }) {
+    update(frameNumber, { camera, player, world, renderer, frame: frameStats, fps, target, seed }) {
         if (!Settings.debug.showStats || frameNumber % Settings.debug.statsInterval !== 0)
             return;
         const camPos = camera.position, camDir = camera.direction;
@@ -109,7 +117,8 @@ export class StatsOverlay {
             `block x:${pos.ix} y:${pos.iy} z:${pos.iz} ` +
             `chunk x:${pos.cx} y:${pos.cy} z:${pos.cz} ` +
             `local x:${pos.bx} y:${pos.by} z:${pos.bz} ` +
-            `in ${getBlockById(world.blockAt(pos.ix, pos.iy, pos.iz)).name}` + looking + octants;
+            `in ${getBlockById(world.blockAt(pos.ix, pos.iy, pos.iz)).name}` + looking + octants +
+            ` time ${clock(dayCycle.hours)} sun ${dayCycle.elevation.toFixed(1)}° seed ${seed}`;
         if (this.#level < 2)
             return;
         const overdraw = renderer.overdrawStats;

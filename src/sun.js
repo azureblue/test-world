@@ -68,6 +68,12 @@ export class DayCycle {
         this.set(Settings.sky.sunElevation, Settings.sky.sunAzimuth);
     }
 
+    /** the time of day in hours, 0..24, noon 12 (the sun at its highest); with no day length always noon */
+    get hours() {
+        const length = Settings.sky.dayLength;
+        return length > 0 ? (12 + 24 * (this.#time % length) / length) % 24 : 12;
+    }
+
     /**
      * Moves the time on, with Settings.sky.dayLength: the sun goes round on the circle through its noon position
      * (sky.sunElevation, sunAzimuth: its highest) and the horizon's two points across that direction, as far below the
