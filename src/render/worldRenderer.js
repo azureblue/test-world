@@ -53,7 +53,20 @@ class OverdrawStats {
  * The water program's variant: the optional effect (Settings.water) as a #define, compiled in only when on.
  */
 function waterDefines() {
-    return { FRESNEL: Settings.water.fresnel ? true : undefined };
+    const deep = Settings.water.deepColor;
+    return { FRESNEL: Settings.water.fresnel ? true : undefined, WATER_COLOR_HALF_DEPTH: deep.halfDepth, WATER_COLOR_DEEP_SCALE: deep.scale };
+}
+
+/**
+ * The water's depth seen from above (Settings.water.depth): only with the renderer's multisampled framebuffer (the
+ * depth copied from it each frame, MultisampleTarget.copyDepth).
+ * @param {boolean} multisampled
+ */
+function waterDepthDefines(multisampled) {
+    const depth = Settings.water.depth;
+    if (!depth.enabled || !multisampled)
+        return {};
+    return { WATER_DEPTH: true, CAM_NEAR: Settings.camera.near, CAM_FAR: Settings.camera.far, WATER_HALF_DEPTH: depth.halfDepth, WATER_DEEP_SCALE: depth.deepColorScale };
 }
 
 /**
@@ -123,6 +136,9 @@ export class WorldRenderer {
     /** the frames are drawn into it and resolved to the canvas; null: drawn into the canvas (create)
      * @type {MultisampleTarget | null} */
     #msaa;
+    /** whether the water shows its depth (Settings.water.depth, with msaa): the scene's depth copied before the water
+     * @type {boolean} */
+    #waterDepth;
     /** whether the cutout pass uses alpha to coverage (create)
      * @type {boolean} */
     #alphaToCoverage;
@@ -168,7 +184,7 @@ export class WorldRenderer {
             // the cube program with the cutout faces' opaque textures, for the far leaves (Settings.render.cutoutDistance)
             cubeCutoutFar: await program("cube_solid.vert", cubeFrag, { ...light, OPAQUE_CUTOUT: true }),
             xQuads: await program("x_quads.vert", "x_quads.frag", light),
-            water: await program("water.vert", "water.frag", { ...waterDefines(), FACE_OUTLINES: Settings.debug.faceOutlines || undefined }),
+            water: await program("water.vert", "water.frag", { ...light, ...waterDefines(), ...waterDepthDefines(msaa !== null) }),
             waterDepth: await program("water_depth.vert", "water_depth.frag"),
             blockHighlight: await program("blockhighlight.vert", "blockhighlight.frag"),
             particles: await program("particles.vert", "particles.frag"),
@@ -266,6 +282,14 @@ export class WorldRenderer {
         this.#overdrawStats = this.#overdraw ? new OverdrawStats() : null;
         this.#msaa = msaa;
         this.#alphaToCoverage = alphaToCoverage;
+        // the water's depth: the scene's depth copied for the water shader (texture unit 1)
+        this.#waterDepth = msaa !== null && Settings.water.depth.enabled;
+        if (this.#waterDepth) {
+            msaa.enableDepthCopy();
+            water.use();
+            gl.uniform1i(water.getUniformLocation("u_scene_depth"), 1);
+            this.#locations.waterDepthOn = water.getUniformLocation("u_water_depth");
+        }
         const cutoutFar = programs.cubeCutoutFar;
         cutoutFar.use();
         gl.uniform4uiv(cutoutFar.getUniformLocation("u_opaque_texture"), opaqueTextureTable());
@@ -459,6 +483,14 @@ export class WorldRenderer {
         for (const chunk of visibleChunks)
             meshDrawer.drawXQuads(chunk.mesh);
 
+        // the depth of what's behind the water, for its shader (copied before the water's own depth is drawn)
+        if (this.#waterDepth && !inWater) {
+            const depth = this.#msaa.copyDepth();
+            gl.activeTexture(gl.TEXTURE1);
+            gl.bindTexture(gl.TEXTURE_2D, depth);
+            gl.activeTexture(gl.TEXTURE0);
+        }
+
         // water: with the pre-pass only the nearest water face is blended into a pixel, whatever the draw order:
         // depth first, then colour with depth writes off, so a farther face can't blend under a nearer one.
         // From outside we see the outer sides of the water; from inside the fog does the tinting and only the
@@ -478,6 +510,8 @@ export class WorldRenderer {
             gl.depthFunc(gl.LEQUAL);
         }
         water.use();
+        if (this.#waterDepth)
+            gl.uniform1f(this.#locations.waterDepthOn, inWater ? 0 : 1);
         const waterState = inWater ? this.#water.under : this.#water.above;
         gl.uniform4fv(this.#locations.waterColor, waterState.color);
         gl.uniform2fv(this.#locations.fresnel, waterState.fresnel);

@@ -13,6 +13,9 @@ export class MultisampleTarget {
     /** the samples per pixel
      * @type {number} */
     samples;
+    /** a single-sample copy of the depth (copyDepth): a framebuffer with a depth texture; null until enableDepthCopy
+     * @type {{framebuffer: WebGLFramebuffer, texture: WebGLTexture} | null} */
+    #depthCopy = null;
 
     /**
      * @param {WebGL2RenderingContext} gl
@@ -55,6 +58,41 @@ export class MultisampleTarget {
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         if (status !== gl.FRAMEBUFFER_COMPLETE)
             throw new Error(`multisampled framebuffer (${samples} samples) incomplete: 0x${status.toString(16)}`);
+    }
+
+    /**
+     * Makes {@link copyDepth} possible: a depth texture the size of the framebuffer (its format: blitting needs the same).
+     */
+    enableDepthCopy() {
+        const gl = this.#gl;
+        const texture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, this.#width, this.#height);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.bindTexture(gl.TEXTURE_2D, null);
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, texture, 0);
+        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        if (status !== gl.FRAMEBUFFER_COMPLETE)
+            throw new Error(`depth copy framebuffer incomplete: 0x${status.toString(16)}`);
+        this.#depthCopy = { framebuffer, texture };
+    }
+
+    /**
+     * Copies the depth drawn so far into the depth texture (a sample per pixel; enableDepthCopy first), during a frame:
+     * draws go on to the multisampled framebuffer.
+     * @returns {WebGLTexture} the depth texture (DEPTH_COMPONENT24, nearest filtered)
+     */
+    copyDepth() {
+        const gl = this.#gl, width = this.#width, height = this.#height, copy = /** @type {NonNullable<typeof this.#depthCopy>} */ (this.#depthCopy);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.#framebuffer);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, copy.framebuffer);
+        gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, this.#framebuffer);
+        return copy.texture;
     }
 
     /** draws go to it from now: before the frame's clear */

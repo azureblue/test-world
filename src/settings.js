@@ -65,7 +65,10 @@ export const Settings = {
         // the sky light's strength, 0..1 (later: day and night)
         sun: 1,
         // off: no light computed, full sky light everywhere (the light pass costs time per chunk)
-        enabled: true
+        enabled: true,
+        // water dims the light: under open sky levelsPerBlock levels less per block of water above (0: water as air;
+        // at most 2), down to minLight; spreading into water costs as much more (mesh/cpp/light.cpp)
+        water: { levelsPerBlock: 2, minLight: 4 }
     },
 
     camera: {
@@ -273,6 +276,14 @@ export const Settings = {
         fresnel: true,
         // 0..1; 1: clear looking down, solid looking across; 0: the same opacity from every angle
         fresnelStrength: 1,
+        // the water's depth seen from above: under its surface (what the surface lets through, see opacity, fresnel)
+        // what's behind shows by how much water the view goes through to it (the depth drawn before the water, copied
+        // each frame; only with the renderer's own multisampled framebuffer: render.antialias >= 2), half after
+        // halfDepth blocks, the rest deep water (the water's colour, deepColorScale of it); not under water
+        depth: { enabled: true, halfDepth: 5, deepColorScale: 0.6 },
+        // the water's colour darker the deeper the water under it is (straight down, at most 15 blocks counted: the
+        // light pass's; the same from any view): towards scale of it, half way after halfDepth blocks
+        deepColor: { halfDepth: 6, scale: 0.4 },
         // flowing water (world/waterFlow.js, run by the world worker), no levels yet: water woken by a block change
         // next to it flows down into an empty cell, or sideways into empty cells if it can't flow down
         flow: {

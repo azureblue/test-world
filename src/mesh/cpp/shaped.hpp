@@ -372,19 +372,19 @@ struct cell_water {
 
 // The quarters of a top or bottom face (mask, bit ox | oy << 1) as rectangles: the whole face, rows (along x), single
 // quarters; a0..a1 along the face's W (x), b0..b1 along its H (y up for Up, down for Down), 1/8 of a block.
-static inline void encode_water_quarters(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint mask, uint plane, uint tex) {
+static inline void encode_water_quarters(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint mask, uint plane, uint tex, uint light, uint depths) {
     // a quarter's row oy along H: from the face's first corner (Down's at the high y)
     const auto b_of = [&](uint oy) { return dir == Direction::Up ? oy * 4 : (1 - oy) * 4; };
     if (mask == 0xf) {
-        water_encoder::encode_part(out, dir, x2, y2, z8, 0, 8, 0, 8, plane, tex);
+        water_encoder::encode_part(out, dir, x2, y2, z8, 0, 8, 0, 8, plane, tex, light, depths);
         return;
     }
     for (uint oy = 0; oy < 2; oy++) {
         const uint row = mask >> (oy * 2) & 3;
         if (row == 3)
-            water_encoder::encode_part(out, dir, x2, y2, z8, 0, 8, b_of(oy), b_of(oy) + 4, plane, tex);
+            water_encoder::encode_part(out, dir, x2, y2, z8, 0, 8, b_of(oy), b_of(oy) + 4, plane, tex, light, depths);
         else if (row != 0)
-            water_encoder::encode_part(out, dir, x2, y2, z8, (row >> 1) * 4, (row >> 1) * 4 + 4, b_of(oy), b_of(oy) + 4, plane, tex);
+            water_encoder::encode_part(out, dir, x2, y2, z8, (row >> 1) * 4, (row >> 1) * 4 + 4, b_of(oy), b_of(oy) + 4, plane, tex, light, depths);
     }
 }
 
@@ -392,7 +392,7 @@ static inline void encode_water_quarters(uint64* __restrict& out, Direction dir,
 static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block) {
     using namespace quad_encoding;
     const uint own = is_shaped(block) ? shape_octants(block) : 0;
-    const uint tex = block_table.water_texture;
+    const uint tex = block_table.water_texture, light = water_light(block);
     const uint x2 = (x - 1) * 2, y2 = (y - 1) * 2, z8 = (h - 1) * 8;
     uint levels[8];
     water_levels_at(data, h, x, y, levels);
@@ -440,9 +440,9 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
                 mask |= 1u << r;
                 tops_at[r] = 0;
             }
-        encode_water_quarters(out, Direction::Up, x2, y2, z8, mask, z, tex);
+        encode_water_quarters(out, Direction::Up, x2, y2, z8, mask, z, tex, light, water_top_depths(h, x, y));
     }
-    encode_water_quarters(out, Direction::Down, x2, y2, z8, bottoms, 0, tex);
+    encode_water_quarters(out, Direction::Down, x2, y2, z8, bottoms, 0, tex, light, 0);
 
     // the sides by quarters (2 columns along W, 2 rows up): each octant's water from where the neighbour's octant
     // across doesn't cover it; a column's two rows one face where they meet, the two columns one where they're alike
@@ -490,7 +490,7 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
         const bool alike = counts[0] == counts[1] && (counts[0] == 0 || same_range(0)) && (counts[0] < 2 || same_range(1));
         for (uint column = 0; column < (alike ? 1u : 2u); column++)
             for (uint i = 0; i < counts[column]; i++)
-                water_encoder::encode_part(out, d, x2, y2, z8, alike ? 0 : column * 4, alike ? 8 : column * 4 + 4, ranges[column][i][0], ranges[column][i][1], 0, tex);
+                water_encoder::encode_part(out, d, x2, y2, z8, alike ? 0 : column * 4, alike ? 8 : column * 4 + 4, ranges[column][i][0], ranges[column][i][1], 0, tex, light, 0);
     }
 }
 }  // namespace shaped

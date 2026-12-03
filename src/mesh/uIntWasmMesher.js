@@ -28,8 +28,10 @@ const OUTPUT_SIZE_BYTES_CUTOUT = OUTPUT_SIZE_BYTES_SOLID * 2;
 const BUFFERS_BYTES = INPUT_SIZE_BYTES + OUTPUT_SIZE_BYTES_SOLID * 2 + OUTPUT_SIZE_BYTES_CUTOFF_X + SORT_SCRATCH_BYTES +
     OUTPUT_SIZE_BYTES_CUTOUT;
 // the light of the input's cells, a byte each (Lighting.compute), after the buffers (and the output's header): the
-// mesher puts it into the cells (apply_light in mesh/cpp/common.hpp)
-const LIGHT_BYTES = CHUNK_SIZE_EXTENDED ** 3;
+// mesher puts it into the cells (apply_light in mesh/cpp/common.hpp); then the water's depth per cell (Lighting.compute
+// with water around, else zeros)
+const LIGHT_CELLS = CHUNK_SIZE_EXTENDED ** 3;
+const LIGHT_BYTES = LIGHT_CELLS * 2;
 
 // the stack and the meshers' static data (the main mesher's: its layers, the sort keys; about 900 KB) come before
 // __heap_base, where the buffers start (#create checks they fit)
@@ -94,8 +96,13 @@ export class UIntExtWasmMesher extends UIntMesher {
     mesh(chunkData, light = null, destData = null) {
         const rawData = chunkData.rawData();
         copyData(rawData, this.#mem.buffer, 0, this.#heapBase);
-        if (light !== null)
-            new Uint8Array(this.#mem.buffer, this.#byteLightOffset, LIGHT_BYTES).set(light);
+        if (light !== null) {
+            const lightBytes = new Uint8Array(this.#mem.buffer, this.#byteLightOffset, LIGHT_BYTES);
+            lightBytes.set(light);
+            // without the water's depth: none
+            if (light.length < LIGHT_BYTES)
+                lightBytes.fill(0, light.length);
+        }
         const dataLength = this.#mesherWasmFunction(
             this.#heapBase,
             this.#byteOutputOffset,

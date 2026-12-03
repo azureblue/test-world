@@ -1,6 +1,7 @@
-import { BLOCK_LIGHT, MAX_BLOCK_ID } from "../blocks.js";
+import { BLOCK_LIGHT, isLiquid, MAX_BLOCK_ID } from "../blocks.js";
 import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkDataLoader, posToKey3 } from "../chunk/chunk.js";
 import { Vec3 } from "../geom.js";
+import { Settings } from "../settings.js";
 import { Resources } from "../utils.js";
 import { NO_TOP, SkyTops } from "./skyTops.js";
 
@@ -39,9 +40,14 @@ export class Lighting {
     #chunks;
     #skyFrom;
     #out;
+    /** the light and then the water's depth per cell (light.cpp's out) */
+    #outWithDepth;
     /** chunk key -> whether it has a block giving light (emitters are rare: the block light pass only runs near them)
      * @type {Map<string, boolean>} */
     #emitters = new Map();
+    /** chunk key -> whether it has water (its depth goes to the mesher; with Settings.light.water it dims the light:
+     * open sky over it isn't all full sky light) @type {Map<string, boolean>} */
+    #water = new Map();
     /** whether the last compute found the chunk with its border all solid (it returned null: dark, not full sky light) */
     #dark = false;
 
@@ -61,7 +67,10 @@ export class Lighting {
         new Uint8Array(buffer, exports.block_light(), MAX_BLOCK_ID).set(BLOCK_LIGHT);
         this.#skyFrom = new Uint8Array(buffer, exports.sky_from(), SIZE * SIZE);
         this.#out = new Uint8Array(buffer, exports.out(), OUT_SIZE ** 3);
+        this.#outWithDepth = new Uint8Array(buffer, exports.out(), OUT_SIZE ** 3 * 2);
         new Uint8Array(buffer, exports.shape_open(), 256 * 6).set(shapeOpenTable());
+        const water = Settings.light.water;
+        exports.set_water(Math.min(Math.max(water.levelsPerBlock, 0), 2), water.minLight);
     }
 
     /**
@@ -77,32 +86,40 @@ export class Lighting {
     /**
      * @param {Vec3} chunkPos
      * @returns {Uint8Array | null} the light of the mesher's input cells ((h * 34 + y) * 34 + x): bits 0..3 the sky
-     *   darkness (15 - sky light), 4..7 the block light; null: full sky light everywhere, no block light. Valid until
-     *   the next call. Null too when the chunk with its border is all solid (nothing to light): see {@link dark}.
+     *   darkness (15 - sky light), 4..7 the block light; with water around then as many bytes of the water's depth (the
+     *   water cells at and below each, at most 15: the water's colour darkens by it, mesh/cpp); null: full sky light
+     *   everywhere, no block light, no water. Valid until the next call. Null too when the chunk with its border is all
+     *   solid (nothing to light): see {@link dark}.
      */
     compute(chunkPos) {
         this.#dark = false;
         const emitters = this.#emittersAround(chunkPos);
-        // every column sees the sky from the region's bottom: no solid block in it, all air under the open sky
+        // every column sees the sky from the region's bottom: no solid block in it, all air under the open sky (water
+        // there dims it: computed)
         const open = this.#gatherSkyFrom(chunkPos);
-        if (open && !emitters)
+        const water = this.#around(chunkPos, (cx, cy, cz) => this.#hasWater(cx, cy, cz));
+        if (open && !emitters && !water)
             return null;
         this.#copyChunks(chunkPos);
-        let sky = false;
-        if (!open) {
+        // any light that isn't full sky light; the water's depth written
+        let any = false, depth = false;
+        const skyPass = !open || water;
+        if (skyPass) {
             const gathered = this.#exports.gather_cells();
             // the chunk (with its border) solid: nothing to light
             if (gathered & 2) {
                 this.#dark = true;
                 return null;
             }
-            sky = this.#exports.compute(gathered & 1) !== 0;
+            const computed = this.#exports.compute(gathered);
+            any = (computed & 1) !== 0;
+            depth = (computed & 2) !== 0;
         }
         if (emitters) {
-            const shaped = this.#exports.gather_block_cells();
-            return this.#exports.compute_block(open ? 0 : 1, shaped) ? this.#out : null;
+            const gathered = this.#exports.gather_block_cells();
+            any = this.#exports.compute_block(skyPass ? 1 : 0, gathered) !== 0;
         }
-        return sky ? this.#out : null;
+        return depth ? this.#outWithDepth : any ? this.#out : null;
     }
 
     /** whether the last compute's null meant the chunk with its border all solid (dark), not full sky light */
@@ -120,6 +137,10 @@ export class Lighting {
             this.#emitters.set(key, true);
         else if (this.#emitters.get(key))
             this.#emitters.delete(key); // maybe the last one removed: looked for again when needed
+        if (isLiquid(value))
+            this.#water.set(key, true);
+        else if (this.#water.get(key))
+            this.#water.delete(key);
     }
 
     /**
@@ -135,12 +156,31 @@ export class Lighting {
 
     /** whether the chunk or one of its 26 neighbours has an emitter (its light may reach the chunk) */
     #emittersAround(chunkPos) {
+        return this.#around(chunkPos, (cx, cy, cz) => this.#hasEmitters(cx, cy, cz));
+    }
+
+    /** whether has(cx, cy, cz) holds for the chunk or one of its 26 neighbours */
+    #around(chunkPos, has) {
         for (let dz = -1; dz <= 1; dz++)
             for (let dy = -1; dy <= 1; dy++)
                 for (let dx = -1; dx <= 1; dx++)
-                    if (this.#hasEmitters(chunkPos.x + dx, chunkPos.y + dy, chunkPos.z + dz))
+                    if (has(chunkPos.x + dx, chunkPos.y + dy, chunkPos.z + dz))
                         return true;
         return false;
+    }
+
+    /** whether a chunk has water (cached, kept by onBlockChanged) */
+    #hasWater(cx, cy, cz) {
+        const key = posToKey3(cx, cy, cz);
+        let has = this.#water.get(key);
+        if (has === undefined) {
+            const data = this.#loader.blockData(new Vec3(cx, cy, cz)).data;
+            has = false;
+            for (let i = 0; i < data.length && !has; i++)
+                has = isLiquid(data[i]);
+            this.#water.set(key, has);
+        }
+        return has;
     }
 
     #hasEmitters(cx, cy, cz) {

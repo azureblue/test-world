@@ -50,7 +50,8 @@ inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUN
 __attribute__((noinline)) static void special(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
     encode_special(buffers, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {}, no_whole_faces, [&](auto tag, uint level, uint bottom) {
         constexpr Direction DIR = decltype(tag)::value;
-        water_encoder::encode_face_q<DIR>(buffers.mesh_water_cur, x - 1, y - 1, h - 1, level, bottom, block_table.water_texture);
+        water_encoder::encode_face_q<DIR>(buffers.mesh_water_cur, x - 1, y - 1, h - 1, level, bottom, block_table.water_texture, water_light(data.get_hxy(h, x, y)),
+                                          DIR == Direction::Up ? water_top_depths(h, x, y) : 0);
     });
 }
 
@@ -61,6 +62,8 @@ extern "C"
     // the cells' light (null: full sky light everywhere, no block light)
     if (light_ptr != nullptr)
         apply_light(in_chunk_data_ptr, light_ptr);
+    // after the light: the water's depth (zeros without water)
+    water_depth_data = light_ptr != nullptr ? light_ptr + CHUNK_SIZE_E * CHUNK_SIZE_E * CHUNK_SIZE_E : nullptr;
     face_buffers buffers(out_data_ptr);
     array_3d<CHUNK_SIZE_E> data(in_chunk_data_ptr);
     row_masks::compute(in_chunk_data_ptr);

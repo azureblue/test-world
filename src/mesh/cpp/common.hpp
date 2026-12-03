@@ -97,6 +97,32 @@ constexpr uint SKY_DARKNESS_SHIFT = 10;
 constexpr uint BLOCK_LIGHT_SHIFT = 16;
 constexpr uint LIGHT_BITS = 15u << SKY_DARKNESS_SHIFT | 15u << BLOCK_LIGHT_SHIFT;
 static_assert(MAX_BLOCK_ID <= 1u << SKY_DARKNESS_SHIFT);
+// a water face's light: its cell's (water_encoder), the sky darkness in bits 0..3, the block light in 4..7
+inline_always static uint water_light(uint block) {
+    return (block >> SKY_DARKNESS_SHIFT & 15) | (block >> BLOCK_LIGHT_SHIFT & 15) << 4;
+}
+
+// the water's depth per cell of the input (the light pass's, after the light: the water cells at and below each, at
+// most 15); nullptr: none (no water around, no light)
+inline const uint8* water_depth_data = nullptr;
+
+// A water top face's depth at its corners (in the Up face's vertex order: (x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)
+// from the cell's corner), each the depths of the 4 cells around it summed (0..60: the same for every face touching
+// it), 6 bits each from bit 0. h, x, y: the cell in the input.
+inline_always static uint water_top_depths(uint h, uint x, uint y) {
+    if (water_depth_data == nullptr)
+        return 0;
+    const uint8* plane = water_depth_data + h * CHUNK_SIZE_E * CHUNK_SIZE_E;
+    const auto depth = [&](uint cx, uint cy) { return static_cast<uint>(plane[cy * CHUNK_SIZE_E + cx]); };
+    uint depths = 0;
+    for (uint k = 0; k < 4; k++) {
+        const uint dw = k == 1 || k == 2, dh = k >= 2;
+        const uint sum = depth(x + dw - 1, y + dh - 1) + depth(x + dw, y + dh - 1) + depth(x + dw - 1, y + dh) + depth(x + dw, y + dh);
+        depths |= sum << (k * 6);
+    }
+    return depths;
+}
+
 // the sums' fields
 constexpr uint SKY_DARKNESS_SUM_BITS = 0x3fu << SKY_DARKNESS_SHIFT;
 constexpr uint BLOCK_LIGHT_SUM_BITS = 0x3fu << BLOCK_LIGHT_SHIFT;
