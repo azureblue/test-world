@@ -9,6 +9,7 @@ Each file describes the problem, the proposed design and a suggested order of wo
 | [Rendering performance](rendering-performance.md) | partly done |
 | [Worker pipeline: world worker as coordinator](worker-pipeline.md) | partly done: protocol, scheduler, world worker owning edits and simulation |
 | [Water flow](water-flow.md) | done: levels, source and flowing water; slopes and cost later |
+| [Water depth: how deep the water looks](water-depth.md) | done: the light dims, the surface's colour by the depth below, seeing into it (MSAA) |
 | [Water Fresnel: real face normals](water-fresnel.md) | proposed; now the sides follow the top |
 | [Water seams: no pixel between water faces](water-seams.md) | proposed: water quads a little larger, a stencil so they don't blend twice |
 | [Block definitions and climate tints](block-definitions.md) | steps 1, 2 done: `blocks.json`, run-time mesher table, textures composed at load (colour ops, spruce); climate tints and the layer budget proposed |

@@ -1,6 +1,6 @@
 # Lighting: sky light and block light, 16 levels each
 
-Status: steps 1 (plumbing) and 2 (the light pass, with edits) done for the cubes' faces, plants and particles; water next.
+Status: steps 1 (plumbing) and 2 (the light pass, with edits) done for the cubes' faces, plants, particles and water.
 
 ## Goal
 
@@ -152,23 +152,24 @@ stops it (`world/skyTops.js`): a solid one, or a slab ([shaped blocks](shaped-bl
 - **From edits.** Placing a solid block above the sky top raises it. Removing the sky-top block scans down to the next
   solid block, as far as the column was scanned.
 
-### Water: dimmed by depth, not per block
+### Water: dimmed by depth (done)
 
-If every water block took 1 from the light, water would be dark 7 blocks down. Instead, water doesn't stop sky light.
-Each column also keeps its **water surface**: the highest water cell above the sky top, if there is one. Below it the
-seeds are:
+If every water block took 1 from the light like a step, water would barely darken. Instead it dims the light by
+`Settings.light.water`: `levelsPerBlock` levels (0..2; 0: water as air) per block of water above, down to `minLight`
+(defaults 2 and 4: level 4 about 6 blocks down). It's done in the light pass (`mesh/cpp/light.cpp`), no stored heightmap:
 
-```
-sky = 7 - floor(depth below the water surface / N)
-```
+- **Seeds** (`seed_sky<WATER>`): under open sky the columns are seeded top-down, each cell dimmed by the water cells
+  above it in the region. A dimmed cell is seeded only where it can raise a cell beside it (a column beside covered at
+  its height, or dimmed more): in open water the spread would add nothing.
+- **Spread** (`spread<SHAPED, WATER>`): a step into water costs as much more as a block of water dims (at most a
+  diagonal step's); a step that is both under a shape and into water takes the dearer of the two.
+- **Only with water:** the water flags are gathered in a second pass only when the region has water, so dry terrain
+  costs what it did. Open sea chunks: the light pass about +50% (41 → 61 ms for 32 chunks), the meshers about +10%.
+- **The water's own faces** take their cell's light (vertex bits 23..30, below), so the surface over a dark overhang is
+  dark too.
 
-`N` is a setting, `Settings.light.waterDepthPerLevel`. With N = 4, the light reaches level 0 at 28 blocks deep.
-
-- The cost is the same as without water: these are only the seeds, set before the spread.
-- The spread itself doesn't change: sideways, and under an overhang in water, light drops 1 per block.
-- Generators already know their water levels (the climate generator's sea and lakes), so the water surface comes from
-  the generator like `skyTop`. Edits update it the same way.
-- The deep look (colour, haze) stays in the water depth pass and the fog. The light only sets the brightness.
+The pass also writes the **water's depth** per cell (water cells at and below it in its column, at most 15; the second
+half of its output) for the water's colour: see [Water depth](water-depth.md).
 
 ## Edits
 
@@ -227,7 +228,8 @@ Light is never stored, so it can't go stale:
 **Vertex bits.** For solid faces, the position word is x, y, z in 6 bits each (0..32; they were 7), then the sums:
 bits 18..23 sky darkness, 24..29 block light (30, 31 free).
 
-- **Water:** has free bits too (step 4).
+- **Water (done):** its cell's light at bits 23..30 of the position word (sky darkness, block light); the depth below
+  a top face's corners in the second word ([Water depth](water-depth.md)).
 - **X-quads (32-bit vertices):** have only bit 31 free. They would move to `uvec2` vertices and take their own cell's
   light. They are few.
 
@@ -348,7 +350,7 @@ Particles, and later the player's view and held items, need light at a point.
    height limit; a lamp; measured above.
 3. **Edits (done).** Resend the chunks within 15 blocks and under a moved sky top; the client's quick meshes use the
    last light.
-4. **The rest of the scene.** Particles, plants (done). Water.
+4. **The rest of the scene (done).** Particles, plants, water.
 5. **Later.** `u_sun` driven by a day and night cycle.
 
 ## Open questions
