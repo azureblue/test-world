@@ -237,7 +237,7 @@ export class Game {
             }
         });
         this.#mouse.onMouseDown((button) => {
-            if (this.paused)
+            if (this.paused || !Settings.controls.enabled)
                 return;
             if (button === 0)
                 this.interaction.breakBlock();
@@ -276,11 +276,12 @@ export class Game {
         const controls = Settings.controls;
         const pressed = (key) => this.#keyboard.isKeyPressed(key);
         const input = this.#playerInput;
-        input.forward = (pressed(controls.forward) ? 1 : 0) - (pressed(controls.back) ? 1 : 0);
-        input.right = (pressed(controls.right) ? 1 : 0) - (pressed(controls.left) ? 1 : 0);
-        input.jump = pressed(controls.jump);
-        input.down = pressed(controls.down);
-        input.sprint = pressed(controls.sprint);
+        const moves = (key) => controls.enabled && pressed(key);
+        input.forward = (moves(controls.forward) ? 1 : 0) - (moves(controls.back) ? 1 : 0);
+        input.right = (moves(controls.right) ? 1 : 0) - (moves(controls.left) ? 1 : 0);
+        input.jump = moves(controls.jump);
+        input.down = moves(controls.down);
+        input.sprint = moves(controls.sprint);
         const camera = this.camera;
         this.player.tick(this.ticker.tickTime, input, camera.directionXY, camera.direction, camera.right);
     }
@@ -295,8 +296,10 @@ export class Game {
 
         const camera = this.camera, player = this.player, world = this.world;
         const mouseDelta = this.#mouse.getDeltaAndReset();
-        camera.changeYaw(mouseDelta.x * Settings.camera.mouseSensitivity);
-        camera.changePitch(-mouseDelta.y * Settings.camera.mouseSensitivity);
+        if (Settings.controls.enabled) {
+            camera.changeYaw(mouseDelta.x * Settings.camera.mouseSensitivity);
+            camera.changePitch(-mouseDelta.y * Settings.camera.mouseSensitivity);
+        }
         camera.update();
 
         this.ticker.advance(frameTime, () => this.#tick());

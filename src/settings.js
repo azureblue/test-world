@@ -167,6 +167,9 @@ export const Settings = {
     },
 
     controls: {
+        // false: the mouse doesn't turn the camera, the movement keys and the mouse buttons do nothing (a fixed view, to
+        // measure the frame rate: scenarios/forest.js); the other keys (stats, pause, ...) still work
+        enabled: true,
         // KeyboardEvent.key values (letters lower case)
         forward: "w",
         back: "s",
