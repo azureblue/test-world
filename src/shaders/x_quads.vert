@@ -12,9 +12,9 @@
 #define b_111_1111_1111 2047u
 #define b_1111_1111_1111 4095u
 
-// a_in.x: position, texture coordinates (h, w), texture; a_in.y: the light of the plant's cell, as in the mesher's input:
-//   d sky darkness (15 - sky light), b block light
-//  ttttTTTThwzzzzzzzyyyyyyyxxxxxxx
+// a_in.x: position, texture coordinates (h, w), texture, which diagonal (g); a_in.y: the light of the plant's cell, as in
+//   the mesher's input: d sky darkness (15 - sky light), b block light
+// gttttTTTThwzzzzzzzyyyyyyyxxxxxxx
 //            bbbb  dddd
 //10987654321098765432109876543210
 layout (location = 0) in uvec2 a_in;
@@ -25,12 +25,16 @@ layout (std140) uniform Camera {
     highp float cam_sun;
 };
 uniform vec3 m_translation;
-
+// the faces' shading by direction, as in cube_solid.vert (the plants': the two diagonals, 6 and 7, their other sides 8
+// and 9)
+uniform float norm_to_light_map[10];
+// as in cube_solid.vert: how much less the light from no direction (block light) is shaded by direction than sky light
+const float AMBIENT_FACE_CONTRAST = 0.3f;
 
 out highp vec3 v_tex_coord;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
-// the light's brightness, 0..1: light from no direction, a plant's faces get no shading
+// the light's brightness: the cell's light, shaded by the quad's direction (as the cubes' faces)
 flat out float v_light;
 
 // sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
@@ -52,12 +56,19 @@ void main() {
     float m_y = float(a_in.x >> 22 & 1u);
     uint tex_idx = (a_in.x >> 23) & b_1111_1111;
 
-    // as in cube_solid.vert
+    vec3 pos = vec3(float(x), float(y), float(z)) + m_translation;
+
+    // as in model.vert: the sky light shaded by direction, block light only a little. The side seen: the quad's (its
+    // normal: diagonal 0 (1, -1, 0), 1 (1, 1, 0), sun.js) if the camera's in front of it, else the other one's; the same
+    // for the quad's 4 vertices (they're all on its plane)
+    uint diagonal = a_in.x >> 31;
+    vec2 normal = diagonal == 0u ? vec2(1.0f, -1.0f) : vec2(1.0f, 1.0f);
+    float sky_face = norm_to_light_map[(dot(cam_pos.xy - pos.xy, normal) >= 0.0f ? 6u : 8u) + diagonal];
+    float ambient_face = 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f));
     float sky = 15.0f - float(a_in.y >> 10 & b1111);
     float block = float(a_in.y >> 16 & b1111);
-    v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block));
-
-    vec3 pos = vec3(float(x), float(y), float(z)) + m_translation;
+    float sky_light = pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f));
+    v_light = max(sky_light * mix(ambient_face, sky_face, sky / 15.0f), block_brightness(block) * ambient_face);
 
     gl_Position = cam_projection_view * vec4(pos, 1.0f);
 

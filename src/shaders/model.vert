@@ -14,7 +14,7 @@ layout (std140) uniform Camera {
 };
 uniform vec3 m_translation;
 // the faces' shading by direction, as on the cubes (cube_solid.vert; sun.js: DayCycle)
-uniform float norm_to_light_map[8];
+uniform float norm_to_light_map[10];
 
 out highp vec3 v_tex_coord;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog

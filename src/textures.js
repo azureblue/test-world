@@ -29,10 +29,13 @@ export class TextureArray {
 
     #size;
     #texture;
+    /** the same filtering, clamped to the edge instead of repeating (a sampler object: bindClamped) */
+    #clamped;
 
-    constructor(texture, size) {
+    constructor(texture, size, clamped) {
         this.#texture = texture;
         this.#size = size;
+        this.#clamped = clamped;
     }
 
     /**
@@ -66,8 +69,28 @@ export class TextureArray {
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.REPEAT);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.REPEAT);
         gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+        // plants and models: their textures don't repeat, so no texels from the opposite edge at theirs (a coordinate
+        // of 1 is the first texel with REPEAT, filtering blends across)
+        const clamped = gl.createSampler();
+        gl.samplerParameteri(clamped, gl.TEXTURE_MIN_FILTER, minFilter);
+        gl.samplerParameteri(clamped, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.samplerParameteri(clamped, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.samplerParameteri(clamped, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-        return new TextureArray(texture, size);
+        return new TextureArray(texture, size, clamped);
+    }
+
+    /**
+     * Samples it clamped to the edge (on texture unit 0, where it's bound) until unbindClamped; repeating otherwise.
+     * @param {WebGL2RenderingContext} gl
+     */
+    bindClamped(gl) {
+        gl.bindSampler(0, this.#clamped);
+    }
+
+    /** @param {WebGL2RenderingContext} gl */
+    unbindClamped(gl) {
+        gl.bindSampler(0, null);
     }
 
     /**

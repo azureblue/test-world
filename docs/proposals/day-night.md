@@ -40,7 +40,7 @@ The moon by day is pale (30%), without glow or light; below the horizon it's gon
 
 ## The light: three sources added up
 
-What a face shows in open sky, by its direction (the meshers' six, and the two diagonals), at most 1:
+What a face shows in open sky, by its direction, at most 1:
 
 ```
 sky  × (1 − light.faces × (1 − n.z) / 2)     up 1, sides 1 − faces / 2, down 1 − faces
@@ -48,7 +48,11 @@ sky  × (1 − light.faces × (1 − n.z) / 2)     up 1, sides 1 − faces / 2, 
 + moon × max(cos to the moon, 0)              light.night.moon
 ```
 
-(both sides of a diagonal face whichever it is). Adding light never darkens a face: no scaling afterwards.
+(ten directions: the six, the two diagonals and their other sides: a plant's quad shows the side facing the camera,
+`x_quads.vert`, bit 31 of its vertex telling which diagonal; lit from behind it's the shaded side; softer: the sun's
+and the moon's cosine wrapped round, 1 − ((1 − cos) / 2)³: nearly all lit edge-on, dark only facing away, and only
+`light.plants` (0.7) of it, the rest the up face's, the ground they grow on). Adding light never
+darkens a face: no scaling afterwards.
 
 The shaders get it in two parts, so caves and water stay consistent:
 

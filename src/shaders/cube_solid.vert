@@ -24,10 +24,11 @@ uniform uvec4 u_opaque_texture[64];
 
 const float[4] shadow_values = float[4](0.0f, 0.3f, 0.4f, 0.5f);
 
-// the faces' shading by direction (up, front, left, back, right, down, the two diagonals): the sky's, the sun's and the
+// the faces' shading by direction (up, front, left, back, right, down, the two diagonals, their other sides): the sky's,
+// the sun's and the
 // moon's light on each, relative to full sky light (sun.js: DayCycle); above 1 on a face brighter than an up one (the
 // sun or the moon low)
-uniform float norm_to_light_map[8];
+uniform float norm_to_light_map[10];
 // how much of it light from no direction keeps (block light, the sky light deep in caves): enough to tell faces apart
 const float AMBIENT_FACE_CONTRAST = 0.3f;
 

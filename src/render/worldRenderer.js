@@ -224,7 +224,7 @@ export class WorldRenderer {
         this.#camera = camera;
         this.#programs = programs;
         const { cubeSolid, xQuads, water, waterDepth, blockHighlight, models } = programs;
-        this.#faceLightsAt = [cubeSolid, programs.cubeCutout, programs.cubeCutoutFar, models]
+        this.#faceLightsAt = [cubeSolid, programs.cubeCutout, programs.cubeCutoutFar, xQuads, models]
             .map(program => [program, program.getUniformLocation("norm_to_light_map")]);
 
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
@@ -529,12 +529,15 @@ export class WorldRenderer {
         }
 
         gl.disable(gl.CULL_FACE);
+        // plants and models: their textures clamped, not repeating
+        this.#texArray.bindClamped(gl);
         xQuads.use();
         for (const chunk of visibleChunks)
             meshDrawer.drawXQuads(chunk.mesh);
         models.use();
         for (const chunk of visibleChunks)
             meshDrawer.drawModels(chunk.mesh);
+        this.#texArray.unbindClamped(gl);
 
         // the depth of what's behind the water, for its shader (copied before the water's own depth is drawn)
         if (this.#waterDepth && !inWater) {

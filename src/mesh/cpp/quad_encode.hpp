@@ -293,8 +293,8 @@ class water_encoder {
 };
 
 // The plants' vertices (x_quads.vert), 2 uint32: the position x, y, z in 7 bits each from bit 0, a block more along the
-// quad's edges in bits 21, 22 (texture coordinates), the texture in bits 23..30; then the light of the plant's cell (its
-// block value's LIGHT_BITS, the same for the 4 vertices).
+// quad's edges in bits 21, 22 (texture coordinates), the texture in bits 23..30, which diagonal in bit 31 (its shading
+// by direction); then the light of the plant's cell (its block value's LIGHT_BITS, the same for the 4 vertices).
 class x_quads_encoder {
    public:
     template <Direction DIR>
@@ -307,7 +307,7 @@ class x_quads_encoder {
 
     template <Direction DIR>
     inline_always static void encode_x_quad(uint& v0, uint& v1, uint& v2, uint& v3, uint vx_x, uint vx_y, uint vx_z, uint tex_id) {
-        const uint base_bits = encode_base_bits<DIR>(vx_x, vx_y, vx_z, tex_id);
+        const uint base_bits = encode_base_bits<DIR>(vx_x, vx_y, vx_z, tex_id) | (DIR == Direction::Diagonal1 ? DIAGONAL_BIT : 0u);
         v0 = base_bits;
         v1 = base_bits + POS_OFFSET_W<DIR> | MERGE_BIT_W;
         v2 = base_bits + POS_OFFSET_W<DIR> + POS_OFFSET_H<DIR> | MERGE_BIT_W | MERGE_BIT_H;
@@ -318,6 +318,7 @@ class x_quads_encoder {
     constexpr static uint POS_Y_SHIFT = 7, POS_Z_SHIFT = 14, TEX_SHIFT = 23;
     constexpr static uint MERGE_BIT_W = 1u << 21;
     constexpr static uint MERGE_BIT_H = 1u << 22;
+    constexpr static uint DIAGONAL_BIT = 1u << 31;
 
     constexpr static uint pos_step(const int v[3]) {
         return encode_value<uint, 0>(v[0]) + encode_value<uint, POS_Y_SHIFT>(v[1]) + encode_value<uint, POS_Z_SHIFT>(v[2]);

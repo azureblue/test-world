@@ -70,6 +70,9 @@ export const Settings = {
         night: { sky: 0.12, moon: 0.12 },
         // how much darker the sky makes the down faces than the up ones (half that on the sides)
         faces: 0.4,
+        // how much a plant's quads are shaded by their side (softly: nearly all lit edge-on, dark facing away); the rest
+        // they're lit like the up faces, the ground they grow on (0: no shading)
+        plants: 0.7,
         // off: no light computed, full sky light everywhere (the light pass costs time per chunk)
         enabled: true,
         // water dims the light: under open sky levelsPerBlock levels less per block of water above (0: water as air;

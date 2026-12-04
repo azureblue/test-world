@@ -24,6 +24,9 @@ function color(value) {
     return c;
 }
 
+/** a cosine wrapped round, bright until nearly facing away: 1 facing, 7/8 edge-on, 0.58 half turned away, 0 facing
+ * away (1 - ((1 - cos) / 2)³) */
+const wrap = (cos) => 1 - ((1 - cos) / 2) ** 3;
 /** a × b */
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -71,8 +74,10 @@ function workOutSunPath() {
 }
 
 const SQRT1_2 = Math.SQRT1_2;
-/** the faces' normals by direction (the meshers' order: up, front, left, back, right, down, the two diagonals) */
-const NORMALS = [[0, 0, 1], [0, -1, 0], [-1, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, -1], [SQRT1_2, -SQRT1_2, 0], [SQRT1_2, SQRT1_2, 0]];
+/** the faces' normals by direction (the meshers' order: up, front, left, back, right, down, the two diagonals), then the
+ * diagonals' other sides (a plant's quad is seen from both: x_quads.vert picks the side facing the camera) */
+const NORMALS = [[0, 0, 1], [0, -1, 0], [-1, 0, 0], [0, 1, 0], [1, 0, 0], [0, 0, -1], [SQRT1_2, -SQRT1_2, 0], [SQRT1_2, SQRT1_2, 0],
+    [-SQRT1_2, SQRT1_2, 0], [-SQRT1_2, -SQRT1_2, 0]];
 
 /**
  * The time of day and all it decides (Settings.sky, Settings.light): where the sun is, the moon on its path, the sky's
@@ -118,7 +123,7 @@ export class DayCycle {
     /** full sky light's brightness (an up face's in open sky) */
     brightness = 1;
     /** the faces' shading by direction (norm_to_light_map), relative to brightness */
-    faceLights = new Float32Array(8);
+    faceLights = new Float32Array(NORMALS.length);
     /** seconds since the first noon (Settings.sky.dayLength) */
     #time = 0;
 
@@ -215,11 +220,16 @@ export class DayCycle {
         const skyStrength = mix(light.night.sky, daySky, smooth(-twilight, twilight, elevation));
         const sunStrength = light.day.sun * up, moonStrength = light.night.moon * smooth(0, twilight, this.moonElevation) * (1 - up);
         const faces = this.faceLights;
-        for (let i = 0; i < 8; i++) {
-            const n = NORMALS[i], toSun = dot(n, sun), toMoon = dot(n, moon);
-            // both sides of a diagonal face whichever it is
-            const sunLit = i >= 6 ? Math.abs(toSun) : Math.max(toSun, 0), moonLit = i >= 6 ? Math.abs(toMoon) : Math.max(toMoon, 0);
-            faces[i] = Math.min(skyStrength * (1 - light.faces * (1 - n[2]) / 2) + sunStrength * sunLit + moonStrength * moonLit, 1);
+        for (let i = 0; i < 6; i++) {
+            const n = NORMALS[i];
+            faces[i] = Math.min(skyStrength * (1 - light.faces * (1 - n[2]) / 2) + sunStrength * Math.max(dot(n, sun), 0) + moonStrength * Math.max(dot(n, moon), 0), 1);
+        }
+        // the plants' sides (the diagonals): softer, wrapped round (wrap: nearly all lit edge-on, dark only facing away),
+        // and light.plants of it, the rest the up face's (the ground they grow on)
+        for (let i = 6; i < NORMALS.length; i++) {
+            const n = NORMALS[i];
+            const side = Math.min(skyStrength * (1 - light.faces / 2) + sunStrength * wrap(dot(n, sun)) + moonStrength * wrap(dot(n, moon)), 1);
+            faces[i] = mix(faces[0], side, light.plants);
         }
         // cam_sun: full sky light (level 15 at this strength: falloff^(7 (1 - strength))) as bright as an up face; no
         // darker than sky light 0 (a cave)
@@ -227,7 +237,7 @@ export class DayCycle {
         this.skyLight = Math.min(Math.max(1 - Math.log(faces[0]) / (7 * Math.log(falloff)), 0), 1);
         this.brightness = Math.pow(falloff, 7 * (1 - this.skyLight));
         // relative to it
-        for (let i = 0; i < 8; i++)
+        for (let i = 0; i < NORMALS.length; i++)
             faces[i] /= this.brightness;
     }
 }
