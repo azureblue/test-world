@@ -29,7 +29,7 @@
         { "name": "birch_planks", "src": "t:planks", "ops": [{ "name": "hsl", "hue": 0, "saturation": 0.7, "lightness": 1.2 }] },
         { "name": "lamp", "src": "t:sand", "ops": [{ "name": "multiply", "color": "#ffe9a0", "factor": 1.3 }] },
         { "name": "torch", "src": "torch" },
-        { "name": "debug", "src": "white", "ops": [{ "name": "multiply", "color": "#a0a0a0" }] }
+        { "name": "debug", "src": "white"}
     ],
     "models": {
         "torch": {
@@ -40,7 +40,21 @@
                              "bottom": { "texture": "torch", "uv": [7, 14, 9, 16] } } }
             ],
             "box": [6, 6, 0, 10, 10, 12],
-            "wall": [0, -7, 3]
+            "wall": [0, -7, 3],
+            "icon": "flat"
+        },
+        "fence": {
+            "parts": [
+                { "elements": [{ "from": [6, 6, 0], "to": [10, 10, 16], "faces": { "all": { "texture": "#" } } }] },
+                { "when": "front", "elements": [
+                    { "from": [7, 0, 12], "to": [9, 6, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [7, 0, 6], "to": [9, 6, 9], "faces": { "all": { "texture": "#" } } }] }
+            ],
+            "turnParts": true,
+            "connects": "fence",
+            "waterlogs": true,
+            "supports": true,
+            "collision": [[6, 6, 0, 10, 10, 16]]
         }
     },
     "blocks": [
@@ -70,6 +84,10 @@
         { "id": 50, "name": "SNOW", "model": "cube", "textures": "snow" },
         { "id": 128, "name": "LAMP", "model": "cube", "textures": "lamp", "light": 15 },
         { "id": 130, "name": "TORCH", "model": "torch", "orient": "face", "light": 14 },
+        { "id": 131, "name": "FENCE", "model": "fence", "textures": "planks" },
+        { "id": 132, "name": "BIRCH_FENCE", "model": "fence", "textures": "birch_planks" },
+        { "id": 133, "name": "SPRUCE_FENCE", "model": "fence", "textures": "spruce_planks" },
+        { "id": 134, "name": "ROCK_FENCE", "model": "fence", "textures": "rock" },
         { "id": 200, "name": "DEBUG", "model": "cube", "textures": "debug" },
         { "id": 255, "name": "CHUNK_EDGE", "model": "none" }
     ]

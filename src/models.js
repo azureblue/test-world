@@ -1,7 +1,7 @@
 /**
  * Block models (docs/proposals/block-models.md): boxes in sixteenths of a block, from the "models" of src/blocks.json,
- * turned into quads per facing (built once, cached). The meshers' model output is these quads moved to the cells
- * (mesh/modelMesher.js).
+ * turned into quads per facing and connections (built once, cached). The meshers' model output is these quads moved to
+ * the cells (mesh/modelMesher.js).
  */
 
 /** directions in the meshers' order (up, front -y, left -x, back +y, right +x, down) by name */
@@ -18,6 +18,11 @@ const FACE_NAMES = {
 };
 /** a wall's offset (given for the front wall, -y) turned to the other walls, by facing: (x, y) -> */
 const WALL_TURNS = [null, (x, y) => [x, y], (x, y) => [y, -x], (x, y) => [-x, -y], (x, y) => [-y, x]];
+/** the sides a model connects to, by bit of its connections (modelConnections in blocks.js): front, left, back, right
+ * (directions 1..4) */
+const SIDES = ["front", "left", "back", "right"];
+/** the texture name meaning the block's own (its "textures" in blocks.json): one model for several blocks */
+export const OWN_TEXTURE = "#";
 
 /**
  * A quad of a model: its direction (0..5), texture layer, 4 corners (x, y, z in sixteenths of the cell, in the order
@@ -27,63 +32,181 @@ const WALL_TURNS = [null, (x, y) => [x, y], (x, y) => [y, -x], (x, y) => [-x, -y
  */
 
 /**
- * A model from blocks.json, checked: its elements (boxes) with their faces' textures (as layers).
+ * A box of a model: from, to in sixteenths, its faces' directions, textures (layers) and uv (null: the box's part of
+ * the texture).
+ * @typedef {{from: number[], to: number[], faces: {dir: number, texture: number, uv: number[] | null}[]}} ModelElement
+ */
+
+/**
+ * A box turned a quarter turn about the cell's vertical axis, the way front turns to left (-y to -x): (x, y) to
+ * (y, 16 - x), its faces' directions with it.
+ * @param {ModelElement} e
+ * @returns {ModelElement}
+ */
+function turnElement(e) {
+    const a = [e.from[1], 16 - e.from[0]], b = [e.to[1], 16 - e.to[0]];
+    return {
+        from: [Math.min(a[0], b[0]), Math.min(a[1], b[1]), e.from[2]],
+        to: [Math.max(a[0], b[0]), Math.max(a[1], b[1]), e.to[2]],
+        faces: e.faces.map(f => ({ ...f, dir: f.dir >= 1 && f.dir <= 4 ? f.dir % 4 + 1 : f.dir }))
+    };
+}
+
+/** by side (SIDES): a part shared with the neighbour that way is drawn by this block, stretched along this axis, its
+ * face that way (direction) left out; null: by the neighbour (bridges in Model.quads) */
+const BRIDGE_SIDES = [null, null, { axis: 1, dir: 3 }, { axis: 0, dir: 4 }];
+/** a face's normal axis and whether it points along it, by direction */
+const NORMAL_AXIS = [2, 1, 0, 1, 0, 2];
+const NORMAL_POSITIVE = [true, false, false, true, true, false];
+
+/**
+ * Whether box `other` covers `element`'s face in direction `dir`: the face lies on other's side facing it, within it (a
+ * rail's end on the post): never seen.
+ * @param {ModelElement} other
+ * @param {ModelElement} element
+ * @param {number} dir
+ */
+function covers(other, element, dir) {
+    const axis = NORMAL_AXIS[dir], plane = NORMAL_POSITIVE[dir] ? element.to[axis] : element.from[axis];
+    if ((NORMAL_POSITIVE[dir] ? other.from[axis] : other.to[axis]) !== plane)
+        return false;
+    return [0, 1, 2].every(a => a === axis || (other.from[a] <= element.from[a] && other.to[a] >= element.to[a]));
+}
+
+/** the box around elements: [x0, y0, z0, x1, y1, z1] in sixteenths */
+function bounds(elements) {
+    return [0, 1, 2].map(a => Math.min(...elements.map(e => e.from[a])))
+        .concat([0, 1, 2].map(a => Math.max(...elements.map(e => e.to[a]))));
+}
+
+/**
+ * A model from blocks.json, checked: its parts (boxes, some drawn only when it connects that way) with their faces'
+ * textures (as layers).
  */
 export class Model {
     /** @type {string} */
     name;
-    /** @type {{from: number[], to: number[], faces: {dir: number, texture: number, uv: number[] | null}[]}[]} */
-    elements;
-    /** the outline and what the ray cast hits: [x0, y0, z0, x1, y1, z1] in sixteenths */
-    box;
+    /** its parts: elements, the part's box (the ray cast's, the outline's), the side it's for (null: always) */
+    /** @type {{elements: ModelElement[], box: number[], when: number | null}[]} */
+    parts;
+    /** a part given for one side is turned for the other three (a fence's arm) */
+    turnParts;
+    /** the group it connects to (with solid cubes): blocks of models with the same; null: it doesn't */
+    connects;
     /** where it sits on a wall: its offset in sixteenths on the front wall (-y), turned for the others; null: not on
      * walls */
     wall;
     /** the texture of its first face: its icon, its particles */
     mainTexture;
-    /** quads by facing, built on first use */
-    #quads = [];
+    /** the icon: "model" its boxes drawn, "flat" its main texture as a sprite (a torch) */
+    icon;
+    /** whether it can stand in water (a fence: waterlogged, blocks.js standsInWater), the water flowing through its cell */
+    waterlogs;
+    /** whether a torch can stand on its top (a fence post), as on a solid block */
+    supports;
+    /** what the player bumps into, as half blocks (the player collides with half-block cells: the octants any of the
+     * collision boxes reaches into, ox | oy << 1 | oz << 2): of its own cell, of the cell above (a fence 1.5 high) */
+    collisionOctants = 0;
+    collisionAbove = 0;
+    /** quads and boxes by facing and connections, built on first use */
+    #quads = new Map();
+    #boxes = new Map();
 
     /**
      * @param {string} name
      * @param {object} def the model in blocks.json
      * @param {(name: string) => number} layer a texture's layer by name (throws if there's none)
+     * @param {number | null} own the block's own texture's layer (OWN_TEXTURE in the model), null: it has none
      */
-    constructor(name, def, layer) {
+    constructor(name, def, layer, own = null) {
         this.name = name;
         const fail = (what) => { throw new Error(`blocks.json: model ${name}: ${what}`); };
-        const sixteenths = (v, what) => {
-            if (!Array.isArray(v) || v.length !== 3 || v.some(c => !Number.isInteger(c) || c < 0 || c > 16))
-                fail(`${what} ${JSON.stringify(v)}: three whole sixteenths, 0..16`);
+        const sixteenths = (v, what, max = 16) => {
+            if (!Array.isArray(v) || v.length !== 3 || v.some(c => !Number.isInteger(c) || c < 0 || c > max))
+                fail(`${what} ${JSON.stringify(v)}: three whole sixteenths, 0..${max}`);
             return v;
         };
-        if (!Array.isArray(def.elements) || def.elements.length === 0)
-            fail("no elements");
-        this.elements = def.elements.map((e, i) => {
-            const from = sixteenths(e.from, `element ${i} from`), to = sixteenths(e.to, `element ${i} to`);
+        const texture = (textureName, where) => {
+            if (textureName !== OWN_TEXTURE)
+                return layer(textureName);
+            if (own === null)
+                fail(`${where}: texture "${OWN_TEXTURE}" (the block's own), the block gives none ("textures")`);
+            return own;
+        };
+        const element = (e, i, where) => {
+            const from = sixteenths(e.from, `${where} element ${i} from`), to = sixteenths(e.to, `${where} element ${i} to`);
             if (from.some((c, a) => c >= to[a]))
-                fail(`element ${i}: from ${JSON.stringify(from)} not below to ${JSON.stringify(to)}`);
+                fail(`${where} element ${i}: from ${JSON.stringify(from)} not below to ${JSON.stringify(to)}`);
             const faces = [];
             for (const [faceName, face] of Object.entries(e.faces ?? {})) {
                 if (!(faceName in FACE_NAMES))
-                    fail(`element ${i}: no face "${faceName}" (${Object.keys(FACE_NAMES).join(", ")})`);
+                    fail(`${where} element ${i}: no face "${faceName}" (${Object.keys(FACE_NAMES).join(", ")})`);
                 if (face.uv !== undefined && (!Array.isArray(face.uv) || face.uv.length !== 4 || face.uv.some(c => !Number.isInteger(c) || c < 0 || c > 16)))
-                    fail(`element ${i} face ${faceName}: uv ${JSON.stringify(face.uv)}: [u0, v0, u1, v1] in whole sixteenths, v from the image's top`);
+                    fail(`${where} element ${i} face ${faceName}: uv ${JSON.stringify(face.uv)}: [u0, v0, u1, v1] in whole sixteenths, v from the image's top`);
                 for (const dir of FACE_NAMES[faceName])
-                    faces.push({ dir, texture: layer(face.texture), uv: face.uv ?? null });
+                    faces.push({ dir, texture: texture(face.texture, `${where} element ${i} face ${faceName}`), uv: face.uv ?? null });
             }
             return { from, to, faces };
+        };
+        const box = (b, what) => {
+            if (!Array.isArray(b) || b.length !== 6)
+                fail(`${what} ${JSON.stringify(b)}: [x0, y0, z0, x1, y1, z1]`);
+            return b;
+        };
+
+        // a plain model: its elements, one part; else parts
+        if ((def.elements === undefined) === (def.parts === undefined))
+            fail("elements or parts, one of them");
+        const partDefs = def.parts ?? [{ elements: def.elements, box: def.box }];
+        this.parts = partDefs.map((p, k) => {
+            const where = def.parts === undefined ? "" : `part ${k}`;
+            if (!Array.isArray(p.elements) || p.elements.length === 0)
+                fail(`${where} no elements`.trim());
+            const when = p.when === undefined ? null : SIDES.indexOf(p.when);
+            if (when === -1)
+                fail(`${where}: when "${p.when}", one of ${SIDES.join(", ")}`);
+            const elements = p.elements.map((e, i) => element(e, i, where));
+            return { elements, box: p.box === undefined ? bounds(elements) : box(p.box, `${where} box`.trim()), when };
         });
-        this.box = def.box ?? [0, 0, 0, 16, 16, 16];
-        if (!Array.isArray(this.box) || this.box.length !== 6)
-            fail(`box ${JSON.stringify(def.box)}: [x0, y0, z0, x1, y1, z1]`);
+        if (def.box !== undefined && def.parts !== undefined)
+            fail("box: give each part its own");
+        this.turnParts = def.turnParts ?? false;
+        this.connects = def.connects ?? null;
+        if (this.connects !== null && typeof this.connects !== "string")
+            fail(`connects ${JSON.stringify(this.connects)}: a group's name`);
+        if (this.parts.some(p => p.when !== null) && this.connects === null)
+            fail("parts by connection (when) without connects");
+
         this.wall = def.wall ?? null;
         if (this.wall !== null)
             sixteenths(this.wall.map(Math.abs), "wall");
-        const first = this.elements.find(e => e.faces.length > 0);
+        this.waterlogs = def.waterlogs ?? false;
+        this.supports = def.supports ?? false;
+        this.icon = def.icon ?? "model";
+        if (this.icon !== "model" && this.icon !== "flat")
+            fail(`icon "${this.icon}": "model" or "flat"`);
+        // the half blocks the collision boxes reach into, of the cell and the one above (up to 32 sixteenths high)
+        for (const [i, c] of (def.collision ?? []).entries()) {
+            if (!Array.isArray(c) || c.length !== 6 || c.some((v, a) => !Number.isInteger(v) || v < 0 || v > (a % 3 === 2 ? 32 : 16)) || c[0] >= c[3] || c[1] >= c[4] || c[2] >= c[5])
+                fail(`collision box ${i} ${JSON.stringify(c)}: [x0, y0, z0, x1, y1, z1] in whole sixteenths, z up to 32`);
+            for (let o = 0; o < 16; o++) {
+                const lo = [o & 1, o >> 1 & 1, o >> 2].map(h => h * 8), into = [0, 1, 2].every(a => c[a] < lo[a] + 8 && c[a + 3] > lo[a]);
+                if (into && o < 8)
+                    this.collisionOctants |= 1 << o;
+                else if (into)
+                    this.collisionAbove |= 1 << (o - 8);
+            }
+        }
+        const first = this.parts.flatMap(p => p.elements).find(e => e.faces.length > 0);
         if (first === undefined)
             fail("no faces");
         this.mainTexture = first.faces[0].texture;
+    }
+
+    /** whether it uses the block's own texture (OWN_TEXTURE): the block must give one */
+    static usesOwnTexture(def) {
+        const parts = def.parts ?? [{ elements: def.elements ?? [] }];
+        return parts.some(p => (p.elements ?? []).some(e => Object.values(e.faces ?? {}).some(f => f.texture === OWN_TEXTURE)));
     }
 
     /**
@@ -98,28 +221,98 @@ export class Model {
     }
 
     /**
-     * The outline box for a facing, in blocks (0..1 in the cell, cut to it): [x0, y0, z0, x1, y1, z1].
-     * @param {number} facing
+     * Its parts drawn for a facing and connections: the parts for no side, and those for each side it connects to
+     * (turned to it from the side given, with turnParts).
+     * @param {number} connections bits by side (SIDES): the sides it connects to
+     * @param {number} [bridges] the sides (of those) where the neighbour is a model of its group: a part for one of them
+     *   is drawn once for the two, by the block on the -x or -y side, across both cells (BRIDGE_SIDES: stretched to the
+     *   neighbour's matching part, its end left out); for the other two sides by the neighbour, so not here. Only for
+     *   the mesh: the ray cast's boxes stay each block's own.
+     * @returns {{elements: ModelElement[], box: number[]}[]}
      */
-    boxAt(facing) {
-        const o = this.offset(facing);
-        return this.box.map((c, i) => Math.min(Math.max(c + o[i % 3], 0), 16) / 16);
+    #partsFor(connections, bridges = 0) {
+        const parts = [];
+        for (const part of this.parts) {
+            if (part.when === null) {
+                parts.push(part);
+                continue;
+            }
+            for (let side = 0; side < 4; side++) {
+                if (!(connections >> side & 1) || (!this.turnParts && side !== part.when))
+                    continue;
+                const bridge = (bridges >> side & 1) !== 0;
+                if (bridge && BRIDGE_SIDES[side] === null)
+                    continue;
+                // quarter turns from the side it's given for to this one (front, left, back, right: one turn each)
+                let { elements, box } = part, b = { from: box.slice(0, 3), to: box.slice(3), faces: [] };
+                for (let k = (side - part.when + 4) % 4; k > 0; k--) {
+                    elements = elements.map(turnElement);
+                    b = turnElement(b);
+                }
+                if (bridge) {
+                    // on to the neighbour's matching part (as far into its cell as this one reaches from the cell's
+                    // side into this one), the end there left out
+                    const { axis, dir } = BRIDGE_SIDES[side];
+                    elements = elements.map(e => ({ ...e, to: e.to.map((c, a) => a === axis ? c + 16 - e.from[a] : c), faces: e.faces.filter(f => f.dir !== dir) }));
+                }
+                parts.push({ elements, box: [...b.from, ...b.to] });
+            }
+        }
+        return parts;
     }
 
     /**
-     * Its quads for a facing (see offset), built once.
+     * The boxes the ray cast hits and the outline is drawn round, for a facing and connections, in blocks (0..1 in the
+     * cell, cut to it): [x0, y0, z0, x1, y1, z1] each.
      * @param {number} facing
-     * @returns {ModelQuad[]}
+     * @param {number} [connections]
+     * @returns {number[][]}
      */
-    quads(facing) {
-        return this.#quads[facing] ??= this.#build(facing);
+    boxesAt(facing, connections = 0) {
+        const key = facing << 4 | connections;
+        let boxes = this.#boxes.get(key);
+        if (boxes === undefined) {
+            const o = this.offset(facing);
+            boxes = this.#partsFor(connections).map(p => p.box.map((c, i) => Math.min(Math.max(c + o[i % 3], 0), 16) / 16));
+            this.#boxes.set(key, boxes);
+        }
+        return boxes;
     }
 
-    #build(facing) {
+    /**
+     * Its elements for a facing and connections (the icon draws them).
+     * @param {number} connections
+     * @returns {ModelElement[]}
+     */
+    elementsFor(connections) {
+        return this.#partsFor(connections).flatMap(p => p.elements);
+    }
+
+    /**
+     * Its quads for a facing (see offset), connections and bridges (#partsFor), built once. A face lying on another of
+     * its boxes (a rail's end on the post) is left out.
+     * @param {number} facing
+     * @param {number} [connections]
+     * @param {number} [bridges]
+     * @returns {ModelQuad[]}
+     */
+    quads(facing, connections = 0, bridges = 0) {
+        const key = facing << 8 | bridges << 4 | connections;
+        let quads = this.#quads.get(key);
+        if (quads === undefined)
+            this.#quads.set(key, quads = this.#build(facing, connections, bridges));
+        return quads;
+    }
+
+    #build(facing, connections, bridges) {
         const offset = this.offset(facing), quads = [];
-        for (const { from, to, faces } of this.elements) {
+        const elements = this.#partsFor(connections, bridges).flatMap(p => p.elements);
+        for (const element of elements) {
+            const { from, to, faces } = element;
             const size = from.map((c, a) => to[a] - c);
             for (const { dir, texture, uv } of faces) {
+                if (elements.some(other => other !== element && covers(other, element, dir)))
+                    continue;
                 const w = MERGE_VECTOR_W[dir], h = MERGE_VECTOR_H[dir];
                 const v0 = from.map((c, a) => c + VERTEX_OFFSETS[dir][a] * size[a]);
                 const corner = (dw, dh) => v0.map((c, a) => c + (dw * w[a] + dh * h[a]) * size[a]);
@@ -127,11 +320,19 @@ export class Model {
                 // the texture: the uv rectangle given (v from the image's top), or the box's part of it as on a whole
                 // cube (along W and H, from the side they start)
                 const along = (p, e) => { const a = e.findIndex(c => c !== 0); return e[a] > 0 ? p[a] : 16 - p[a]; };
-                const texCoords = uv === null
+                let texCoords = uv === null
                     ? corners.map(p => [along(p, w), along(p, h)])
                     : [[uv[0], 16 - uv[3]], [uv[2], 16 - uv[3]], [uv[2], 16 - uv[1]], [uv[0], 16 - uv[1]]];
+                // a part across two cells (a bridge) reaches past the texture's edge, either way (a coordinate counting
+                // down along W or H goes below 0): moved back into it (sampled clamped, not repeating)
+                for (const k of [0, 1]) {
+                    const values = texCoords.map(t => t[k]);
+                    const shift = Math.max(0, -Math.min(...values)) - Math.max(0, Math.max(...values) - 16);
+                    if (shift !== 0)
+                        texCoords = texCoords.map(t => k === 0 ? [t[0] + shift, t[1]] : [t[0], t[1] + shift]);
+                }
                 const moved = corners.map(p => p.map((c, a) => c + offset[a]));
-                if (moved.some(p => p.some(c => c < 0 || c > 16)))
+                if (moved.some(p => p.some(c => c < 0 || c > (bridges !== 0 ? 32 : 16))))
                     throw new Error(`blocks.json: model ${this.name}: facing ${facing} takes it out of its cell`);
                 quads.push({ dir, texture, corners: moved, uv: texCoords });
             }
@@ -141,13 +342,25 @@ export class Model {
 }
 
 /**
- * The models of blocks.json by name.
+ * The models of blocks.json: a block's model by its name and the block's own texture (OWN_TEXTURE), made once each.
  * @param {object} defs blocks.json's "models"
  * @param {(name: string) => number} layer a texture's layer by name
- * @returns {Map<string, Model>}
+ * @returns {{has: (name: string) => boolean, usesOwnTexture: (name: string) => boolean, get: (name: string, own: number | null) => Model}}
  */
 export function loadModels(defs, layer) {
-    return new Map(Object.entries(defs ?? {}).map(([name, def]) => [name, new Model(name, def, layer)]));
+    defs ??= {};
+    const made = new Map();
+    const get = (name, own) => {
+        const key = `${name} ${own}`;
+        if (!made.has(key))
+            made.set(key, new Model(name, defs[name], layer, own));
+        return made.get(key);
+    };
+    // each checked once even if no block uses it
+    for (const name of Object.keys(defs))
+        if (!Model.usesOwnTexture(defs[name]))
+            get(name, null);
+    return { has: name => Object.hasOwn(defs, name), usesOwnTexture: name => Model.usesOwnTexture(defs[name]), get };
 }
 
-export { DIRECTIONS };
+export { DIRECTIONS, SIDES };

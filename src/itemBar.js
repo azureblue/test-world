@@ -344,8 +344,8 @@ export function drawIcon(block, layers, tileSize, variant = "slab") {
     };
 
     const model = getBlockById(block).shape;
-    if (isXQuads(block) || model !== null) {
-        // plants, models (a torch): the flat sprite, standing (a model's main texture)
+    if (isXQuads(block) || model?.icon === "flat") {
+        // plants, flat models (a torch): the flat sprite, standing (a model's main texture)
         const pad = ICON_SIZE * 0.1, size = ICON_SIZE - 2 * pad;
         face(model?.mainTexture ?? textures[1], pad, pad, size, 0, 0, size, 0);
         return canvas;
@@ -363,6 +363,23 @@ export function drawIcon(block, layers, tileSize, variant = "slab") {
         face(textures[1], ...at(x, y, z + s), s * h, s * q, 0, s * h, 0.25, [y, 1 - z - s, y + s, 1 - z]);
         face(textures[4], ...at(x, y + s, z + s), s * h, -s * q, 0, s * h, 0.45, [x, 1 - z - s, x + s, 1 - z]);
     };
+    if (model !== null) {
+        // a model's boxes (a fence connected front and back: a post and its arms), the far ones first, each face with
+        // its own texture (the box's part of it)
+        const elements = model.elementsFor(0b0101).map(e => ({ ...e, lo: e.from.map(c => c / 16), hi: e.to.map(c => c / 16) }))
+            .sort((a, b) => (a.lo[1] + a.hi[1] + a.lo[2] + a.hi[2] - a.lo[0] - a.hi[0]) - (b.lo[1] + b.hi[1] + b.lo[2] + b.hi[2] - b.lo[0] - b.hi[0]));
+        for (const { lo: [x0, y0, z0], hi: [x1, y1, z1], faces } of elements) {
+            const tex = (dir) => faces.find(f => f.dir === dir)?.texture;
+            const [sx, sy, sz] = [x1 - x0, y1 - y0, z1 - z0];
+            if (tex(0) !== undefined)
+                face(tex(0), ...at(x0, y0, z1), sx * h, -sx * q, sy * h, sy * q, 0, [x0, y0, x1, y1]);
+            if (tex(2) !== undefined)
+                face(tex(2), ...at(x0, y0, z1), sy * h, sy * q, 0, sz * h, 0.25, [y0, 1 - z1, y1, 1 - z0]);
+            if (tex(3) !== undefined)
+                face(tex(3), ...at(x0, y1, z1), sx * h, -sx * q, 0, sz * h, 0.45, [x0, 1 - z1, x1, 1 - z0]);
+        }
+        return canvas;
+    }
     if (!isShaped(block)) {
         box(0, 0, 0, 1);
         return canvas;

@@ -1,6 +1,6 @@
 import {
     axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, faceFacing, FULL_OCTANTS, flooded, getBlockById,
-    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, WATER_SURFACE_LEVEL,
+    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, standsInWater, WATER_SURFACE_LEVEL,
     withFacing, withHeight, withShape
 } from "./blocks.js";
 import { ItemBar } from "./itemBar.js";
@@ -92,8 +92,8 @@ export class BlockInteraction {
         const placed = this.#itemBar.block;
         if (placed === BLOCK_IDS.EMPTY)
             return; // an empty slot
-        if (isLiquid(placed) && isShaped(t.block) && !isLiquid(t.block)) {
-            // water on a slab or stairs: waterlogged
+        if (isLiquid(placed) && (isShaped(t.block) || standsInWater(t.block) && !isXQuads(t.block)) && !isLiquid(t.block)) {
+            // water on a slab or stairs, a fence: waterlogged
             world.setBlock(t.x, t.y, t.z, flooded(t.block, BLOCK_HEIGHT_FULL));
             return;
         }
@@ -108,9 +108,11 @@ export class BlockInteraction {
         const [px, py, pz] = to.cell;
         const cell = world.blockAt(px, py, pz);
         if (getBlockById(placed).orient === "face") {
-            // a torch: on the floor or a wall of a solid block (not under one), into an empty cell; nothing to bump into
+            // a torch: on the floor or a wall of a solid block (not under one), on top of a model that supports it (a
+            // fence post), into an empty cell; nothing to bump into
             const facing = faceFacing(to.normal);
-            if (facing !== null && isSolid(t.block) && cell === BLOCK_IDS.EMPTY)
+            const onto = isSolid(t.block) || (facing === 0 && getBlockById(t.block)?.shape?.supports === true);
+            if (facing !== null && onto && cell === BLOCK_IDS.EMPTY)
                 world.setBlock(px, py, pz, withFacing(placed, facing));
             return;
         }
@@ -120,8 +122,8 @@ export class BlockInteraction {
         if (isLiquid(placed)) {
             // placed water gets the level water has there: full under other water, the surface level otherwise
             block = withHeight(placed, isLiquid(world.blockAt(px, py, pz + 1)) ? BLOCK_HEIGHT_FULL : WATER_SURFACE_LEVEL);
-        } else if (isXQuads(placed) && isLiquid(cell)) {
-            // a plant placed into water stays in it
+        } else if (standsInWater(placed) && isLiquid(cell)) {
+            // a plant, a fence placed into water stays in it
             block = flooded(placed, blockHeight(cell), isFlowing(cell));
         } else if (getBlockById(placed).orient === "axis") {
             // a trunk lies along the axis of the face it's placed on

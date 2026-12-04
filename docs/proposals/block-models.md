@@ -1,8 +1,8 @@
 # Block models and orientations: torches, fences, rotated trunks
 
-Status: step 1 done (cubes turned: trunks along x and y); the torch done (steps 2..5 for a model of plain boxes:
-definitions, its own mesh and pass, light, placing; see "Done: the torch"); parts with connections (fences) and
-collision boxes proposed.
+Status: done: cubes turned (trunks along x and y), the torch (a model of plain boxes: definitions, its own mesh and
+pass, light, placing; see "Done: the torch"), fences (parts by connection, collision as half blocks, one model for
+every wood; see "Done: fences").
 
 ## The problem
 
@@ -146,16 +146,45 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
   other blocks don't replace it. No collision (not solid: the player walks through it).
 - **Not yet:** water doesn't flow into a torch's cell or rest on it (in Minecraft it washes torches away); far away the thin stick's mipmaps fade (mostly transparent texels around it).
 
+## Done: fences
+
+- **One model, every wood:** a face's texture `"#"` is the block's own (`"textures": "planks"` on the block, a name):
+  `FENCE`, `BIRCH_FENCE`, `SPRUCE_FENCE` (131..133) share the `fence` model; a new wood's fence is one line. A model
+  with `#` is made once per texture (`loadModels`).
+- **Parts:** `parts` with `when` (front, left, back, right) and `turnParts`: the post and one arm (two rails) give all
+  16 shapes; quads and boxes cached per facing and connections (`Model.quads`, `boxesAt`).
+- **Connections:** `connects: "fence"`: to blocks of a model in the same group (any wood) and to solid cubes, from the
+  neighbours when meshing (`modelMesher.js`), ray casting (`modelConnections` in `blocks.js`); nothing stored. An
+  arm's end where it meets a solid face is left out.
+- **A bar between two fences drawn once:** by the fence on the −x or −y side, across both cells, post to post (the
+  part stretched, its far end left out); the other fence draws nothing there (`bridges` in `Model.quads`; the ray
+  cast's boxes stay each fence's own half). Faces lying on another box of the model are left out too (a rail's end
+  on its post). Two fences: 2 posts × 5 quads + 2 rails × 4 = 18 quads, 36 triangles.
+- **Ray cast, outline:** each part's box (`box`, or round its elements), the nearest hit; the outline round all of
+  them (the hit's `box`).
+- **Collision, as half blocks:** the player collides with half-block cells (octants), so a model's `collision` boxes
+  (sixteenths, up to 32 high: into the cell above) count as the half blocks they reach into: the fence's post,
+  `[6, 6, 0, 10, 10, 16]`, its whole cell, a block high (it can be jumped onto; Minecraft's 1.5 can't). The player
+  stops 6/16 short of the post and can't squeeze past it; exact boxes would mean reworking the player's collision.
+- **In water:** `waterlogs: true`: water flows through a fence's cell as through a plant's, the fence kept (its id
+  with the water's bits: `standsInWater`, `flooded`, `drained`, `removed` in `blocks.js`); placed into water it stands
+  in it, water placed on it fills it, broken it leaves the water. The meshers draw the water as for a plant in water.
+- **A torch on top:** `supports: true`: a torch can stand on its top (the post's), as on a solid block; breaking the
+  fence takes it. Not on its sides.
+- **Icon:** `icon: "model"` (the default) draws the model's boxes isometric (a fence connected front and back), `"flat"`
+  its main texture (the torch).
+- **Not yet:** fences don't connect up or down, nor to other groups (walls, gates).
+
 ## Order of work
 
 1. **Orientations for cubes (done):** the facing bits, the orientation table and the turned-texture bit in the meshers
    and the shader, `orient: axis` placement; trunks along x and y.
-2. **Model definitions (done for plain boxes):** `models` in `blocks.json`, the checks, the geometry per facing (JS,
-   tested), the torch; next: parts by connection (`when`, `turnParts`, `connects`), the fence.
+2. **Model definitions (done):** `models` in `blocks.json`, the checks, the geometry per facing and connections (JS,
+   tested), the torch, the fences.
 3. **The model mesh (done):** the model mesher in JS after the wasm mesher (it scans the input itself: no list from the
    wasm), the vertex, the upload, the model pass (light, fog, alpha test).
 4. **Light from models (done):** non-solid emitters seeded in their own cell.
-5. **Interaction (done for the torch):** placing by `orient`, the box for the ray cast and outline, particles, icons;
-   next: collision boxes (the fence).
+5. **Interaction (done):** placing by `orient`, the boxes for the ray cast and outline, particles, icons, collision
+   (as half blocks).
 
 Each step works on its own: step 1 gives rotated trunks without any models.

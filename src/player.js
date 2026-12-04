@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, blockHeight, blockOctants, isLiquid } from "./blocks.js";
+import { BLOCK_HEIGHT_FULL, blockHeight, collisionAbove, collisionOctants, isLiquid } from "./blocks.js";
 import { Settings } from "./settings.js";
 
 /** @typedef {import("./world/world.js").World} World */
@@ -386,12 +386,14 @@ export class Player {
     }
 
     /**
-     * Whether a half-block cell is filled: a solid block's, or a shaped block's octant (half cells hx, hy, hz: the
-     * coordinates times 2, floored).
+     * Whether a half-block cell is filled: a solid block's, a shaped block's octant, a model's collision (half cells hx,
+     * hy, hz: the coordinates times 2, floored); or the collision of a model below reaching up into it (a fence, 1.5
+     * blocks high).
      */
     #fills(hx, hy, hz) {
-        const block = this.#world.blockAt(hx >> 1, hy >> 1, hz >> 1);
-        return (blockOctants(block) >> ((hx & 1) | (hy & 1) << 1 | (hz & 1) << 2) & 1) !== 0;
+        const x = hx >> 1, y = hy >> 1, z = hz >> 1, octant = (hx & 1) | (hy & 1) << 1 | (hz & 1) << 2;
+        return (collisionOctants(this.#world.blockAt(x, y, z)) >> octant & 1) !== 0
+            || (collisionAbove(this.#world.blockAt(x, y, z - 1)) >> octant & 1) !== 0;
     }
 
     /**

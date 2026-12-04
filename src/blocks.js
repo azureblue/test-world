@@ -108,6 +108,7 @@ const CUTOUT_BIT = 14;
 const WATER_BITS = (1 << LIQUID_BIT) | (1 << FLOWING_BIT) | (0b111 << HEIGHT_SHIFT);
 /** a shaped block's shape bits: its octants */
 const SHAPE_BITS = 0xff << OCTANTS_SHIFT;
+const FACING_BITS = 0b111 << FACING_SHIFT;
 export const BLOCK_HEIGHT_FULL = 8;
 /** the level of water open to the air above, in 1/8 of a block (the generator's sea surface) */
 export const WATER_SURFACE_LEVEL = 7;
@@ -193,13 +194,18 @@ function loadBlocks() {
     const models = loadModels(definitions.models, name => layer(name, "a model"));
     const blocks = [];
     for (const def of definitions.blocks) {
-        const shape = models.get(def.model) ?? null;
-        if (!(def.model in MODEL_BITS) && shape === null)
+        if (!(def.model in MODEL_BITS) && !models.has(def.model))
             throw new Error(`blocks.json: block ${def.name}: no model "${def.model}"`);
+        // a model block: its model, with its own texture where the model has OWN_TEXTURE (one fence model, a block for
+        // each wood)
+        const ownTexture = models.has(def.model) && models.usesOwnTexture(def.model);
+        if (ownTexture && typeof def.textures !== "string")
+            throw new Error(`blocks.json: block ${def.name}: its model ${def.model} takes the block's texture: "textures": a name`);
+        const shape = models.has(def.model) ? models.get(def.model, ownTexture ? layer(def.textures, def.name) : null) : null;
         if (!Number.isInteger(def.id) || def.id < 0 || def.id >= MAX_BLOCK_ID || blocks[def.id] !== undefined)
             throw new Error(`blocks.json: block ${def.name}: id ${def.id} invalid or taken`);
         const t = def.textures;
-        if ((t === undefined) !== (def.model === "none" || shape !== null))
+        if ((t === undefined) !== (def.model === "none" || (shape !== null && !ownTexture)))
             throw new Error(`blocks.json: block ${def.name}: textures ${t === undefined ? "missing" : "for nothing to draw"}`);
         if (def.cutout !== undefined && def.model !== "cube")
             throw new Error(`blocks.json: block ${def.name}: cutout textures on a ${def.model}, only cubes have them`);
@@ -304,6 +310,42 @@ export function isSolid(block) {
     return (block >>> SOLID_CUBE_BIT & 1) !== 0;
 }
 
+/**
+ * The sides a model block connects to (a fence: to fences and solid cubes), bits by side: front (-y), left (-x), back
+ * (+y), right (+x) (models.js SIDES); 0 for blocks that don't connect.
+ * @param {number} block
+ * @param {(dx: number, dy: number) => number} neighbour the block next to it that way
+ */
+export function modelConnections(block, neighbour) {
+    const group = getBlockById(block)?.shape?.connects ?? null;
+    if (group === null)
+        return 0;
+    let connections = 0;
+    for (let side = 0; side < 4; side++) {
+        const [dx, dy] = SIDE_STEPS[side], other = neighbour(dx, dy);
+        if (isSolid(other) || (other !== BLOCK_IDS.EMPTY && getBlockById(other)?.shape?.connects === group))
+            connections |= 1 << side;
+    }
+    return connections;
+}
+
+/** modelConnections' sides as steps on the ground */
+export const SIDE_STEPS = [[0, -1], [-1, 0], [0, 1], [1, 0]];
+
+/**
+ * The half blocks a block stops the player in (Player: half-block cells, ox | oy << 1 | oz << 2): its octants (a solid
+ * cube's, a shaped block's), a model's collision; and those of the cell above it (a fence 1.5 high).
+ * @param {number} block
+ */
+export function collisionOctants(block) {
+    return blockOctants(block) | (getBlockById(block)?.shape?.collisionOctants ?? 0);
+}
+
+/** @param {number} block */
+export function collisionAbove(block) {
+    return getBlockById(block)?.shape?.collisionAbove ?? 0;
+}
+
 export function isSolidInt(block) {
     return block >>> SOLID_CUBE_BIT & 1;
 }
@@ -317,11 +359,20 @@ export function isXQuads(block) {
 }
 
 /**
- * Whether water can flow into the cell: empty, or a plant not in water yet.
+ * Whether a block can stand in water, keeping its own id with the water's bits (level, flowing) added: a plant, a model
+ * that waterlogs (a fence; models.js waterlogs).
+ * @param {number} block
+ */
+export function standsInWater(block) {
+    return isXQuads(block) || (block !== BLOCK_IDS.EMPTY && !isShaped(block) && getBlockById(block)?.shape?.waterlogs === true);
+}
+
+/**
+ * Whether water can flow into the cell: empty, or a plant or a waterlogging model not in water yet.
  * @param {number} block
  */
 export function canFlood(block) {
-    return block === BLOCK_IDS.EMPTY || (isXQuads(block) && !isLiquid(block));
+    return block === BLOCK_IDS.EMPTY || (standsInWater(block) && !isLiquid(block));
 }
 
 /** water that isn't a source: it stays only as long as its neighbours feed it (world/waterFlow.js) */
@@ -346,7 +397,8 @@ export function isSource(block) {
 }
 
 /**
- * The cell with water at the level in it: water for an empty cell or water, the plant in water for a plant; a shaped
+ * The cell with water at the level in it: water for an empty cell or water, the plant (a waterlogging model) in water
+ * for a plant (the model); a shaped
  * block waterlogged (always full: the level left out).
  * @param {number} block a cell that {@link canFlood}, or water (its water changes), or a shaped block
  * @param {number} level in 1/8 of a block, 1..8
@@ -356,28 +408,29 @@ export function isSource(block) {
 export function flooded(block, level, flowing = false) {
     if (isShaped(block))
         return ((block & ~(1 << X_QUADS)) | 1 << LIQUID_BIT | (flowing ? 1 << X_QUADS : 0)) >>> 0;
-    const water = isXQuads(block) ? (block & ~WATER_BITS) | (1 << LIQUID_BIT) : BLOCK_IDS.WATER;
+    const water = standsInWater(block) ? (block & ~WATER_BITS) | (1 << LIQUID_BIT) : BLOCK_IDS.WATER;
     return withHeight(flowing ? water | (1 << FLOWING_BIT) : water, level);
 }
 
 /**
- * The cell without its water: nothing for water, the plant for a plant in water, the shape for a waterlogged one.
+ * The cell without its water: nothing for water, the plant (model) for a plant (model) in water, the shape for a
+ * waterlogged one.
  * @param {number} block
  * @returns {number} unsigned
  */
 export function drained(block) {
     if (isShaped(block))
         return (block & ~(1 << LIQUID_BIT | 1 << X_QUADS)) >>> 0;
-    return isXQuads(block) ? (block & ~WATER_BITS) >>> 0 : BLOCK_IDS.EMPTY;
+    return standsInWater(block) ? (block & ~WATER_BITS) >>> 0 : BLOCK_IDS.EMPTY;
 }
 
 /**
- * What's left of a cell when its block is removed: the water of a plant in water or of a waterlogged shaped block,
+ * What's left of a cell when its block is removed: the water of a plant or a model in water or of a waterlogged shaped block,
  * otherwise nothing.
  * @param {number} block
  */
 export function removed(block) {
-    return (isXQuads(block) || isShaped(block)) && isLiquid(block) ? flooded(BLOCK_IDS.EMPTY, blockHeight(block), isFlowing(block)) : BLOCK_IDS.EMPTY;
+    return (standsInWater(block) || isShaped(block)) && isLiquid(block) ? flooded(BLOCK_IDS.EMPTY, blockHeight(block), isFlowing(block)) : BLOCK_IDS.EMPTY;
 }
 
 /**
@@ -605,12 +658,13 @@ export function getBlockById(id) {
 
 /**
  * The bits of a block value that are its state, not given by its kind in blocks.json: the water bits (liquid for a
- * plant in water, flowing, the level), a shaped block's shape and its water (waterlogged). A block value is its kind's value (BLOCK_IDS) with
- * these (save/chunkCodec.js).
+ * plant or a model in water, flowing, the level), a turned block's facing (a trunk on its side, a torch on a wall), a
+ * shaped block's shape and its water (waterlogged). A block value is its kind's value (BLOCK_IDS) with these
+ * (save/chunkCodec.js).
  * @param {number} block
  */
 export function blockState(block) {
-    return (block & (isShaped(block) ? SHAPE_BITS | 1 << LIQUID_BIT | 1 << X_QUADS : WATER_BITS)) >>> 0;
+    return (block & (isShaped(block) ? SHAPE_BITS | 1 << LIQUID_BIT | 1 << X_QUADS : WATER_BITS | FACING_BITS)) >>> 0;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isShaped, isSolid, isXQuads } from "../blocks.js";
+import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isShaped, isSolid, isXQuads, modelConnections } from "../blocks.js";
 import { Chunk, CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK } from "../chunk/chunk.js";
 import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
@@ -85,11 +85,12 @@ export class World {
      * @param {FVec3} dir 
      * @param {number} maxDist - Maximum ray distance
      * Any non-empty block except water stops the ray (solid blocks, plants as full cubes, also plants in water; a
-     * shaped block where the ray hits one of its octants, a model block where it hits its box); the starting cell stops
+     * shaped block where the ray hits one of its octants, a model block where it hits one of its boxes); the starting cell stops
      * it only if it's solid (standing in a plant's cell doesn't keep targeting the plant).
      * @returns {{hit: boolean, x: number, y: number, z: number, block: number, nx: number, ny: number, nz: number,
-     *   t: number} | null} the hit block, the normal of the face the ray entered through (pointing back towards the ray
-     *   origin; all 0 when the origin itself is inside the block) and how far along the ray it is
+     *   t: number, box?: number[]} | null} the hit block, the normal of the face the ray entered through (pointing back
+     *   towards the ray origin; all 0 when the origin itself is inside the block) and how far along the ray it is; a
+     *   model block's outline box (round its boxes, 0..1 in the cell)
      */
     raycasti(pos, dir, maxDist = 5) {
         let x = Math.floor(pos.x);
@@ -131,11 +132,20 @@ export class World {
                 if (hit !== null && hit.t <= maxDist)
                     return { hit: true, x, y, z, block, nx: hit.nx, ny: hit.ny, nz: hit.nz, t: hit.t };
             } else if (shape !== null) {
-                // a model block: its box (turned with it)
-                const box = shape.boxAt(blockFacing(block)), cell = [x, y, z];
-                const hit = first ? null : rayBox([pos.x, pos.y, pos.z], [dir.x, dir.y, dir.z], cell.map((c, a) => c + box[a]), cell.map((c, a) => c + box[a + 3]));
-                if (hit !== null && hit.t <= maxDist)
-                    return { hit: true, x, y, z, block, nx: hit.nx, ny: hit.ny, nz: hit.nz, t: hit.t };
+                // a model block: its boxes (turned with it, a fence's arms where it connects), the nearest hit; the
+                // outline round all of them
+                const boxes = shape.boxesAt(blockFacing(block), modelConnections(block, (dx, dy) => this.blockAt(x + dx, y + dy, z)));
+                const cell = [x, y, z];
+                let hit = null;
+                for (const box of first ? [] : boxes) {
+                    const h = rayBox([pos.x, pos.y, pos.z], [dir.x, dir.y, dir.z], cell.map((c, a) => c + box[a]), cell.map((c, a) => c + box[a + 3]));
+                    if (h !== null && (hit === null || h.t < hit.t))
+                        hit = h;
+                }
+                if (hit !== null && hit.t <= maxDist) {
+                    const outline = [0, 1, 2].map(a => Math.min(...boxes.map(b => b[a]))).concat([3, 4, 5].map(a => Math.max(...boxes.map(b => b[a]))));
+                    return { hit: true, x, y, z, block, nx: hit.nx, ny: hit.ny, nz: hit.nz, t: hit.t, box: outline };
+                }
             } else if (first ? isSolid(block) : block !== BLOCK_IDS.EMPTY && (!isLiquid(block) || isXQuads(block))) {
                 return { hit: true, x, y, z, block, nx, ny, nz, t };
             }
