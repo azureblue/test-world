@@ -120,8 +120,9 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
 - **Ray cast, outline:** the model's `box`, turned and connected.
 - **Collision:** the `collision` boxes (axis-aligned boxes in the cell, in the player's collision like the shaped
   blocks' octants).
-- **Breaking:** particles from the model's main texture. Things on a broken block stay (later: torches drop).
-- **The item bar:** the model's main texture as the icon.
+- **Breaking:** particles from the model's main texture. What stands on a broken block goes with it: a plant on top,
+  a torch on it or on its wall (`interaction.js`).
+- **The item bar:** the model's main texture as the icon, flat (as a plant's).
 
 ## Done: the torch
 
@@ -143,8 +144,7 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
 - **Interaction:** the ray cast hits a model block's box (`rayBox` in `world/world.js`, shared with the octants), the
   outline is its box; placing on a top face stands it up, on a side face against that wall, into an empty cell only;
   other blocks don't replace it. No collision (not solid: the player walks through it).
-- **Not yet:** water doesn't flow into a torch's cell or rest on it (in Minecraft it washes torches away); a torch
-  stays when its block is broken; far away the thin stick's mipmaps fade (mostly transparent texels around it).
+- **Not yet:** water doesn't flow into a torch's cell or rest on it (in Minecraft it washes torches away); far away the thin stick's mipmaps fade (mostly transparent texels around it).
 
 ## Order of work
 

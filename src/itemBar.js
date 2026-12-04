@@ -343,10 +343,11 @@ export function drawIcon(block, layers, tileSize, variant = "slab") {
         }
     };
 
-    if (isXQuads(block)) {
-        // plants: the flat sprite
+    const model = getBlockById(block).shape;
+    if (isXQuads(block) || model !== null) {
+        // plants, models (a torch): the flat sprite, standing (a model's main texture)
         const pad = ICON_SIZE * 0.1, size = ICON_SIZE - 2 * pad;
-        face(textures[1], pad, pad, size, 0, 0, size, 0);
+        face(model?.mainTexture ?? textures[1], pad, pad, size, 0, 0, size, 0);
         return canvas;
     }
     // an isometric cube: half width h, the top a rhombus h/2 high, the sides h high; a point of it (x towards the back

@@ -1,5 +1,5 @@
 import {
-    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, faceFacing, FULL_OCTANTS, flooded, getBlockById,
+    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, faceFacing, FULL_OCTANTS, flooded, getBlockById,
     HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, WATER_SURFACE_LEVEL,
     withFacing, withHeight, withShape
 } from "./blocks.js";
@@ -60,11 +60,27 @@ export class BlockInteraction {
         this.#target = this.#world.raycasti(eye, direction, Settings.interaction.reach);
     }
 
-    /** Removes the block looked at, throwing out its fragments; a plant in water leaves its water. */
+    /**
+     * Removes the block looked at, throwing out its fragments; a plant in water leaves its water. What stood on it goes
+     * too: a plant on top, a torch on it or on its side (#supportedBy).
+     */
     breakBlock() {
         const t = this.#target;
-        if (t !== null && this.#world.setBlock(t.x, t.y, t.z, removed(t.block)))
-            this.#particles?.spawnBlockBreak(t.x, t.y, t.z, t.block, this.#world);
+        if (t === null || !this.#remove(t.x, t.y, t.z, t.block))
+            return;
+        for (const [dx, dy, dz] of NEIGHBOURS) {
+            const x = t.x + dx, y = t.y + dy, z = t.z + dz, block = this.#world.blockAt(x, y, z);
+            if (supportedFrom(block, -dx, -dy, -dz))
+                this.#remove(x, y, z, block);
+        }
+    }
+
+    /** removes a block, throwing out its fragments; whether it changed anything */
+    #remove(x, y, z, block) {
+        if (!this.#world.setBlock(x, y, z, removed(block)))
+            return false;
+        this.#particles?.spawnBlockBreak(x, y, z, block, this.#world);
+        return true;
     }
 
     /** Places the item bar's block on the face looked at. */
@@ -218,4 +234,22 @@ export function pieceOctants(variant, normal, at, direction) {
     const axis = Math.abs(direction.x) >= Math.abs(direction.y) ? 0 : 1;
     const high = (axis === 0 ? direction.x : direction.y) > 0 ? 1 : 0;
     return base | (step & HALF_SHAPES[axis][high]);
+}
+
+/** a broken block's neighbours that may stand on it: above, and the four sides (a torch on a wall) */
+const NEIGHBOURS = [[0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
+/** where an orient "face" block's support is, by its facing (blocks.js, faceFacing): the floor, the wall's side */
+const SUPPORT = [[0, 0, -1], [0, -1, 0], [-1, 0, 0], [0, 1, 0], [1, 0, 0]];
+
+/**
+ * Whether a block stands on its neighbour in the direction (dx, dy, dz), going when that's broken: a plant on the block
+ * below it, a torch on the floor or the wall it's on.
+ */
+function supportedFrom(block, dx, dy, dz) {
+    if (isXQuads(block))
+        return dx === 0 && dy === 0 && dz === -1;
+    if (getBlockById(block)?.orient !== "face")
+        return false;
+    const support = SUPPORT[blockFacing(block)];
+    return support !== undefined && support[0] === dx && support[1] === dy && support[2] === dz;
 }
