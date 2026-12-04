@@ -28,7 +28,8 @@
         { "name": "spruce_planks", "src": "t:planks", "ops": [{ "name": "hsl", "hue": 0, "saturation": 0.80, "lightness": 0.70 }] },
         { "name": "birch_planks", "src": "t:planks", "ops": [{ "name": "hsl", "hue": 0, "saturation": 0.7, "lightness": 1.2 }] },
         { "name": "lamp", "src": "t:sand", "ops": [{ "name": "multiply", "color": "#ffe9a0", "factor": 1.3 }] },
-        { "name": "torch", "src": "torch" }
+        { "name": "torch", "src": "torch" },
+        { "name": "debug", "src": "white", "ops": [{ "name": "multiply", "color": "#a0a0a0" }] }
     ],
     "models": {
         "torch": {
@@ -69,6 +70,7 @@
         { "id": 50, "name": "SNOW", "model": "cube", "textures": "snow" },
         { "id": 128, "name": "LAMP", "model": "cube", "textures": "lamp", "light": 15 },
         { "id": 130, "name": "TORCH", "model": "torch", "orient": "face", "light": 14 },
+        { "id": 200, "name": "DEBUG", "model": "cube", "textures": "debug" },
         { "id": 255, "name": "CHUNK_EDGE", "model": "none" }
     ]
 }

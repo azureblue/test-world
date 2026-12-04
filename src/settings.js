@@ -106,8 +106,9 @@ export const Settings = {
         // the body is a box: width x width x height, the feet at the bottom centre
         width: 0.6,
         height: 1.78,
-        // camera height above the feet
-        eyeHeight: 1.7,
+        // camera height above the feet; at least the near plane's reach (camera.near to its corners: about 0.16 at the
+        // default field of view) below the top, or against a ceiling the camera sees through it
+        eyeHeight: 1.6,
         // the box always stays this far from blocks it touches, in blocks (> 0: no exact contact, no float trouble)
         skin: 0.001,
         // a block can be placed into the body if it lifts the player onto it by at most this much, in blocks: near the top
