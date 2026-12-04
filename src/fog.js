@@ -74,8 +74,13 @@ export class Fog {
      */
     setSky(horizon, brightness) {
         this.aboveWater.setColor(horizon);
-        this.underWater.setColor(this.#underWaterColor.map(v => v * brightness));
+        for (let i = 0; i < 3; i++)
+            this.#underWaterLit[i] = this.#underWaterColor[i] * brightness;
+        this.underWater.setColor(this.#underWaterLit);
     }
+
+    /** setSky's under water colour (reused: it runs every frame with a day length) */
+    #underWaterLit = [0, 0, 0];
 
     /**
      * @param {boolean} inWater

@@ -70,14 +70,27 @@ rest follows without padding: 8 consecutive floats). Above and under water the v
 `sky.vert` / `sky.frag` draw the sky after the opaque blocks: one triangle covering the screen (no vertex buffer, from
 `gl_VertexID`), on the far plane, with depth test `LEQUAL` and no depth writes, so only the pixels the blocks left
 empty run the fragment shader. The colour goes from `sky_horizon` to `sky_zenith` with the view direction's height
-(`smoothstep(0, sky_height, up)`); the horizon colour is the fog's, so the far terrain fades into it. The view direction per pixel
+(`smoothstep(0, SKY_HEIGHT, up)`); the horizon colour is the fog's, so the far terrain fades into it. The view direction per pixel
 comes from three vectors set per frame (`sky_forward`, and `sky_right`, `sky_up` scaled to the screen's edges), not a
-matrix inverse. Not drawn under water (the clear colour, the water fog, stays). No Camera or Fog block.
+matrix inverse. Not drawn under water (the clear colour, the water fog, stays). No Camera or Fog block: its own
+**Sky** block (binding 2, `SkyRenderer`), the time of day, written in one `bufferSubData` when it changes (`setLook`;
+std140, each float right after a vec3, in its fourth slot: the layout checked against the shader's when the program is
+made):
+
+| member | meaning |
+|---|---|
+| `sun`, `moon` | a `Body`: `dir` towards it, `glow` its glow's strength, `u`, `v` two axes across it (below), `shows` how much its disc shows, `color` |
+| `sky_zenith`, `stars` | the colour straight up; the stars' brightness (0 by day) |
+| `sky_horizon`, `sun_low` | the colour at the horizon (the fog's); how far the sun's glow reaches down (1 at sunset) |
+| `star_frame` | `row_major` mat3: world to the sky's frame (its rows: towards the sun, along its path, the pole) |
+
+What only the settings decide is compiled in (`SkyRenderer.defines`): `SKY_HEIGHT`, the discs' radii
+(`SUN_RADIUS_SQ`, `MOON_RADIUS_SQ`), the glows' exponents (`SUN_GLOW_EXPONENT`, `MOON_GLOW_EXPONENT`).
 
 The sun and the moon are drawn in the same shader, blocky: the view direction is projected onto a plane facing the
-nearer of them and cut into square pixels (`sun_u`, `sun_v`, `moon_u`, `moon_v`: two axes across each, scaled so one
+nearer of them and cut into square pixels (`u`, `v` of each `Body`: two axes across it, scaled so one
 unit is one of the sun's pixels); a pixel is in the disc if its centre is within the radius. Their glows are smooth
-(`sun_glow`, `moon_glow`: strength, and the exponent of the cosine of the angle to it). The sun's glow fades out
+(a strength, and the exponent of the cosine of the angle to it). The sun's glow fades out
 towards the horizon by day, where the sky has to stay the fog colour so far terrain fading into the fog doesn't stand
 out; at sunset (`sun_low`) it reaches down. The stars are a cube map (`star_map`, made once by `SkyRenderer`) looked
 up in the sky's frame (`star_frame`), skipped by day (`stars` 0), twinkling by `sky_time`. Everything but the view

@@ -6,14 +6,17 @@ round. All of it lives in one class, `DayCycle` (`src/sun.js`); the renderer onl
 ## The time of day
 
 - **The sun's path.** `sky.sunElevation`, `sunAzimuth` are the sun's noon position, its highest. With `sky.dayLength`
-  (seconds of a whole day; 0: the sun stays there) it goes round the circle through that point and the horizon's two
-  points across its direction: it sets a quarter of a day later, is as far below the horizon at midnight as it was
-  above at noon, and rises again. Day and night are equally long; a higher noon gives deeper nights.
-- **The moon** is on the same path, `sky.moonOffset` degrees behind the sun (180: opposite, up at night),
+  (seconds of a whole day; 0: the sun stays there) it goes round a circle about the sky's pole, as on Earth
+  (`sunPath` in `sun.js`). `sky.dayShare` is the share of the day it's above the horizon: 0.5 a great circle through
+  noon and the horizon's two points across it (as far below at midnight as up at noon); longer days raise the circle
+  towards the pole by the declination δ (cos of half the day above the horizon = −tan φ tan δ, the pole at the
+  latitude φ = 90° − the noon height + δ), the noon height staying. The default 0.6, the sun at 40° at noon: up 60% of
+  the day, full daylight 49%, full night 27% (the sun down to −20° at midnight); 0.7: no full night (white nights).
+- **The moon** is on the same path (turned back about the pole), `sky.moonOffset` degrees behind the sun (180: opposite, up at night),
   `sky.moonDrift` more each day (12, about the real moon's: it moves among the stars and rises later each day, the
   cycle of its phases) and `sky.moonTilt` degrees off the path (the real moon up to 5).
-- **The stars** turn with the sun's path (the sky's frame: the sun's direction, the direction along its path, the
-  path's axis), so they rise and set like the sun; the sun stays put among them, the moon drifts.
+- **The stars** turn about the pole with the sun (the sky's frame: towards the sun across the pole, along its path, the
+  pole), so they rise and set like the sun; the sun stays put among them, the moon drifts.
 
 `DayCycle.advance(seconds)` (the game loop, per frame) moves the time on; `set(elevation, azimuth)` places the sun and
 works out everything else. `WorldRenderer.setDayCycle(day)` uploads it; `World.brightnessAt` (particles) reads its sky
@@ -27,7 +30,8 @@ Everything changes across `sky.twilight` degrees (10) either side of the horizon
   (`zenithColor`, `horizonColor`) above it; the fog (and the clear colour) takes the horizon's;
 - the sun's colour from the sunset's to the day's; its glow reaching down to the horizon at sunset (terrain against it),
   fading out towards the horizon by day (where the sky has to stay the fog's colour), gone at night;
-- the sky's light from `light.night.sky` to `light.day.sky`;
+- the sky's light from `light.night.sky` to `light.day.sky`; the day's dimmed in the evening (and the morning): from
+  `sky.evening` degrees up (30) to `light.day.evening` of it (0.7) at the horizon;
 - the sun's light from none at the horizon to all of it `twilight` degrees up, the moon's the same by its own height
   (and only at night);
 - the stars coming out after sunset (all of them `twilight` degrees below).
@@ -54,15 +58,18 @@ The shaders get it in two parts, so caves and water stay consistent:
 - **`norm_to_light_map`** (the cubes' vertex shader): each face relative to that. Above 1 on a face brighter than an up
   one (the sun or the moon low). Looked up per vertex, passed on flat.
 
-Defaults: `light.day: { sky: 0.75, sun: 0.45 }`, `light.night: { sky: 0.2, moon: 0.15 }`, `light.faces: 0.4`. Seen
-(top, front, left, back, right, bottom), the sun at 40° (azimuth 120), the moon opposite:
+Defaults: `light.day: { sky: 0.75, sun: 0.45, evening: 0.7 }`, `light.night: { sky: 0.12, moon: 0.12 }`, `light.faces: 0.4`.
+Seen (top, front, left, back, right, bottom) over a day (the sun at 40° at noon, azimuth 120, `dayShare` 0.6, the moon
+opposite):
 
 | | |
 |---|---|
 | noon | 1, 0.90, 0.77, 0.60, 0.60, 0.45 |
-| sunset | 0.48, 0.38, 0.38, 0.38, 0.38, 0.29 |
-| the moon low (the sun −10°) | 0.23, 0.16, 0.30, 0.21, 0.16, 0.12 |
-| midnight | 0.30, 0.26, 0.22, 0.16, 0.16, 0.12 |
+| afternoon (the sun 16° up) | 0.78, 0.79, 0.52, 0.52, 0.86, 0.39 |
+| evening (the sun 9° up) | 0.63, 0.63, 0.46, 0.46, 0.84, 0.34 |
+| sunset (the sun 1° up) | 0.40, 0.30, 0.39, 0.33, 0.32, 0.22 |
+| the moon low (the sun −11°) | 0.18, 0.11, 0.20, 0.10, 0.10, 0.07 |
+| midnight (the sun −20°) | 0.20, 0.18, 0.14, 0.10, 0.10, 0.07 |
 
 Block light (lamps) doesn't change with the time of day: they stand out at night.
 
@@ -84,8 +91,9 @@ Each part is compiled in only when on: `sky.drawSun`, `drawMoon` (they light the
 
 - GPU: one multiply per vertex for `cam_sun`; the face shading per vertex, as cheap as the constant table was. The sky:
   two `pow`, one disc, a texture fetch and two `sin` at night, per sky pixel; less with parts switched off.
-- CPU: with a day length, `DayCycle.set` and a few small uniform and buffer updates per frame (tens of µs). Nothing is
-  remeshed: the light pass's levels don't depend on the time of day.
+- CPU: with a day length, `DayCycle.set` and a few small uniform and buffer updates per frame: under 1 µs, no garbage
+  (the colours parsed once, the sun's path worked out only when its settings change, the results in arrays reused).
+  Nothing is remeshed: the light pass's levels don't depend on the time of day.
 
 ## Later
 

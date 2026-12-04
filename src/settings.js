@@ -64,9 +64,10 @@ export const Settings = {
         falloff: 0.75,
         // the light in open sky, three sources added up (sun.js: DayCycle), changing across sky.twilight: by day the
         // sky's and the sun's (times the cosine to it, on the faces turned towards it); at night the sky's and the
-        // moon's (the same); an up face under the sky alone shows sky, at most 1 in all
-        day: { sky: 0.75, sun: 0.45 },
-        night: { sky: 0.2, moon: 0.15 },
+        // moon's (the same); an up face under the sky alone shows sky, at most 1 in all; evening: the share of the
+        // day's sky light left with the sun at the horizon (dimming from sky.evening degrees up)
+        day: { sky: 0.75, sun: 0.45, evening: 0.7 },
+        night: { sky: 0.12, moon: 0.12 },
         // how much darker the sky makes the down faces than the up ones (half that on the sides)
         faces: 0.4,
         // off: no light computed, full sky light everywhere (the light pass costs time per chunk)
@@ -250,7 +251,7 @@ export const Settings = {
         // towards -y), radius
         sunElevation: 40,
         sunAzimuth: 120,
-        sunSize: 2.5,
+        sunSize: 2,
         // the sun is blocky: this many square pixels across its radius (more: rounder)
         sunPixels: 4,
         sunColor: "#fff5d6",
@@ -259,8 +260,8 @@ export const Settings = {
         drawSun: true,
         drawMoon: true,
         // the moon: colour, radius in degrees (its pixels the sun's size)
-        moonColor: "#e2e8f4",
-        moonSize: 2,
+        moonColor: "#c4cad6",
+        moonSize: 1.6,
         // where the moon is: on the sun's path, moonOffset degrees behind the sun (180: opposite, up at night), moonDrift
         // degrees more each day (the real moon about 12: rising later each day, its phases' cycle), moonTilt degrees
         // off the path (the real moon up to 5); pale by day, its glow and light only at night
@@ -278,15 +279,22 @@ export const Settings = {
             enabled: true, brightness: 0.5, share: 0.001, size: 0.2,
             twinkle: { enabled: true, amount: 0.6, speed: 2 }
         },
-        // seconds of a whole day: the sun goes round from noon (sunElevation, sunAzimuth: its highest) through sunset,
-        // as far below the horizon at midnight; 0: it stays
+        // seconds of a whole day: the sun goes round from noon (sunElevation, sunAzimuth: its highest) through sunset;
+        // 0: it stays
         dayLength: 0,
+        // the share of the day the sun is above the horizon, 0.5..0.95: its path a circle about the sky's pole, raised
+        // towards it for longer days (as in summer: sun.js, sunPath); 0.5: as far below the horizon at midnight as up
+        // at noon
+        dayShare: 0.6,
         // the glow around the sun: strength (added to the sky) and how far it reaches, in degrees (where it's 10%)
         sunGlow: 0.35,
         sunGlowSize: 20,
         // degrees either side of the horizon where day turns to night (sun.js: DayCycle): the sky's colours, the sun's
         // and the moon's light fading in from the horizon, the sky's light (Settings.light.day, night)
         twilight: 10,
+        // the evening: below this height (degrees) the day's sky light dims towards the horizon, to
+        // Settings.light.day.evening of it at sunset (the morning the same)
+        evening: 30,
         // with the sun at the horizon: the sky's colours, the sun's (its glow too, reaching down to the horizon)
         sunset: { zenithColor: "#5b6ea8", horizonColor: "#f2a46e", sunColor: "#ff9040" },
         // with the sun twilight degrees below the horizon and lower: the sky's colours (the glow gone)

@@ -71,18 +71,6 @@ function waterDepthDefines(multisampled) {
 }
 
 /**
- * The sky program's variant: the sun, the moon (Settings.sky.drawSun, drawMoon), the stars and their twinkle
- * (Settings.sky.stars: enabled, twinkle.enabled) compiled in only when on.
- */
-function skyDefines() {
-    const sky = Settings.sky, stars = sky.stars, twinkle = stars.twinkle;
-    const defines = { SKY_SUN: sky.drawSun || undefined, SKY_MOON: sky.drawMoon || undefined, SKY_STARS: stars.enabled || undefined };
-    if (!stars.enabled || !twinkle.enabled)
-        return defines;
-    return { ...defines, STAR_TWINKLE: true, STAR_TWINKLE_AMOUNT: twinkle.amount, STAR_TWINKLE_SPEED: twinkle.speed };
-}
-
-/**
  * What the water program gets for one camera state (above or under water).
  * @param {number} colorScale the texture colour's scale
  * @param {number} alpha the water's alpha
@@ -210,7 +198,7 @@ export class WorldRenderer {
             waterDepth: await program("water_depth.vert", "water_depth.frag"),
             blockHighlight: await program("blockhighlight.vert", "blockhighlight.frag"),
             particles: await program("particles.vert", "particles.frag"),
-            sky: await program("sky.vert", "sky.frag", skyDefines())
+            sky: await program("sky.vert", "sky.frag", SkyRenderer.defines())
         };
         return new WorldRenderer(gl, programs, textures, camera, msaa, alphaToCoverage);
     }
@@ -229,6 +217,8 @@ export class WorldRenderer {
         this.#camera = camera;
         this.#programs = programs;
         const { cubeSolid, xQuads, water, waterDepth, blockHighlight, models } = programs;
+        this.#faceLightsAt = [cubeSolid, programs.cubeCutout, programs.cubeCutoutFar, models]
+            .map(program => [program, program.getUniformLocation("norm_to_light_map")]);
 
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
         gl.lineWidth(5);
@@ -401,13 +391,15 @@ export class WorldRenderer {
         // the fog under water: the water's colour as bright as full sky light
         this.#fog.setSky(day.horizon, day.brightness);
         this.#fogInBuffer = null;
-        const { cubeSolid, cubeCutout, cubeCutoutFar, models } = this.#programs;
-        for (const program of [cubeSolid, cubeCutout, cubeCutoutFar, models]) {
+        for (const [program, location] of this.#faceLightsAt) {
             program.use();
-            // null in the overdraw view (overdraw.frag): setting it does nothing
-            gl.uniform1fv(program.getUniformLocation("norm_to_light_map"), day.faceLights);
+            gl.uniform1fv(location, day.faceLights);
         }
     }
+
+    /** the programs shading faces by direction, with norm_to_light_map's location (null in the overdraw view,
+     * overdraw.frag: setting it does nothing) */
+    #faceLightsAt;
 
     /** setDayCycle's cam_sun, written into the Camera buffer */
     #skyLight = new Float32Array(1);

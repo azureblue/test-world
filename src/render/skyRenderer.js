@@ -5,8 +5,9 @@ import { Settings } from "../settings.js";
 
 /**
  * The sky (sky.vert / sky.frag): the colour gradient, the sun's and the moon's glows and blocky discs, the stars. One
- * triangle covering the screen on the far plane, drawn after the opaque blocks. The sizes come from Settings.sky; the
- * rest from the time of day ({@link SkyRenderer.setLook}, by WorldRenderer.setDayCycle).
+ * triangle covering the screen on the far plane, drawn after the opaque blocks. The sizes come from Settings.sky,
+ * compiled in ({@link SkyRenderer.defines}); the rest from the time of day, in the Sky block ({@link SkyRenderer.setLook},
+ * by WorldRenderer.setDayCycle).
  */
 export class SkyRenderer {
     /** @type {WebGL2RenderingContext} */
@@ -21,26 +22,16 @@ export class SkyRenderer {
      * tan(fov / 2) * aspect, tan(fov / 2) */
     #scaleX;
     #scaleY;
-    /** the sun's and the moon's uniforms: the direction towards it, the two axes across it */
-    #sunAxes;
-    #moonAxes;
     /** the size of the sun's pixels: tan(sunSize) / sunPixels */
     #sunCell;
-    /** the colours' uniforms (setLook), the glow's exponent */
-    #zenith;
-    #horizon;
-    #sunColor;
-    #sunGlow;
-    #sunLow;
-    #moonColor;
+    /** the Sky block's buffer (binding SKY_BINDING) and its contents (sky.frag, std140): the sun and the moon (dir,
+     * glow, u, shows, v, color: 16 floats each), sky_zenith and stars, sky_horizon and sun_low (4 each), star_frame (3
+     * rows, 4 each) */
+    #skyBuffer;
+    #skyData = new Float32Array(SKY_FLOATS);
     /** the stars' cube map (texture unit STAR_UNIT); the twinkle's time uniform */
     #starMap;
     #time;
-    #starFrame;
-    #stars;
-    #moonGlow;
-    #moonGlowExponent;
-    #glowExponent;
     /** #setBody's vectors: towards it, the two axes across it */
     #dir = new FVec3(0, 0, 0);
     #u = new FVec3(0, 0, 0);
@@ -60,29 +51,31 @@ export class SkyRenderer {
         this.#up = program.getUniformLocation("sky_up");
         this.#scaleX = Math.tan(fieldOfView / 2) * aspect;
         this.#scaleY = Math.tan(fieldOfView / 2);
-        const axes = (name) => ({ dir: program.getUniformLocation(`${name}_dir`), u: program.getUniformLocation(`${name}_u`), v: program.getUniformLocation(`${name}_v`) });
-        this.#sunAxes = axes("sun");
-        this.#moonAxes = axes("moon");
-
         const s = Settings.sky;
-        program.use();
-        gl.uniform1f(program.getUniformLocation("sky_height"), s.gradientHeight);
-        gl.uniform1f(program.getUniformLocation("sun_radius_sq"), s.sunPixels * s.sunPixels);
-        this.#zenith = program.getUniformLocation("sky_zenith");
-        this.#horizon = program.getUniformLocation("sky_horizon");
-        this.#sunColor = program.getUniformLocation("sun_color");
-        this.#sunGlow = program.getUniformLocation("sun_glow");
-        this.#sunLow = program.getUniformLocation("sun_low");
-        this.#moonColor = program.getUniformLocation("moon_color");
-        this.#starFrame = program.getUniformLocation("star_frame");
-        this.#stars = program.getUniformLocation("stars");
-        this.#moonGlow = program.getUniformLocation("moon_glow");
-        this.#moonGlowExponent = tenPercentExponent(s.moonGlowSize);
-        // the moon's radius in the sun's pixels, squared
-        const moonRadius = s.sunPixels * Math.tan(s.moonSize * Math.PI / 180) / Math.tan(s.sunSize * Math.PI / 180);
-        gl.uniform1f(program.getUniformLocation("moon_radius_sq"), moonRadius * moonRadius);
-        this.#glowExponent = tenPercentExponent(s.sunGlowSize);
         this.#sunCell = Math.tan(s.sunSize * Math.PI / 180) / s.sunPixels;
+
+        // the Sky block: its layout checked against the shader's (std140: what setLook writes)
+        const block = gl.getUniformBlockIndex(program.program, "Sky");
+        const size = gl.getActiveUniformBlockParameter(program.program, block, gl.UNIFORM_BLOCK_DATA_SIZE);
+        const layout = { "sun.glow": 3, "sun.shows": 7, "sun.v": 8, "sun.color": 12, "moon.dir": 16, sky_zenith: 32, stars: 35, sky_horizon: 36, sun_low: 39, star_frame: 40 };
+        const names = Object.keys(layout), expected = Object.values(layout);
+        const indices = gl.getUniformIndices(program.program, names);
+        const active = indices.filter(i => i !== gl.INVALID_INDEX);
+        const offsets = active.length > 0 ? gl.getActiveUniforms(program.program, active, gl.UNIFORM_OFFSET) : [];
+        let k = 0;
+        indices.forEach((index, i) => {
+            if (index !== gl.INVALID_INDEX && offsets[k++] !== expected[i] * 4)
+                throw new Error(`sky.frag: the Sky block's ${names[i]} at ${offsets[k - 1]}, not ${expected[i] * 4}`);
+        });
+        if (size !== SKY_FLOATS * 4)
+            throw new Error(`sky.frag: the Sky block is ${size} bytes, not ${SKY_FLOATS * 4}`);
+        gl.uniformBlockBinding(program.program, block, SKY_BINDING);
+        this.#skyBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.UNIFORM_BUFFER, this.#skyBuffer);
+        gl.bufferData(gl.UNIFORM_BUFFER, this.#skyData.byteLength, gl.DYNAMIC_DRAW);
+        gl.bindBufferBase(gl.UNIFORM_BUFFER, SKY_BINDING, this.#skyBuffer);
+
+        program.use();
         // the stars' texture only with them (Settings.sky.stars.enabled)
         gl.uniform1i(program.getUniformLocation("star_map"), STAR_UNIT);
         // null without STAR_TWINKLE: setting it does nothing
@@ -91,13 +84,36 @@ export class SkyRenderer {
     }
 
     /**
-     * A body's direction and the two axes across it (its pixel grid, on the plane facing it, scaled to the sun's pixel
-     * size: sky.frag draws the discs from them).
-     * @param {number[]} dir towards it, unit length
-     * @param {{dir: WebGLUniformLocation, u: WebGLUniformLocation, v: WebGLUniformLocation}} locations
+     * The sky program's variant and values (withDefines): the sun, the moon (Settings.sky.drawSun, drawMoon), the stars
+     * and their twinkle (Settings.sky.stars: enabled, twinkle.enabled) compiled in only when on; the sizes: the
+     * gradient's height, the discs' radii, the glows' exponents.
      */
-    #setBody(dir, locations) {
-        const gl = this.#gl, u = this.#u, v = this.#v, d = this.#dir;
+    static defines() {
+        const sky = Settings.sky, stars = sky.stars, twinkle = stars.twinkle;
+        // the moon's radius in the sun's pixels
+        const moonRadius = sky.sunPixels * Math.tan(sky.moonSize * Math.PI / 180) / Math.tan(sky.sunSize * Math.PI / 180);
+        const defines = {
+            SKY_SUN: sky.drawSun || undefined, SKY_MOON: sky.drawMoon || undefined, SKY_STARS: stars.enabled || undefined,
+            SKY_HEIGHT: sky.gradientHeight, SUN_RADIUS_SQ: sky.sunPixels * sky.sunPixels, MOON_RADIUS_SQ: moonRadius * moonRadius,
+            SUN_GLOW_EXPONENT: tenPercentExponent(sky.sunGlowSize), MOON_GLOW_EXPONENT: tenPercentExponent(sky.moonGlowSize)
+        };
+        if (!stars.enabled || !twinkle.enabled)
+            return defines;
+        return { ...defines, STAR_TWINKLE: true, STAR_TWINKLE_AMOUNT: twinkle.amount, STAR_TWINKLE_SPEED: twinkle.speed };
+    }
+
+    /**
+     * A body into the Sky block's data at float `at`: its direction, its glow's strength, the two axes across it (its
+     * pixel grid, on the plane facing it, scaled to the sun's pixel size: sky.frag draws the discs from them), how much
+     * its disc shows, its colour.
+     * @param {number} at
+     * @param {ArrayLike<number>} dir towards it, unit length
+     * @param {ArrayLike<number>} color rgb
+     * @param {number} glow
+     * @param {number} shows
+     */
+    #setBody(at, dir, color, glow, shows) {
+        const data = this.#skyData, u = this.#u, v = this.#v, d = this.#dir;
         d.set(dir[0], dir[1], dir[2]);
         // one axis horizontal, unless it's straight up or down
         u.set(-d.y, d.x, 0);
@@ -108,30 +124,33 @@ export class SkyRenderer {
         const scale = 1 / this.#sunCell;
         u.mulByScalarInPlace(scale);
         v.mulByScalarInPlace(scale);
-        gl.uniform3fv(locations.dir, d.values);
-        gl.uniform3fv(locations.u, u.values);
-        gl.uniform3fv(locations.v, v.values);
+        data.set(d.values, at);
+        data[at + 3] = glow;
+        data.set(u.values, at + 4);
+        data[at + 7] = shows;
+        data.set(v.values, at + 8);
+        data.set(color, at + 12);
     }
 
     /**
-     * The sun and the moon, the sky's colours, their colours and glows, the stars; leaves the sky program in use.
+     * The sun and the moon, the sky's colours, their colours and glows, the stars: the Sky block, in one upload.
+     * Leaves the Sky buffer bound to UNIFORM_BUFFER.
      * @param {import("../sun.js").DayCycle} look
      */
     setLook(look) {
-        const gl = this.#gl;
-        this.#program.use();
-        this.#setBody(look.sunDir, this.#sunAxes);
-        this.#setBody(look.moonDir, this.#moonAxes);
-        gl.uniform3fv(this.#zenith, look.zenith);
-        gl.uniform3fv(this.#horizon, look.horizon);
-        gl.uniform3fv(this.#sunColor, look.sunColor);
-        gl.uniform2f(this.#sunGlow, look.glow, this.#glowExponent);
-        gl.uniform1f(this.#sunLow, look.lowGlow);
-        gl.uniform4fv(this.#moonColor, look.moon);
-        // transposed: the three directions as rows, star_frame * dir in the shader
-        gl.uniformMatrix3fv(this.#starFrame, true, look.starFrame);
-        gl.uniform1f(this.#stars, look.stars);
-        gl.uniform2f(this.#moonGlow, look.moonGlow, this.#moonGlowExponent);
+        const gl = this.#gl, data = this.#skyData;
+        this.#setBody(0, look.sunDir, look.sunColor, look.glow, 1);
+        this.#setBody(16, look.moonDir, look.moon.subarray(0, 3), look.moonGlow, look.moon[3]);
+        data.set(look.zenith, 32);
+        data[35] = look.stars;
+        data.set(look.horizon, 36);
+        data[39] = look.lowGlow;
+        // row_major: the three directions as rows, star_frame * dir in the shader
+        const frame = look.starFrame;
+        for (let row = 0; row < 3; row++)
+            data.set(frame.subarray(row * 3, row * 3 + 3), 40 + row * 4);
+        gl.bindBuffer(gl.UNIFORM_BUFFER, this.#skyBuffer);
+        gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data);
     }
 
     /**
@@ -164,6 +183,9 @@ export class SkyRenderer {
 
 /** the stars' texture unit (0: the blocks, 1: the scene's depth for the water) */
 const STAR_UNIT = 2;
+/** the Sky block's binding (0: Camera, 1: Fog), its size in floats */
+const SKY_BINDING = 2;
+const SKY_FLOATS = 52;
 
 /**
  * The stars: a cube map, a texel each (square, size degrees across at a face's centre), share of the texels a star:
