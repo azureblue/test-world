@@ -55,6 +55,31 @@
             "waterlogs": true,
             "supports": true,
             "collision": [[6, 6, 0, 10, 10, 16]]
+        },
+        "fence_gate": {
+            "parts": [
+                { "elements": [
+                    { "from": [0, 7, 5], "to": [2, 9, 16], "faces": { "all": { "texture": "#" } } },
+                    { "from": [14, 7, 5], "to": [16, 9, 16], "faces": { "all": { "texture": "#" } } }] },
+                { "state": "closed", "elements": [
+                    { "from": [6, 7, 6], "to": [8, 9, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [8, 7, 6], "to": [10, 9, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [2, 7, 6], "to": [6, 9, 9], "faces": { "all": { "texture": "#" } } },
+                    { "from": [2, 7, 12], "to": [6, 9, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [10, 7, 6], "to": [14, 9, 9], "faces": { "all": { "texture": "#" } } },
+                    { "from": [10, 7, 12], "to": [14, 9, 15], "faces": { "all": { "texture": "#" } } }] },
+                { "state": "open", "elements": [
+                    { "from": [0, 1, 6], "to": [2, 3, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [0, 3, 6], "to": [2, 7, 9], "faces": { "all": { "texture": "#" } } },
+                    { "from": [0, 3, 12], "to": [2, 7, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [14, 1, 6], "to": [16, 3, 15], "faces": { "all": { "texture": "#" } } },
+                    { "from": [14, 3, 6], "to": [16, 7, 9], "faces": { "all": { "texture": "#" } } },
+                    { "from": [14, 3, 12], "to": [16, 7, 15], "faces": { "all": { "texture": "#" } } }] }
+            ],
+            "toggles": true,
+            "connects": "fence",
+            "waterlogs": true,
+            "collision": [[0, 7, 0, 16, 9, 16]]
         }
     },
     "blocks": [
@@ -87,6 +112,9 @@
         { "id": 131, "name": "FENCE", "model": "fence", "textures": "planks" },
         { "id": 132, "name": "BIRCH_FENCE", "model": "fence", "textures": "birch_planks" },
         { "id": 133, "name": "SPRUCE_FENCE", "model": "fence", "textures": "spruce_planks" },
+        { "id": 140, "name": "FENCE_GATE", "model": "fence_gate", "textures": "planks", "orient": "horizontal", "state": { "open": 2 } },
+        { "id": 141, "name": "BIRCH_FENCE_GATE", "model": "fence_gate", "textures": "birch_planks", "orient": "horizontal", "state": { "open": 2 } },
+        { "id": 142, "name": "SPRUCE_FENCE_GATE", "model": "fence_gate", "textures": "spruce_planks", "orient": "horizontal", "state": { "open": 2 } },
         { "id": 134, "name": "ROCK_FENCE", "model": "fence", "textures": "rock" },
         { "id": 200, "name": "DEBUG", "model": "cube", "textures": "debug" },
         { "id": 255, "name": "CHUNK_EDGE", "model": "none" }

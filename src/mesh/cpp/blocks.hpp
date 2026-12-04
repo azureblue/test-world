@@ -26,12 +26,13 @@ struct block_table_t {
 };
 inline block_table_t block_table;
 
-// A block value's bits (src/blocks.js): 31 a solid cube, 30 liquid (water, a plant or a shaped block in water), 29 a
-// plant (x-quads; on a shaped block its water's flowing bit), 28 a shaped block, 27 flowing water, 24..26 the water's
-// height, 20..27 a shaped block's octants (it has no water height: they share its bits)
-constexpr uint SOLID_BIT = 31, LIQUID_BIT = 30, X_QUADS_BIT = 29, SHAPED_BIT = 28, FLOWING_BIT = 27;
-constexpr uint BLOCK_HEIGHT_SHIFT = 24, OCTANTS_SHIFT = 20;
-// a cube's facing (bits 20..22, free on blocks that aren't shaped or liquid: src/blocks.js, docs/proposals/block-models.md):
+// A block value's bits (src/blocks.js, docs/proposals/block-state.md): 31 a solid cube, 30 liquid (water, a plant, a
+// model or a shaped block in water), 29 a plant (x-quads), 28 a shaped block, 20..27 the state (the block's properties
+// from 20 up: a cube's facing first; with water its height in 25..27; a shaped block's octants, its water then always
+// full), 15 flowing water, 14 cutout, 0..9 the id
+constexpr uint SOLID_BIT = 31, LIQUID_BIT = 30, X_QUADS_BIT = 29, SHAPED_BIT = 28, FLOWING_BIT = 15;
+constexpr uint BLOCK_HEIGHT_SHIFT = 25, OCTANTS_SHIFT = 20;
+// a cube's facing (bits 20..22: the first of its state's properties, src/blocks.js, docs/proposals/block-state.md):
 // where its top points, a Direction (0 up: as defined)
 constexpr uint FACING_SHIFT = 20;
 // a block's height in 1/8 of a block (water levels), 0 in the bits meaning full
@@ -93,9 +94,9 @@ static inline uint block_height(uint block) {
     return height == 0 ? BLOCK_HEIGHT_FULL : height;
 }
 
-// whether a block's water is flowing (not a source): bit 27, a shaped block's bit 29
+// whether a block's water is flowing (not a source)
 static inline bool is_flowing_water(uint block) {
-    return (block >> (is_shaped(block) ? X_QUADS_BIT : FLOWING_BIT)) & 1;
+    return (block >> FLOWING_BIT) & 1;
 }
 
 // the octants a block fills: a solid one all, a shaped one its shape's, others none

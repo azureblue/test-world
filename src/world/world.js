@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isShaped, isSolid, isXQuads, modelConnections } from "../blocks.js";
+import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isOpen, isShaped, isSolid, isXQuads, modelConnections } from "../blocks.js";
 import { Chunk, CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK } from "../chunk/chunk.js";
 import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
@@ -134,7 +134,8 @@ export class World {
             } else if (shape !== null) {
                 // a model block: its boxes (turned with it, a fence's arms where it connects), the nearest hit; the
                 // outline round all of them
-                const boxes = shape.boxesAt(blockFacing(block), modelConnections(block, (dx, dy) => this.blockAt(x + dx, y + dy, z)));
+                const connections = modelConnections(block, (dx, dy) => this.blockAt(x + dx, y + dy, z)) & 15;
+                const boxes = shape.boxesAt(blockFacing(block), connections, isOpen(block));
                 const cell = [x, y, z];
                 let hit = null;
                 for (const box of first ? [] : boxes) {

@@ -14,6 +14,9 @@ export class Block {
     #full
     #orient
     #shape
+    /** its state's properties by name: where in the value (bit), how many bits, how many values */
+    /** @type {Map<string, {shift: number, bits: number, values: number}>} */
+    #properties
 
     /**
      * @param {number} id
@@ -26,12 +29,13 @@ export class Block {
      *   Settings.render.cutoutLeaves: its faces are alpha tested, and it doesn't hide the faces next to it
      * @param {number} light the block light it gives, 0..15 (docs/proposals/lighting.md)
      * @param {string | null} full a shaped block's full block: its octants all filled make it (a name in blocks.json)
-     * @param {"none" | "axis" | "face"} orient how it can be turned (blockFacing): "axis" its top along the axis of the
-     *   face it's placed on (trunks lying along x or y); "face" (a model) on the floor or a wall, by the face it's
-     *   placed on
+     * @param {"none" | "axis" | "face" | "horizontal"} orient how it can be turned (blockFacing): "axis" its top along
+     *   the axis of the face it's placed on (trunks lying along x or y); "face" (a model) on the floor or a wall, by the
+     *   face it's placed on; "horizontal" (a model) one of the four sides, the way the player looks (a gate)
      * @param {Model | null} shape a model block's model
+     * @param {Map<string, {shift: number, bits: number, values: number}>} [properties] its state's (blockProperty)
      */
-    constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null, orient = "none", shape = null) {
+    constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null, orient = "none", shape = null, properties = new Map()) {
         this.#id = id;
         this.#name = name;
         this.#model = model;
@@ -41,6 +45,23 @@ export class Block {
         this.#full = full;
         this.#orient = orient;
         this.#shape = shape;
+        this.#properties = properties;
+    }
+
+    /**
+     * A property of its state (blocks.json's "state", "facing" with an orient): where in the block value it is.
+     * @param {string} name
+     */
+    property(name) {
+        const p = this.#properties.get(name);
+        if (p === undefined)
+            throw new Error(`block ${this.#name} has no property "${name}"`);
+        return p;
+    }
+
+    /** its state's properties' names */
+    get properties() {
+        return [...this.#properties.keys()];
     }
 
     get id() {
@@ -87,28 +108,29 @@ export class Block {
     }
 }
 
-// A block value: bit 31 solid cube, bit 30 liquid, bit 29 x-quads (plants), bit 28 shaped (slabs, stairs, ...), bit 27
-// flowing (water that isn't a source, see world/waterFlow.js), bits 24..26 the height in 1/8 of a block (0 meaning full:
-// water levels; see mesh/cpp/blocks.hpp), bit 14 cutout (a cube with cutout textures), bits 0..9 the block id (the
-// meshers' input has the light in bits 10..13 and 16..19). A plant in water (waterlogged) is the plant with the liquid
-// bit, the water level and maybe the flowing bit: it's water for everything that checks isLiquid. A shaped block has no
-// water level: bits 20..27 are the octants it fills (blockOctants). With the liquid bit it's waterlogged: full water in
-// the rest of its cell (blockHeight reads it as full), flowing with bit 29 (a shaped block is never a plant: isXQuads
-// leaves them out). A cube's bits 20..22 are its facing (blockFacing; free on blocks that aren't shaped or liquid).
+// A block value (docs/proposals/block-state.md): bits 0..9 the block id, 14 cutout (a cube with cutout textures), 15
+// flowing (water that isn't a source, see world/waterFlow.js; of anything with water), 20..27 the state, 28 shaped
+// (slabs, stairs, ...), 29 x-quads (plants), 30 liquid, 31 solid cube (the meshers' input has the light in bits 10..13
+// and 16..19: 0 in storage; see mesh/cpp/blocks.hpp). The state: the block's properties from bit 20 up (its facing
+// first: blockFacing, then blocks.json's "state": blockProperty); with the liquid bit the water's level in 25..27 (in
+// 1/8 of a block, 0 meaning full). A plant or a model in water (waterlogged) is itself with the liquid bit, the level
+// and maybe the flowing bit: it's water for everything that checks isLiquid. A shaped block's state is the octants it
+// fills (blockOctants); with the liquid bit it's waterlogged: full water in the rest of its cell (blockHeight reads it
+// as full), no level.
 const SOLID_CUBE_BIT = 31;
 const LIQUID_BIT = 30;
 const X_QUADS = 29;
 const SHAPED_BIT = 28;
-const FLOWING_BIT = 27;
-const HEIGHT_SHIFT = 24;
+const FLOWING_BIT = 15;
+const HEIGHT_SHIFT = 25;
 const OCTANTS_SHIFT = 20;
 const FACING_SHIFT = 20;
 const CUTOUT_BIT = 14;
 /** the water bits of a cell: liquid, flowing, height */
 const WATER_BITS = (1 << LIQUID_BIT) | (1 << FLOWING_BIT) | (0b111 << HEIGHT_SHIFT);
-/** a shaped block's shape bits: its octants */
-const SHAPE_BITS = 0xff << OCTANTS_SHIFT;
-const FACING_BITS = 0b111 << FACING_SHIFT;
+/** the state field (docs/proposals/block-state.md) */
+const STATE_SHIFT = 20;
+const STATE_BITS = 0xff << STATE_SHIFT;
 export const BLOCK_HEIGHT_FULL = 8;
 /** the level of water open to the air above, in 1/8 of a block (the generator's sea surface) */
 export const WATER_SURFACE_LEVEL = 7;
@@ -212,8 +234,10 @@ function loadBlocks() {
         if (def.full !== undefined && def.model !== "slab")
             throw new Error(`blocks.json: block ${def.name}: a full block for a ${def.model}, only slabs have one`);
         const orient = def.orient ?? "none";
-        if (orient !== "none" && orient !== "axis" && orient !== "face")
-            throw new Error(`blocks.json: block ${def.name}: orient "${orient}", "none", "axis" or "face"`);
+        if (!["none", "axis", "face", "horizontal"].includes(orient))
+            throw new Error(`blocks.json: block ${def.name}: orient "${orient}", "none", "axis", "face" or "horizontal"`);
+        if (orient === "horizontal" && shape === null)
+            throw new Error(`blocks.json: block ${def.name}: orient horizontal on a ${def.model}, only models`);
         if (orient === "axis" && def.model !== "cube")
             throw new Error(`blocks.json: block ${def.name}: orient axis on a ${def.model}, only cubes`);
         if (orient === "face" && shape === null)
@@ -229,7 +253,33 @@ function loadBlocks() {
         // the light pass seeds an emitter's light in the open cells next to it (a solid cube) or in its own (a model)
         if (light > 0 && def.model !== "cube" && shape === null)
             throw new Error(`blocks.json: block ${def.name}: light on a ${def.model}, only cubes and models give light`);
-        blocks[def.id] = new Block(def.id, def.name, def.model, textureIds, cutoutTextureIds, light, def.full ?? null, orient, shape);
+        // its state's properties: from bit 20 up, the facing first (the meshers read a cube's there); within 8 bits, 5
+        // for blocks that can stand in water (the water's level above them)
+        const properties = new Map();
+        let next = STATE_SHIFT;
+        const add = (name, values) => {
+            if (!Number.isInteger(values) || values < 2)
+                throw new Error(`blocks.json: block ${def.name}: state ${name}: ${values} values, 2 or more`);
+            const bits = Math.ceil(Math.log2(values));
+            properties.set(name, { shift: next, bits, values });
+            next += bits;
+        };
+        if (orient !== "none")
+            add("facing", 6);
+        if (def.state !== undefined && (def.model === "slab" || def.model === "liquid"))
+            throw new Error(`blocks.json: block ${def.name}: state on a ${def.model}: its state bits are its shape, its water`);
+        for (const [name, values] of Object.entries(def.state ?? {})) {
+            if (name === "facing" || properties.has(name))
+                throw new Error(`blocks.json: block ${def.name}: state ${name} twice (facing comes from orient)`);
+            add(name, values);
+        }
+        if (shape?.toggles && !properties.has("open"))
+            throw new Error(`blocks.json: block ${def.name}: its model ${def.model} opens and closes: "state": { "open": 2 }`);
+        const wet = def.model === "x_quads" || shape?.waterlogs === true;
+        const budget = wet ? HEIGHT_SHIFT - STATE_SHIFT : 8;
+        if (next - STATE_SHIFT > budget)
+            throw new Error(`blocks.json: block ${def.name}: state of ${next - STATE_SHIFT} bits (${[...properties].map(([n, p]) => `${n} ${p.bits}`).join(", ")}), at most ${budget}${wet ? " (it stands in water: the level above them)" : ""}`);
+        blocks[def.id] = new Block(def.id, def.name, def.model, textureIds, cutoutTextureIds, light, def.full ?? null, orient, shape, properties);
     }
     // two halves of a slab make its full block: a cube
     for (const block of blocks)
@@ -311,22 +361,43 @@ export function isSolid(block) {
 }
 
 /**
- * The sides a model block connects to (a fence: to fences and solid cubes), bits by side: front (-y), left (-x), back
- * (+y), right (+x) (models.js SIDES); 0 for blocks that don't connect.
+ * The sides a model block connects to (a fence: to fences, gates and solid cubes), bits 0..3 by side: front (-y), left
+ * (-x), back (+y), right (+x) (models.js SIDES); bits 4..7 those where the neighbour is a model of its group with parts
+ * by connection too (another fence: the part between them drawn once, Model.quads' bridges). A turned model of the
+ * group (a gate) connects only at its ends: on the sides across its facing. 0 for blocks that don't connect.
  * @param {number} block
  * @param {(dx: number, dy: number) => number} neighbour the block next to it that way
  */
 export function modelConnections(block, neighbour) {
-    const group = getBlockById(block)?.shape?.connects ?? null;
+    const model = getBlockById(block)?.shape ?? null;
+    const group = model?.connects ?? null;
     if (group === null)
         return 0;
-    let connections = 0;
+    const arms = model.parts.some(p => p.when !== null);
+    let links = 0;
     for (let side = 0; side < 4; side++) {
         const [dx, dy] = SIDE_STEPS[side], other = neighbour(dx, dy);
-        if (isSolid(other) || (other !== BLOCK_IDS.EMPTY && getBlockById(other)?.shape?.connects === group))
-            connections |= 1 << side;
+        if (isSolid(other)) {
+            links |= 1 << side;
+            continue;
+        }
+        const kind = other === BLOCK_IDS.EMPTY ? undefined : getBlockById(other), m = kind?.shape;
+        if (m?.connects !== group)
+            continue;
+        // a gate facing along y (1, 3) has its ends on the x sides (1, 3), and the other way round
+        if (kind.orient === "horizontal" && ((blockFacing(other) - 1) & 1) === (side & 1))
+            continue;
+        links |= (arms && m.parts.some(p => p.when !== null) ? 0x11 : 0x01) << side;
     }
-    return connections;
+    return links;
+}
+
+/**
+ * A model block's state: 1 open (a gate, Model.toggles: its "open" property), else 0.
+ * @param {number} block
+ */
+export function isOpen(block) {
+    return getBlockById(block)?.shape?.toggles ? blockProperty(block, "open") : 0;
 }
 
 /** modelConnections' sides as steps on the ground */
@@ -338,12 +409,14 @@ export const SIDE_STEPS = [[0, -1], [-1, 0], [0, 1], [1, 0]];
  * @param {number} block
  */
 export function collisionOctants(block) {
-    return blockOctants(block) | (getBlockById(block)?.shape?.collisionOctants ?? 0);
+    const model = getBlockById(block)?.shape;
+    return model ? model.collisionAt(blockFacing(block), isOpen(block)).octants : blockOctants(block);
 }
 
 /** @param {number} block */
 export function collisionAbove(block) {
-    return getBlockById(block)?.shape?.collisionAbove ?? 0;
+    const model = getBlockById(block)?.shape;
+    return model ? model.collisionAt(blockFacing(block), isOpen(block)).above : 0;
 }
 
 export function isSolidInt(block) {
@@ -377,8 +450,6 @@ export function canFlood(block) {
 
 /** water that isn't a source: it stays only as long as its neighbours feed it (world/waterFlow.js) */
 export function isFlowing(block) {
-    if (isShaped(block))
-        return isLiquid(block) && (block >>> X_QUADS & 1) !== 0;
     return (block >>> FLOWING_BIT & 1) !== 0;
 }
 
@@ -407,7 +478,7 @@ export function isSource(block) {
  */
 export function flooded(block, level, flowing = false) {
     if (isShaped(block))
-        return ((block & ~(1 << X_QUADS)) | 1 << LIQUID_BIT | (flowing ? 1 << X_QUADS : 0)) >>> 0;
+        return ((block & ~(1 << FLOWING_BIT)) | 1 << LIQUID_BIT | (flowing ? 1 << FLOWING_BIT : 0)) >>> 0;
     const water = standsInWater(block) ? (block & ~WATER_BITS) | (1 << LIQUID_BIT) : BLOCK_IDS.WATER;
     return withHeight(flowing ? water | (1 << FLOWING_BIT) : water, level);
 }
@@ -420,7 +491,7 @@ export function flooded(block, level, flowing = false) {
  */
 export function drained(block) {
     if (isShaped(block))
-        return (block & ~(1 << LIQUID_BIT | 1 << X_QUADS)) >>> 0;
+        return (block & ~(1 << LIQUID_BIT | 1 << FLOWING_BIT)) >>> 0;
     return standsInWater(block) ? (block & ~WATER_BITS) >>> 0 : BLOCK_IDS.EMPTY;
 }
 
@@ -582,8 +653,38 @@ export function withShape(block, octants) {
  * 3 back +y, 4 right +x, 5 down); its faces show the faces turned there (mesh/cpp/common.hpp: oriented_faces).
  * @param {number} block
  */
+/**
+ * A property of a block's state (blocks.json's "state"; "facing" with an orient), 0..its values - 1.
+ * @param {number} block
+ * @param {string} name
+ */
+export function blockProperty(block, name) {
+    const { shift, bits } = getBlockById(block).property(name);
+    return block >>> shift & ((1 << bits) - 1);
+}
+
+/**
+ * The block with a property of its state set.
+ * @param {number} block
+ * @param {string} name
+ * @param {number} value 0..its values - 1
+ * @returns {number} unsigned
+ */
+export function withProperty(block, name, value) {
+    const { shift, bits, values } = getBlockById(block).property(name);
+    if (!Number.isInteger(value) || value < 0 || value >= values)
+        throw new Error(`${getBlockById(block).name}: ${name} ${value}, 0..${values - 1}`);
+    const mask = ((1 << bits) - 1) << shift;
+    return ((block & ~mask) | value << shift) >>> 0;
+}
+
+/**
+ * Its facing (bits 20..22, the first property of a block with an orient: docs/proposals/block-models.md), 0 for a block
+ * that doesn't turn (those bits are its other properties then).
+ * @param {number} block
+ */
 export function blockFacing(block) {
-    return block >>> FACING_SHIFT & 0b111;
+    return getBlockById(block)?.orient === "none" ? 0 : block >>> FACING_SHIFT & 0b111;
 }
 
 /**
@@ -657,14 +758,13 @@ export function getBlockById(id) {
 }
 
 /**
- * The bits of a block value that are its state, not given by its kind in blocks.json: the water bits (liquid for a
- * plant or a model in water, flowing, the level), a turned block's facing (a trunk on its side, a torch on a wall), a
- * shaped block's shape and its water (waterlogged). A block value is its kind's value (BLOCK_IDS) with these
- * (save/chunkCodec.js).
+ * The bits of a block value that are its state, not given by its kind in blocks.json: the state field (its
+ * properties, its facing; a shaped block's shape; the water's level) and its water (liquid for a plant, a model or a
+ * shape in water, flowing). A block value is its kind's value (BLOCK_IDS) with these (save/chunkCodec.js).
  * @param {number} block
  */
 export function blockState(block) {
-    return (block & (isShaped(block) ? SHAPE_BITS | 1 << LIQUID_BIT | 1 << X_QUADS : WATER_BITS | FACING_BITS)) >>> 0;
+    return (block & (STATE_BITS | 1 << LIQUID_BIT | 1 << FLOWING_BIT)) >>> 0;
 }
 
 /**

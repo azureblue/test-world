@@ -1,7 +1,7 @@
 import {
-    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, faceFacing, FULL_OCTANTS, flooded, getBlockById,
-    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, standsInWater, WATER_SURFACE_LEVEL,
-    withFacing, withHeight, withShape
+    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, blockProperty, faceFacing, FULL_OCTANTS, flooded, getBlockById,
+    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, SIDE_STEPS, standsInWater, WATER_SURFACE_LEVEL,
+    withFacing, withHeight, withProperty, withShape
 } from "./blocks.js";
 import { ItemBar } from "./itemBar.js";
 import { Player } from "./player.js";
@@ -83,12 +83,16 @@ export class BlockInteraction {
         return true;
     }
 
-    /** Places the item bar's block on the face looked at. */
+    /** Uses the block looked at if it can be used (a gate: opens or closes), else places the item bar's block on it. */
     placeBlock() {
         const t = this.#target;
         if (t === null || (t.nx === 0 && t.ny === 0 && t.nz === 0))
             return; // nothing looked at, or the camera is inside the block (no face was hit)
         const world = this.#world;
+        if (getBlockById(t.block)?.shape?.toggles) {
+            world.setBlock(t.x, t.y, t.z, this.#toggled(t));
+            return;
+        }
         const placed = this.#itemBar.block;
         if (placed === BLOCK_IDS.EMPTY)
             return; // an empty slot
@@ -119,17 +123,40 @@ export class BlockInteraction {
         if (!this.#fitsPlayer(px, py, pz))
             return;
         let block = placed;
+        const orient = getBlockById(placed).orient;
+        if (orient === "axis") {
+            // a trunk lies along the axis of the face it's placed on
+            block = withFacing(placed, axisFacing(to.normal));
+        } else if (orient === "horizontal") {
+            // a gate across the way the player looks, opening away from them
+            const d = this.#direction;
+            block = withFacing(placed, Math.abs(d.x) > Math.abs(d.y) ? (d.x > 0 ? 4 : 2) : (d.y > 0 ? 3 : 1));
+        }
         if (isLiquid(placed)) {
             // placed water gets the level water has there: full under other water, the surface level otherwise
             block = withHeight(placed, isLiquid(world.blockAt(px, py, pz + 1)) ? BLOCK_HEIGHT_FULL : WATER_SURFACE_LEVEL);
         } else if (standsInWater(placed) && isLiquid(cell)) {
             // a plant, a fence placed into water stays in it
-            block = flooded(placed, blockHeight(cell), isFlowing(cell));
-        } else if (getBlockById(placed).orient === "axis") {
-            // a trunk lies along the axis of the face it's placed on
-            block = withFacing(placed, axisFacing(to.normal));
+            block = flooded(block, blockHeight(cell), isFlowing(cell));
         }
         world.setBlock(px, py, pz, block);
+    }
+
+    /**
+     * A gate (Model.toggles) opened or closed: opening, it swings away from the player (turned round if they're on the
+     * side it opens to).
+     * @param {{x: number, y: number, z: number, block: number}} t the target
+     */
+    #toggled(t) {
+        const open = blockProperty(t.block, "open");
+        let block = withProperty(t.block, "open", 1 - open);
+        const facing = blockFacing(t.block);
+        if (open === 0 && facing >= 1 && facing <= 4) {
+            const [dx, dy] = SIDE_STEPS[facing - 1];
+            if ((this.#eye.x - t.x - 0.5) * dx + (this.#eye.y - t.y - 0.5) * dy > 0)
+                block = withFacing(block, (facing + 1) % 4 + 1);
+        }
+        return block;
     }
 
     /** a shaped block placed into a cell: waterlogged if there's water in it, flowing if that was flowing water */

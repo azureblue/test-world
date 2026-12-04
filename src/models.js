@@ -27,8 +27,9 @@ export const OWN_TEXTURE = "#";
 /**
  * A quad of a model: its direction (0..5), texture layer, 4 corners (x, y, z in sixteenths of the cell, in the order
  * v0, along W, along W and H, along H) and their texture coordinates (u, v in sixteenths of the texture, v up: the
- * image's top row at 16).
- * @typedef {{dir: number, texture: number, corners: number[][], uv: number[][]}} ModelQuad
+ * image's top row at 16), whether it's of a part by connection (an arm: its end where it connects meets the
+ * neighbour's).
+ * @typedef {{dir: number, texture: number, corners: number[][], uv: number[][], arm: boolean}} ModelQuad
  */
 
 /**
@@ -73,22 +74,20 @@ function covers(other, element, dir) {
     return [0, 1, 2].every(a => a === axis || (other.from[a] <= element.from[a] && other.to[a] >= element.to[a]));
 }
 
-/** the box around elements: [x0, y0, z0, x1, y1, z1] in sixteenths */
-function bounds(elements) {
-    return [0, 1, 2].map(a => Math.min(...elements.map(e => e.from[a])))
-        .concat([0, 1, 2].map(a => Math.max(...elements.map(e => e.to[a]))));
-}
-
 /**
- * A model from blocks.json, checked: its parts (boxes, some drawn only when it connects that way) with their faces'
- * textures (as layers).
+ * A model from blocks.json, checked: its parts (boxes, some drawn only when it connects that way, or in one state: a
+ * gate open or closed) with their faces' textures (as layers). Turned by its block's facing: on a wall (offset, a torch)
+ * or, without a wall, a quarter turn per side (as given for facing 1, front: a gate).
  */
 export class Model {
     /** @type {string} */
     name;
-    /** its parts: elements, the part's box (the ray cast's, the outline's), the side it's for (null: always) */
-    /** @type {{elements: ModelElement[], box: number[], when: number | null}[]} */
+    /** its parts: elements, the part's boxes (the ray cast's, the outline's: its box, or each element's), the side
+     * it's for (null: always), the state it's for (open 1, closed 0; null: both) */
+    /** @type {{elements: ModelElement[], boxes: number[][], when: number | null, open: number | null}[]} */
     parts;
+    /** whether using it (the right button) opens and closes it (a gate): its block's "open" property */
+    toggles;
     /** a part given for one side is turned for the other three (a fence's arm) */
     turnParts;
     /** the group it connects to (with solid cubes): blocks of models with the same; null: it doesn't */
@@ -104,11 +103,11 @@ export class Model {
     waterlogs;
     /** whether a torch can stand on its top (a fence post), as on a solid block */
     supports;
-    /** what the player bumps into, as half blocks (the player collides with half-block cells: the octants any of the
-     * collision boxes reaches into, ox | oy << 1 | oz << 2): of its own cell, of the cell above (a fence 1.5 high) */
-    collisionOctants = 0;
-    collisionAbove = 0;
-    /** quads and boxes by facing and connections, built on first use */
+    /** the collision boxes, closed and open (sixteenths, z up to 32: into the cell above) */
+    #collision;
+    /** collisionAt's half blocks by open << 3 | facing, made on first use */
+    #collisionAt = [];
+    /** quads and boxes by facing, connections (and bridges) and state, built on first use */
     #quads = new Map();
     #boxes = new Map();
 
@@ -165,8 +164,12 @@ export class Model {
             const when = p.when === undefined ? null : SIDES.indexOf(p.when);
             if (when === -1)
                 fail(`${where}: when "${p.when}", one of ${SIDES.join(", ")}`);
+            const open = p.state === undefined ? null : ["closed", "open"].indexOf(p.state);
+            if (open === -1)
+                fail(`${where}: state "${p.state}", "open" or "closed"`);
             const elements = p.elements.map((e, i) => element(e, i, where));
-            return { elements, box: p.box === undefined ? bounds(elements) : box(p.box, `${where} box`.trim()), when };
+            const boxes = p.box === undefined ? elements.map(e => [...e.from, ...e.to]) : [box(p.box, `${where} box`.trim())];
+            return { elements, boxes, when, open };
         });
         if (def.box !== undefined && def.parts !== undefined)
             fail("box: give each part its own");
@@ -176,6 +179,9 @@ export class Model {
             fail(`connects ${JSON.stringify(this.connects)}: a group's name`);
         if (this.parts.some(p => p.when !== null) && this.connects === null)
             fail("parts by connection (when) without connects");
+        this.toggles = def.toggles ?? false;
+        if (this.parts.some(p => p.open !== null) && !this.toggles)
+            fail("parts by state (open, closed) without toggles");
 
         this.wall = def.wall ?? null;
         if (this.wall !== null)
@@ -185,18 +191,15 @@ export class Model {
         this.icon = def.icon ?? "model";
         if (this.icon !== "model" && this.icon !== "flat")
             fail(`icon "${this.icon}": "model" or "flat"`);
-        // the half blocks the collision boxes reach into, of the cell and the one above (up to 32 sixteenths high)
-        for (const [i, c] of (def.collision ?? []).entries()) {
+        // what the player bumps into: closed (collision), open (openCollision: none by default)
+        const collision = (list, what) => (list ?? []).map((c, i) => {
             if (!Array.isArray(c) || c.length !== 6 || c.some((v, a) => !Number.isInteger(v) || v < 0 || v > (a % 3 === 2 ? 32 : 16)) || c[0] >= c[3] || c[1] >= c[4] || c[2] >= c[5])
-                fail(`collision box ${i} ${JSON.stringify(c)}: [x0, y0, z0, x1, y1, z1] in whole sixteenths, z up to 32`);
-            for (let o = 0; o < 16; o++) {
-                const lo = [o & 1, o >> 1 & 1, o >> 2].map(h => h * 8), into = [0, 1, 2].every(a => c[a] < lo[a] + 8 && c[a + 3] > lo[a]);
-                if (into && o < 8)
-                    this.collisionOctants |= 1 << o;
-                else if (into)
-                    this.collisionAbove |= 1 << (o - 8);
-            }
-        }
+                fail(`${what} box ${i} ${JSON.stringify(c)}: [x0, y0, z0, x1, y1, z1] in whole sixteenths, z up to 32`);
+            return c;
+        });
+        this.#collision = [collision(def.collision, "collision"), collision(def.openCollision, "openCollision")];
+        if (def.openCollision !== undefined && !this.toggles)
+            fail("openCollision without toggles");
         const first = this.parts.flatMap(p => p.elements).find(e => e.faces.length > 0);
         if (first === undefined)
             fail("no faces");
@@ -207,6 +210,41 @@ export class Model {
     static usesOwnTexture(def) {
         const parts = def.parts ?? [{ elements: def.elements ?? [] }];
         return parts.some(p => (p.elements ?? []).some(e => Object.values(e.faces ?? {}).some(f => f.texture === OWN_TEXTURE)));
+    }
+
+    /**
+     * What the player bumps into, as half blocks (the player collides with half-block cells: the octants any of the
+     * collision boxes, turned with it, reaches into, ox | oy << 1 | oz << 2): of its own cell, of the cell above (up to
+     * 32 sixteenths high).
+     * @param {number} facing
+     * @param {number} open its state (1 open: openCollision)
+     * @returns {{octants: number, above: number}}
+     */
+    collisionAt(facing, open) {
+        const key = open << 3 | facing;
+        let c = this.#collisionAt[key];
+        if (c === undefined) {
+            c = { octants: 0, above: 0 };
+            for (const b of this.#collision[open]) {
+                const turned = this.#turned({ from: b.slice(0, 3), to: b.slice(3), faces: [] }, facing);
+                for (let o = 0; o < 16; o++) {
+                    const lo = [o & 1, o >> 1 & 1, o >> 2].map(h => h * 8);
+                    if ([0, 1, 2].every(a => turned.from[a] < lo[a] + 8 && turned.to[a] > lo[a]))
+                        o < 8 ? c.octants |= 1 << o : c.above |= 1 << (o - 8);
+                }
+            }
+            this.#collisionAt[key] = c;
+        }
+        return c;
+    }
+
+    /** a box turned by a facing: a quarter turn per side from front (1) for a model without a wall, else as it is */
+    #turned(e, facing) {
+        if (this.wall !== null || facing < 1 || facing > 4)
+            return e;
+        for (let k = facing - 1; k > 0; k--)
+            e = turnElement(e);
+        return e;
     }
 
     /**
@@ -228,13 +266,21 @@ export class Model {
      *   is drawn once for the two, by the block on the -x or -y side, across both cells (BRIDGE_SIDES: stretched to the
      *   neighbour's matching part, its end left out); for the other two sides by the neighbour, so not here. Only for
      *   the mesh: the ray cast's boxes stay each block's own.
-     * @returns {{elements: ModelElement[], box: number[]}[]}
+     * @param {number} [facing] the parts that aren't by connection turned by it (#turned)
+     * @param {number} [open] its state: the parts for the other one left out
+     * @returns {{elements: ModelElement[], boxes: number[][]}[]}
      */
-    #partsFor(connections, bridges = 0) {
+    #partsFor(connections, bridges = 0, facing = 0, open = 0) {
         const parts = [];
+        const asElement = b => ({ from: b.slice(0, 3), to: b.slice(3), faces: [] });
         for (const part of this.parts) {
+            if (part.open !== null && part.open !== open)
+                continue;
             if (part.when === null) {
-                parts.push(part);
+                parts.push({
+                    elements: part.elements.map(e => this.#turned(e, facing)),
+                    boxes: part.boxes.map(b => { const t = this.#turned(asElement(b), facing); return [...t.from, ...t.to]; })
+                });
                 continue;
             }
             for (let side = 0; side < 4; side++) {
@@ -244,10 +290,10 @@ export class Model {
                 if (bridge && BRIDGE_SIDES[side] === null)
                     continue;
                 // quarter turns from the side it's given for to this one (front, left, back, right: one turn each)
-                let { elements, box } = part, b = { from: box.slice(0, 3), to: box.slice(3), faces: [] };
+                let { elements } = part, boxes = part.boxes.map(asElement);
                 for (let k = (side - part.when + 4) % 4; k > 0; k--) {
                     elements = elements.map(turnElement);
-                    b = turnElement(b);
+                    boxes = boxes.map(turnElement);
                 }
                 if (bridge) {
                     // on to the neighbour's matching part (as far into its cell as this one reaches from the cell's
@@ -255,32 +301,34 @@ export class Model {
                     const { axis, dir } = BRIDGE_SIDES[side];
                     elements = elements.map(e => ({ ...e, to: e.to.map((c, a) => a === axis ? c + 16 - e.from[a] : c), faces: e.faces.filter(f => f.dir !== dir) }));
                 }
-                parts.push({ elements, box: [...b.from, ...b.to] });
+                parts.push({ elements: elements.map(e => ({ ...e, arm: true })), boxes: boxes.map(b => [...b.from, ...b.to]) });
             }
         }
         return parts;
     }
 
     /**
-     * The boxes the ray cast hits and the outline is drawn round, for a facing and connections, in blocks (0..1 in the
-     * cell, cut to it): [x0, y0, z0, x1, y1, z1] each.
+     * The boxes the ray cast hits and the outline is drawn round, for a facing, connections and state, in blocks (0..1
+     * in the cell, cut to it): [x0, y0, z0, x1, y1, z1] each.
      * @param {number} facing
      * @param {number} [connections]
+     * @param {number} [open]
      * @returns {number[][]}
      */
-    boxesAt(facing, connections = 0) {
-        const key = facing << 4 | connections;
+    boxesAt(facing, connections = 0, open = 0) {
+        const key = open << 8 | facing << 4 | connections;
         let boxes = this.#boxes.get(key);
         if (boxes === undefined) {
             const o = this.offset(facing);
-            boxes = this.#partsFor(connections).map(p => p.box.map((c, i) => Math.min(Math.max(c + o[i % 3], 0), 16) / 16));
+            boxes = this.#partsFor(connections, 0, facing, open).flatMap(p => p.boxes)
+                .map(b => b.map((c, i) => Math.min(Math.max(c + o[i % 3], 0), 16) / 16));
             this.#boxes.set(key, boxes);
         }
         return boxes;
     }
 
     /**
-     * Its elements for a facing and connections (the icon draws them).
+     * Its elements for connections, unturned, closed (the icon draws them).
      * @param {number} connections
      * @returns {ModelElement[]}
      */
@@ -289,24 +337,25 @@ export class Model {
     }
 
     /**
-     * Its quads for a facing (see offset), connections and bridges (#partsFor), built once. A face lying on another of
-     * its boxes (a rail's end on the post) is left out.
+     * Its quads for a facing (#turned, offset), connections and bridges (#partsFor) and state, built once. A face lying
+     * on another of its boxes (a rail's end on the post) is left out.
      * @param {number} facing
      * @param {number} [connections]
      * @param {number} [bridges]
+     * @param {number} [open]
      * @returns {ModelQuad[]}
      */
-    quads(facing, connections = 0, bridges = 0) {
-        const key = facing << 8 | bridges << 4 | connections;
+    quads(facing, connections = 0, bridges = 0, open = 0) {
+        const key = open << 11 | facing << 8 | bridges << 4 | connections;
         let quads = this.#quads.get(key);
         if (quads === undefined)
-            this.#quads.set(key, quads = this.#build(facing, connections, bridges));
+            this.#quads.set(key, quads = this.#build(facing, connections, bridges, open));
         return quads;
     }
 
-    #build(facing, connections, bridges) {
+    #build(facing, connections, bridges, open) {
         const offset = this.offset(facing), quads = [];
-        const elements = this.#partsFor(connections, bridges).flatMap(p => p.elements);
+        const elements = this.#partsFor(connections, bridges, facing, open).flatMap(p => p.elements);
         for (const element of elements) {
             const { from, to, faces } = element;
             const size = from.map((c, a) => to[a] - c);
@@ -334,7 +383,7 @@ export class Model {
                 const moved = corners.map(p => p.map((c, a) => c + offset[a]));
                 if (moved.some(p => p.some(c => c < 0 || c > (bridges !== 0 ? 32 : 16))))
                     throw new Error(`blocks.json: model ${this.name}: facing ${facing} takes it out of its cell`);
-                quads.push({ dir, texture, corners: moved, uv: texCoords });
+                quads.push({ dir, texture, corners: moved, uv: texCoords, arm: element.arm === true });
             }
         }
         return quads;

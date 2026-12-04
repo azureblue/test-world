@@ -1,4 +1,4 @@
-import { blockFacing, getBlockById, isSolid, MAX_BLOCK_ID } from "../blocks.js";
+import { blockFacing, getBlockById, isOpen, isSolid, MAX_BLOCK_ID, modelConnections } from "../blocks.js";
 
 /**
  * The model blocks' mesh (docs/proposals/block-models.md): each model block's quads (models.js, for its facing and
@@ -29,8 +29,6 @@ const NORMAL_POSITIVE = [true, false, false, true, true, false];
 const MODELS = Array.from({ length: MAX_BLOCK_ID }, (_, id) => getBlockById(id)?.shape ?? null);
 /** 1 for the ids of model blocks: the scan's quick test */
 const IS_MODEL = Uint8Array.from(MODELS, m => m !== null ? 1 : 0);
-/** the group a model connects to by id (models.js connects), null: none */
-const CONNECTS = MODELS.map(m => m?.connects ?? null);
 
 /**
  * The model blocks' vertices of a chunk.
@@ -51,11 +49,15 @@ export function meshModels(cells, light) {
                     continue;
                 out ??= [];
                 const lightBits = (light === null ? 0 : light[i]) << 21;
-                const id = block & (MAX_BLOCK_ID - 1), links = connectionsAt(cells, i, CONNECTS[id]), connections = links & 15;
-                for (const q of MODELS[id].quads(blockFacing(block), connections, links >> 4)) {
-                    // on its cell's side against a solid block, or where it connects: hidden
+                const id = block & (MAX_BLOCK_ID - 1), model = MODELS[id];
+                // its connections from its neighbours (blocks.js modelConnections: bits 0..3, the bridges 4..7)
+                const links = model.connects === null ? 0 : modelConnections(block, (dx, dy) => cells[i + dx + dy * SIZE_E]);
+                const connections = links & 15;
+                for (const q of model.quads(blockFacing(block), connections, links >> 4, isOpen(block))) {
+                    // on its cell's side against a solid block, or an arm's end where it connects (meeting the
+                    // neighbour's arm, a gate's post): hidden
                     const axis = NORMAL_AXIS[q.dir], side = NORMAL_POSITIVE[q.dir] ? 16 : 0;
-                    if (q.corners.every(p => p[axis] === side) && (isSolid(cells[i + STEPS[q.dir]]) || (q.dir >= 1 && q.dir <= 4 && connections >> (q.dir - 1) & 1)))
+                    if (q.corners.every(p => p[axis] === side) && (isSolid(cells[i + STEPS[q.dir]]) || (q.arm && q.dir >= 1 && q.dir <= 4 && connections >> (q.dir - 1) & 1)))
                         continue;
                     const word1 = q.texture << 10 | q.dir << 18 | lightBits;
                     for (const k of [0, 1, 2, 0, 2, 3]) {
@@ -68,24 +70,3 @@ export function meshModels(cells, light) {
     return out === null ? null : Uint32Array.from(out);
 }
 
-/**
- * The sides a model block in the input connects to (blocks.js modelConnections, from the cells): bits 0..3 front, left,
- * back, right; bits 4..7 those of them where it's a model of its group (Model.quads' bridges: the part between the two
- * drawn once); 0 for a model that doesn't connect.
- * @param {Uint32Array} cells
- * @param {number} i the block's cell
- * @param {string | null} group its model's connects
- */
-function connectionsAt(cells, i, group) {
-    if (group === null)
-        return 0;
-    let connections = 0;
-    for (let side = 0; side < 4; side++) {
-        const other = cells[i + STEPS[side + 1]];
-        if (isSolid(other))
-            connections |= 1 << side;
-        else if (other !== 0 && CONNECTS[other & (MAX_BLOCK_ID - 1)] === group)
-            connections |= 0x11 << side;
-    }
-    return connections;
-}
