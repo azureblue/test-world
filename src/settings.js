@@ -29,7 +29,11 @@ export const Settings = {
         // loaded chunks are kept until they're this many times the render distance away
         retainDistanceFactor: 2,
         // seconds: a chunk changed in the world worker (edits, flowing water) is sent again at most this often
-        chunkUpdateInterval: 0.1
+        chunkUpdateInterval: 0.1,
+        // slow changes (docs/proposals/entities.md): each tick the world worker looks at the top of this many random
+        // columns within radius blocks of the load center: dirt seeing the sky next to grass grows grass, grass under a
+        // solid block turns to dirt
+        randomTicks: { enabled: true, radius: 48, columnsPerTick: 8 }
     },
 
     render: {
@@ -182,6 +186,15 @@ export const Settings = {
             // terrain (noclip), toggled with controls.toggleNoclip
             collide: true
         }
+    },
+
+    // animals (docs/proposals/entities.md), simulated in the world worker
+    entities: {
+        enabled: true,
+        // the sheep: this many kept within spawnRadius blocks of the load center (a new one on a grass block there),
+        // removed farther than despawnRadius; the body (as the player's: width, height, eyeHeight; walking speed, blocks
+        // per second); eating: the chance of starting to when it stops on grass, seconds head down
+        sheep: { count: 6, spawnRadius: 40, despawnRadius: 96, width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2 }
     },
 
     controls: {

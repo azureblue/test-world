@@ -13,6 +13,7 @@ import { GenericBuffer, Resources, writeVoxelWireframe } from "../utils.js";
 import { PARTICLE_FLOATS, PARTICLE_INSTANCE, Particles } from "../world/particles.js";
 import { World } from "../world/world.js";
 import { MultisampleTarget } from "./multisampleTarget.js";
+import { EntityRenderer } from "./entityRenderer.js";
 import { SkyRenderer } from "./skyRenderer.js";
 
 /**
@@ -149,6 +150,8 @@ export class WorldRenderer {
     #cutoutDistanceSq = Settings.render.cutoutDistance ** 2;
     /** @type {SkyRenderer} */
     #sky;
+    /** @type {EntityRenderer} */
+    #entities;
     /** the particles' vertex array and instance buffer (room for Settings.particles.max), the camera vectors */
     #particles;
 
@@ -205,7 +208,9 @@ export class WorldRenderer {
             waterDepth: await program("water_depth.vert", "water_depth.frag"),
             blockHighlight: await program("blockhighlight.vert", "blockhighlight.frag"),
             particles: await program("particles.vert", "particles.frag"),
-            sky: await program("sky.vert", "sky.frag", SkyRenderer.defines())
+            sky: await program("sky.vert", "sky.frag", SkyRenderer.defines()),
+            // the animals (docs/proposals/entities.md)
+            entities: await program("entity.vert", "entity.frag", { LIGHT_FALLOFF: Settings.light.falloff })
         };
         return new WorldRenderer(gl, programs, textures, camera, msaa, alphaToCoverage);
     }
@@ -224,7 +229,7 @@ export class WorldRenderer {
         this.#camera = camera;
         this.#programs = programs;
         const { cubeSolid, xQuads, water, waterDepth, blockHighlight, models } = programs;
-        this.#faceLightsAt = [cubeSolid, programs.cubeCutout, programs.cubeCutoutFar, xQuads, models]
+        this.#faceLightsAt = [cubeSolid, programs.cubeCutout, programs.cubeCutoutFar, xQuads, models, programs.entities]
             .map(program => [program, program.getUniformLocation("norm_to_light_map")]);
 
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
@@ -289,6 +294,7 @@ export class WorldRenderer {
         this.#nearPlaneReach = cameraSettings.near * Math.hypot(1, Math.tan(fieldOfView / 2), Math.tan(fieldOfView / 2) * aspect);
 
         this.#sky = new SkyRenderer(gl, programs.sky, fieldOfView, aspect);
+        this.#entities = new EntityRenderer(gl, programs.entities);
         this.setDayCycle(dayCycle);
 
         this.#locations.waterColor = water.getUniformLocation("water_color");
@@ -537,6 +543,11 @@ export class WorldRenderer {
         for (const chunk of visibleChunks)
             meshDrawer.drawModels(chunk.mesh);
         this.#texArray.unbindClamped(gl);
+        // the animals: closed boxes, their back faces culled
+        gl.enable(gl.CULL_FACE);
+        this.#entities.draw(world.entities, (x, y, z) => world.lightAt(x, y, z));
+        gl.disable(gl.CULL_FACE);
+        meshDrawer.stats.entities = this.#entities.boxes;
 
         // the depth of what's behind the water, for its shader (copied before the water's own depth is drawn)
         if (this.#waterDepth && !inWater) {

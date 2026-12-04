@@ -1,7 +1,11 @@
 import { BLOCK_HEIGHT_FULL, blockHeight, collisionAbove, collisionOctants, isLiquid } from "./blocks.js";
 import { Settings } from "./settings.js";
 
-/** @typedef {import("./world/world.js").World} World */
+/**
+ * What the body reads of the world: the main thread's World, or the world worker's state (an animal's body).
+ * @typedef {{blockAt: (ix: number, iy: number, iz: number) => number, isLoaded: (ix: number, iy: number, iz: number) => boolean,
+ *   isInWater: (x: number, y: number, z: number) => boolean}} World
+ */
 
 /**
  * What the player wants to do this tick: movement keys as -1..1 axes (relative to where the camera looks) and the
@@ -51,7 +55,8 @@ export class Player {
     noclip;
 
     #world;
-    #settings = Settings.player;
+    /** its sizes and speeds: Settings.player's, or an animal's (Settings.entities: the same fields) */
+    #settings;
     #halfWidth;
     /** set when the box may be inside blocks (start, leaving noclip); it's moved up once its chunk is loaded */
     #needsFreeSpot = true;
@@ -59,9 +64,11 @@ export class Player {
     /**
      * @param {World} world
      * @param {number[]} eyePosition
+     * @param {typeof Settings.player} [settings] its sizes and speeds (an animal's body: entities/)
      */
-    constructor(world, eyePosition) {
+    constructor(world, eyePosition, settings = Settings.player) {
         this.#world = world;
+        this.#settings = settings;
         this.#halfWidth = this.#settings.width / 2;
         this.mode = this.#settings.mode;
         this.noclip = !this.#settings.fly.collide;

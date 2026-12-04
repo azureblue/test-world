@@ -4,6 +4,7 @@ import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
 import { Settings } from "../settings.js";
 import { dayCycle } from "../sun.js";
+import { EntityView } from "../entities/entityView.js";
 import { ChunkEditor } from "./chunkEditor.js";
 import { ChunkManager } from "./chunkManager.js";
 
@@ -19,6 +20,8 @@ import { ChunkManager } from "./chunkManager.js";
 export class World {
     #chunks;
     #editor;
+    /** the animals, as the world worker sends them (docs/proposals/entities.md) */
+    entities = new EntityView();
 
     /**
      * @param {MeshHandler} meshHandler
@@ -26,6 +29,7 @@ export class World {
     constructor(meshHandler) {
         this.#chunks = new ChunkManager(meshHandler, (entry, response) => this.#editor.onChunkData(entry, response));
         this.#editor = new ChunkEditor(this.#chunks, this.#chunks.worldClient, meshHandler);
+        this.#chunks.worldClient.onEntities = (data, tick) => this.entities.onUpdate(data, tick, performance.now());
     }
 
     /** the number of chunks in the render range */
@@ -218,16 +222,25 @@ export class World {
     }
 
     /**
+     * A cell's light as the meshers have it: bits 0..3 the sky darkness (15 - sky light), 4..7 the block light. In chunks
+     * without light (ChunkResponse.light null) or not loaded full sky light and no block light (0), in a dark one's
+     * (ChunkResponse.dark) none (15).
+     */
+    lightAt(ix, iy, iz) {
+        const entry = this.#chunks.getLoaded(ix >> CHUNK_SIZE_BIT_LEN, iy >> CHUNK_SIZE_BIT_LEN, iz >> CHUNK_SIZE_BIT_LEN);
+        // the cell in the light, the chunk with a 1 block border
+        const size = CHUNK_SIZE + 2;
+        return entry?.light == null ? (entry?.dark ? 15 : 0)
+            : entry.light[(((iz & CHUNK_SIZE_MASK) + 1) * size + (iy & CHUNK_SIZE_MASK) + 1) * size + (ix & CHUNK_SIZE_MASK) + 1];
+    }
+
+    /**
      * The brightness of a cell's light, 0..1, as cube_solid.vert works it out (without the faces' shading): in chunks
      * without light (ChunkResponse.light null) or not loaded, full sky light's (its strength now: sun.js) and no block light,
      * in a dark one's (ChunkResponse.dark) none.
      */
     brightnessAt(ix, iy, iz) {
-        const entry = this.#chunks.getLoaded(ix >> CHUNK_SIZE_BIT_LEN, iy >> CHUNK_SIZE_BIT_LEN, iz >> CHUNK_SIZE_BIT_LEN);
-        // the cell in the light, the chunk with a 1 block border; no light: 0, no sky darkness and no block light
-        const size = CHUNK_SIZE + 2;
-        const l = entry?.light == null ? (entry?.dark ? 15 : 0)
-            : entry.light[(((iz & CHUNK_SIZE_MASK) + 1) * size + (iy & CHUNK_SIZE_MASK) + 1) * size + (ix & CHUNK_SIZE_MASK) + 1];
+        const l = this.lightAt(ix, iy, iz);
         const falloff = Settings.light.falloff, sun = dayCycle.skyLight;
         // sky light 0..15 from falloff ^ 7 to 1; block light 0..15 on the lightmap curve, from sky light 0's darkness
         const dark = Math.pow(falloff, 7), r = 1 - (l >> 4) / 15;

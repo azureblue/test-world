@@ -624,6 +624,40 @@ export class WorldSaved extends WorkerMessage {
 }
 
 /**
+ * World worker -> client, after each simulation tick: the entities' state (entities/entities.js: ENTITY_FLOATS each:
+ * id, kind, feet position, yaw, head pitch, what it's doing, its speed); the ones missing are gone.
+ */
+export class EntityUpdate extends WorkerMessage {
+
+    static get type() {
+        return "entity_update";
+    }
+
+    /**
+     * @param {Float64Array} entities
+     * @param {number} tick - The worker's tick it's from.
+     */
+    constructor(entities, tick) {
+        super();
+        this.entities = entities;
+        this.tick = tick;
+    }
+
+    static toMessage(update) {
+        return MessageTransportData.create(EntityUpdate.type, { entities: update.entities, tick: update.tick }, [update.entities.buffer]);
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {EntityUpdate}
+     */
+    static from(message) {
+        checkType(this, message);
+        return new EntityUpdate(message.data.entities, message.data.tick);
+    }
+}
+
+/**
  * Structured clone drops the prototype, so positions arrive as plain objects.
  * @param {{x: number, y: number, z: number}} pos
  * @returns {Vec3}

@@ -7,14 +7,16 @@ import { UIntExtWasmMesher } from "../mesh/uIntWasmMesher.js";
 import { Settings } from "../settings.js";
 import { Ticker } from "../ticker.js";
 import { perfDiff } from "../utils.js";
-import { BLOCK_LIGHT, blockOctants, MAX_BLOCK_ID } from "../blocks.js";
+import { BLOCK_HEIGHT_FULL, BLOCK_LIGHT, blockHeight, blockOctants, isLiquid, MAX_BLOCK_ID } from "../blocks.js";
+import { Entities } from "../entities/entities.js";
+import { RandomTicks } from "../world/randomTicks.js";
 import { pos3ToKey } from "../world/chunkEntry.js";
 import { BLOCK_LIGHT_MARGIN, LIGHT_MARGIN, Lighting } from "../world/lighting.js";
 import { SkyTops } from "../world/skyTops.js";
 import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, WorldSave, WorldSaved } from "./common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, WorldSave, WorldSaved } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
 // The world worker owns the world: the block data (generated, with every edit applied), the simulation (flowing
@@ -119,6 +121,19 @@ class WorldState {
 
     blockAt(ix, iy, iz) {
         return chunkDataLoader.getBlock(ix, iy, iz);
+    }
+
+    /** whether a point is under the water surface (as World.isInWater: an animal's body swims there) */
+    isInWater(x, y, z) {
+        const iz = Math.floor(z);
+        const block = this.blockAt(Math.floor(x), Math.floor(y), iz);
+        return isLiquid(block) && z - iz < blockHeight(block) / BLOCK_HEIGHT_FULL;
+    }
+
+    /** the load center's chunk's middle, in blocks (where the player is, near enough); null until a client sets it */
+    get center() {
+        const c = this.#center;
+        return c === null ? null : { x: (c.x + 0.5) * CHUNK_SIZE, y: (c.y + 0.5) * CHUNK_SIZE, z: (c.z + 0.5) * CHUNK_SIZE };
     }
 
     isLoaded(ix, iy, iz) {
@@ -285,6 +300,7 @@ class ChunkLoadScheduler {
 
     #step() {
         this.#stepScheduled = false;
+        simulate();
         const next = this.#takeNearest();
         if (next !== null) {
             try {
@@ -355,15 +371,45 @@ const saver = store === null ? null : new WorldSaver();
 if (saver !== null && Settings.world.saveInterval > 0)
     setInterval(() => saver.save().catch(err => logger.error(() => `saving failed: ${err}`)), Settings.world.saveInterval * 1000);
 
-// the simulation clock, like the main thread's: ticks of a fixed length, the changed chunks sent after them
+// slow changes at the surface (grass spreading) and the animals (docs/proposals/entities.md)
+const randomTicks = Settings.world.randomTicks.enabled ? new RandomTicks(world, skyTops, Settings.world.randomTicks) : null;
+const entities = Settings.entities.enabled ? new Entities(world, skyTops) : null;
+let entitiesSent = 0;
+
+/** one simulation tick: the water, the random ticks, the entities */
+function tick() {
+    world.water?.tick(ticker.tick);
+    const center = world.center;
+    if (center === null)
+        return;
+    randomTicks?.tick(center);
+    entities?.tick(ticker.tickTime, center);
+}
+
+/** the entities' state to every client (an empty update once after the last one is gone) */
+function sendEntities() {
+    if (entities === null || (entities.size === 0 && entitiesSent === 0))
+        return;
+    entitiesSent = entities.size;
+    for (const client of world.clients.values())
+        EntityUpdate.toMessage(new EntityUpdate(entities.snapshot(), ticker.tick)).post(client.connection.port);
+}
+
+// the simulation clock, like the main thread's: ticks of a fixed length, the changed chunks and the entities sent after
+// them. Run on a timer, and before each chunk the scheduler loads: its steps (messages to itself) would otherwise keep
+// the timer waiting while chunks are queued, the ticks coming in bursts (the animals jerking)
 const ticker = new Ticker(Settings.simulation.tickRate, Settings.simulation.maxTicksPerFrame);
 let lastStep = performance.now();
-setInterval(() => {
+function simulate() {
     const now = performance.now();
-    ticker.advance((now - lastStep) / 1000, () => world.water?.tick(ticker.tick));
+    const before = ticker.tick;
+    ticker.advance((now - lastStep) / 1000, tick);
     lastStep = now;
     world.sendChanged(now);
-}, 1000 / Settings.simulation.tickRate);
+    if (ticker.tick !== before)
+        sendEntities();
+}
+setInterval(simulate, 1000 / Settings.simulation.tickRate);
 
 const workerServer = new WorkerServer(self, workerId, {
 

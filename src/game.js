@@ -317,6 +317,7 @@ export class Game {
         world.update();
         this.interaction.update(camPos, camera.direction);
         this.particles.update(frameTime, world);
+        world.entities.update(now, frameTime);
         if (dayCycle.advance(frameTime))
             this.renderer.setDayCycle(dayCycle);
 

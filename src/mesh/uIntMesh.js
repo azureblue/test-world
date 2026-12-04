@@ -316,6 +316,8 @@ export class DrawStats {
     opaqueCutoutTris = 0;
     /** particles drawn (one instanced draw) */
     particles = 0;
+    /** the animals' boxes drawn (one instanced draw) */
+    entities = 0;
 
     reset() {
         this.solidDraws = 0;
@@ -331,6 +333,7 @@ export class DrawStats {
         this.opaqueCutoutDraws = 0;
         this.opaqueCutoutTris = 0;
         this.particles = 0;
+        this.entities = 0;
     }
 }
 

@@ -2,7 +2,7 @@ import { Vec3 } from "../geom.js";
 import { Logger } from "../logging.js";
 import { settingsParams } from "../settings.js";
 import { Resources } from "../utils.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, MessageTransportData, WorldSave, WorldSaved } from "../worker/common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, WorldSave, WorldSaved } from "../worker/common.js";
 import { WorkerClient } from "../worker/worker.js";
 import { ChunkEntry } from "./chunkEntry.js";
 
@@ -25,6 +25,9 @@ export class WorldClient {
     /** saves asked for and not answered: seq -> what waits for the answer
      * @type {Map<number, {resolve: (chunks: number) => void, reject: (err: Error) => void}>} */
     #saves = new Map();
+    /** gets the entities' updates (EntityUpdate: their state, entities/entities.js; the worker's tick), null: dropped
+     * @type {((entities: Float64Array, tick: number) => void) | null} */
+    onEntities = null;
 
     /**
      * @param {(response: ChunkResponse) => void} onChunk
@@ -43,6 +46,10 @@ export class WorldClient {
             this.#port.onmessage = (message) => {
                 if (WorldSaved.isType(message.data))
                     this.#onSaved(WorldSaved.from(message.data));
+                else if (EntityUpdate.isType(message.data)) {
+                    const update = EntityUpdate.from(message.data);
+                    this.onEntities?.(update.entities, update.tick);
+                }
                 else
                     onChunk(ChunkResponse.from(message.data));
             };
