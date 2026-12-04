@@ -1,4 +1,5 @@
 import definitions from "./blocks.json" with { type: "json" };
+import { loadModels, Model } from "./models.js";
 
 /**
  * A block type, from src/blocks.json (docs/proposals/block-definitions.md).
@@ -12,21 +13,25 @@ export class Block {
     #light
     #full
     #orient
+    #shape
 
     /**
      * @param {number} id
      * @param {string} name
      * @param {string} model "none", "cube" (a solid cube), "liquid", "x_quads" (plants), "slab" (a shaped block: any
-     *   octants, docs/proposals/shaped-blocks.md; the item placing slabs, stairs, corners, octants)
+     *   octants, docs/proposals/shaped-blocks.md; the item placing slabs, stairs, corners, octants), or a model's name
+     *   (blocks.json's "models": its own mesh, docs/proposals/block-models.md)
      * @param {number[]} textureIds texture layers by face: up, front, left, back, right, down (the mesher's Direction)
      * @param {number[] | null} cutoutTextureIds a cube's textures with holes (alpha 0), by face, used instead with
      *   Settings.render.cutoutLeaves: its faces are alpha tested, and it doesn't hide the faces next to it
      * @param {number} light the block light it gives, 0..15 (docs/proposals/lighting.md)
      * @param {string | null} full a shaped block's full block: its octants all filled make it (a name in blocks.json)
-     * @param {"none" | "axis"} orient how it can be turned (blockFacing): "axis" its top along the axis of the face
-     *   it's placed on (trunks lying along x or y)
+     * @param {"none" | "axis" | "face"} orient how it can be turned (blockFacing): "axis" its top along the axis of the
+     *   face it's placed on (trunks lying along x or y); "face" (a model) on the floor or a wall, by the face it's
+     *   placed on
+     * @param {Model | null} shape a model block's model
      */
-    constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null, orient = "none") {
+    constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null, orient = "none", shape = null) {
         this.#id = id;
         this.#name = name;
         this.#model = model;
@@ -35,6 +40,7 @@ export class Block {
         this.#light = light;
         this.#full = full;
         this.#orient = orient;
+        this.#shape = shape;
     }
 
     get id() {
@@ -70,9 +76,14 @@ export class Block {
         return this.#full;
     }
 
-    /** how it can be turned: "none", "axis" (see the constructor) */
+    /** how it can be turned: "none", "axis", "face" (see the constructor) */
     get orient() {
         return this.#orient;
+    }
+
+    /** a model block's model, null for the other kinds */
+    get shape() {
+        return this.#shape;
     }
 }
 
@@ -179,36 +190,40 @@ function loadBlocks() {
             throw new Error(`blocks.json: block ${block}: no texture "${name}"`);
         return layers.get(name);
     };
+    const models = loadModels(definitions.models, name => layer(name, "a model"));
     const blocks = [];
     for (const def of definitions.blocks) {
-        if (!(def.model in MODEL_BITS))
+        const shape = models.get(def.model) ?? null;
+        if (!(def.model in MODEL_BITS) && shape === null)
             throw new Error(`blocks.json: block ${def.name}: no model "${def.model}"`);
         if (!Number.isInteger(def.id) || def.id < 0 || def.id >= MAX_BLOCK_ID || blocks[def.id] !== undefined)
             throw new Error(`blocks.json: block ${def.name}: id ${def.id} invalid or taken`);
         const t = def.textures;
-        if ((t === undefined) !== (def.model === "none"))
+        if ((t === undefined) !== (def.model === "none" || shape !== null))
             throw new Error(`blocks.json: block ${def.name}: textures ${t === undefined ? "missing" : "for nothing to draw"}`);
         if (def.cutout !== undefined && def.model !== "cube")
             throw new Error(`blocks.json: block ${def.name}: cutout textures on a ${def.model}, only cubes have them`);
         if (def.full !== undefined && def.model !== "slab")
             throw new Error(`blocks.json: block ${def.name}: a full block for a ${def.model}, only slabs have one`);
         const orient = def.orient ?? "none";
-        if (orient !== "none" && orient !== "axis")
-            throw new Error(`blocks.json: block ${def.name}: orient "${orient}", "none" or "axis"`);
-        if (orient !== "none" && def.model !== "cube")
-            throw new Error(`blocks.json: block ${def.name}: orient on a ${def.model}, only cubes turn`);
+        if (orient !== "none" && orient !== "axis" && orient !== "face")
+            throw new Error(`blocks.json: block ${def.name}: orient "${orient}", "none", "axis" or "face"`);
+        if (orient === "axis" && def.model !== "cube")
+            throw new Error(`blocks.json: block ${def.name}: orient axis on a ${def.model}, only cubes`);
+        if (orient === "face" && shape === null)
+            throw new Error(`blocks.json: block ${def.name}: orient face on a ${def.model}, only models`);
         const byFace = (t) => (typeof t === "string" ? FACES.map(() => t)
             : FACES.map(face => face === "up" ? t.top : face === "down" ? t.bottom : t.sides)).map(name => layer(name, def.name));
-        // nothing drawn: layer 0, never used
-        const textureIds = t === undefined ? FACES.map(() => 0) : byFace(t);
+        // nothing drawn: layer 0, never used; a model its main texture (icon, particles; the meshers don't draw it)
+        const textureIds = shape !== null ? FACES.map(() => shape.mainTexture) : t === undefined ? FACES.map(() => 0) : byFace(t);
         const cutoutTextureIds = def.cutout === undefined ? null : byFace(def.cutout);
         const light = def.light ?? 0;
         if (!Number.isInteger(light) || light < 0 || light > 15)
             throw new Error(`blocks.json: block ${def.name}: light ${light}, 0..15`);
-        // the light pass seeds an emitter's light in the open cells next to it: the emitter is a solid cube
-        if (light > 0 && def.model !== "cube")
-            throw new Error(`blocks.json: block ${def.name}: light on a ${def.model}, only cubes give light`);
-        blocks[def.id] = new Block(def.id, def.name, def.model, textureIds, cutoutTextureIds, light, def.full ?? null, orient);
+        // the light pass seeds an emitter's light in the open cells next to it (a solid cube) or in its own (a model)
+        if (light > 0 && def.model !== "cube" && shape === null)
+            throw new Error(`blocks.json: block ${def.name}: light on a ${def.model}, only cubes and models give light`);
+        blocks[def.id] = new Block(def.id, def.name, def.model, textureIds, cutoutTextureIds, light, def.full ?? null, orient, shape);
     }
     // two halves of a slab make its full block: a cube
     for (const block of blocks)
@@ -232,7 +247,7 @@ for (const block of BLOCKS)
 
 /** block values by name (the id with the model's kind bits), e.g. BLOCK_IDS.DIRT_GRASS */
 export const BLOCK_IDS = Object.freeze(Object.fromEntries(
-    BLOCKS.filter(b => b !== undefined).map(b => [b.name, (b.id | MODEL_BITS[b.model] | (b.cutoutTextureIds !== null ? 1 << CUTOUT_BIT : 0)) >>> 0])));
+    BLOCKS.filter(b => b !== undefined).map(b => [b.name, (b.id | (MODEL_BITS[b.model] ?? 0) | (b.cutoutTextureIds !== null ? 1 << CUTOUT_BIT : 0)) >>> 0])));
 
 /** texture layers are below this: 8 bits in the solid vertices (mesh/cpp/quad_encode.hpp), the meshers' table */
 export const MAX_TEXTURES = 256;
@@ -533,6 +548,15 @@ export function withFacing(block, facing) {
  */
 export function axisFacing(normal) {
     return normal[0] !== 0 ? 4 : normal[1] !== 0 ? 3 : 0;
+}
+
+/**
+ * The facing of a block placed with orient "face" (a torch) on a face: 0 on a top face (the floor), on a side face the
+ * wall it's against (the face's block is on that side of it: a +x face, the wall at -x, 2 left). Null on a bottom face.
+ * @param {number[]} normal the face's normal (x, y, z), out of the block it's on
+ */
+export function faceFacing(normal) {
+    return normal[2] > 0 ? 0 : normal[2] < 0 ? null : normal[0] > 0 ? 2 : normal[0] < 0 ? 4 : normal[1] > 0 ? 1 : 3;
 }
 
 /**

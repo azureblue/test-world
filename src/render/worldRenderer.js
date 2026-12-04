@@ -1,4 +1,4 @@
-import { blockOctants, isShaped, octantsBox, opaqueTextureTable } from "../blocks.js";
+import { blockFacing, blockOctants, getBlockById, isShaped, octantsBox, opaqueTextureTable } from "../blocks.js";
 import { TEXTURE_SIZE } from "../blockTextures.js";
 import { Camera, FrustumCuller } from "../camera.js";
 import { Chunk, CHUNK_SIZE } from "../chunk/chunk.js";
@@ -204,6 +204,8 @@ export class WorldRenderer {
             // the cube program with the cutout faces' opaque textures, for the far leaves (Settings.render.cutoutDistance)
             cubeCutoutFar: await program("cube_solid.vert", cubeFrag, { ...light, OPAQUE_CUTOUT: true }),
             xQuads: await program("x_quads.vert", "x_quads.frag", light),
+            // model blocks (torches; mesh/modelMesher.js)
+            models: await program("model.vert", "model.frag", { LIGHT_FALLOFF: Settings.light.falloff }),
             water: await program("water.vert", "water.frag", { ...light, ...waterDefines(), ...waterDepthDefines(msaa !== null) }),
             waterDepth: await program("water_depth.vert", "water_depth.frag"),
             blockHighlight: await program("blockhighlight.vert", "blockhighlight.frag"),
@@ -226,7 +228,7 @@ export class WorldRenderer {
         this.#gl = gl;
         this.#camera = camera;
         this.#programs = programs;
-        const { cubeSolid, xQuads, water, waterDepth, blockHighlight } = programs;
+        const { cubeSolid, xQuads, water, waterDepth, blockHighlight, models } = programs;
 
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
         gl.lineWidth(5);
@@ -243,6 +245,7 @@ export class WorldRenderer {
         const aIn = cubeSolid.getAttribLocation("a_in");
         const aInXQuads = xQuads.getAttribLocation("a_in");
         const aInWater = water.getAttribLocation("a_in");
+        const aInModels = models.getAttribLocation("a_in");
         const aInHighlight = blockHighlight.getAttribLocation("a_in");
         this.#highlightBuffer = gl.createBuffer();
         gl.useProgram(blockHighlight.program);
@@ -296,10 +299,10 @@ export class WorldRenderer {
         this.#locations.fresnel = water.getUniformLocation("fresnel");
         this.#locations.waterTranslation = water.getUniformLocation("m_translation");
         this.#locations.waterDepthTranslation = waterDepth.getUniformLocation("m_translation");
-        this.#meshHandler = new UIntMeshHandler(gl, aIn, aInXQuads, aInWater);
+        this.#meshHandler = new UIntMeshHandler(gl, aIn, aInXQuads, aInWater, aInModels);
         this.#meshDrawer = new UIntMeshDrawer(gl, cubeSolid.getUniformLocation("m_translation"),
             xQuads.getUniformLocation("m_translation"), this.#locations.waterTranslation,
-            programs.cubeCutout.getUniformLocation("m_translation"));
+            programs.cubeCutout.getUniformLocation("m_translation"), models.getUniformLocation("m_translation"));
         this.#overdrawStats = this.#overdraw ? new OverdrawStats() : null;
         this.#msaa = msaa;
         this.#alphaToCoverage = alphaToCoverage;
@@ -398,8 +401,8 @@ export class WorldRenderer {
         // the fog under water: the water's colour as bright as full sky light
         this.#fog.setSky(day.horizon, day.brightness);
         this.#fogInBuffer = null;
-        const { cubeSolid, cubeCutout, cubeCutoutFar } = this.#programs;
-        for (const program of [cubeSolid, cubeCutout, cubeCutoutFar]) {
+        const { cubeSolid, cubeCutout, cubeCutoutFar, models } = this.#programs;
+        for (const program of [cubeSolid, cubeCutout, cubeCutoutFar, models]) {
             program.use();
             // null in the overdraw view (overdraw.frag): setting it does nothing
             gl.uniform1fv(program.getUniformLocation("norm_to_light_map"), day.faceLights);
@@ -419,7 +422,7 @@ export class WorldRenderer {
      */
     render(world, highlight, sampleOverdraw, particles = null) {
         const gl = this.#gl;
-        const { cubeSolid, cubeCutout, cubeCutoutFar, xQuads, water, waterDepth, blockHighlight } = this.#programs;
+        const { cubeSolid, cubeCutout, cubeCutoutFar, xQuads, water, waterDepth, blockHighlight, models } = this.#programs;
         const camera = this.#camera;
         const overdraw = this.#overdraw;
         const meshDrawer = this.#meshDrawer;
@@ -516,8 +519,10 @@ export class WorldRenderer {
         if (highlight !== null) {
             gl.useProgram(blockHighlight.program);
             gl.bindBuffer(gl.ARRAY_BUFFER, this.#highlightBuffer);
-            // a shaped block's box (a slab's half)
-            const box = isShaped(highlight.block) ? octantsBox(blockOctants(highlight.block)) : undefined;
+            // a shaped block's box (a slab's half), a model block's (turned with it)
+            const shape = getBlockById(highlight.block)?.shape ?? null;
+            const box = isShaped(highlight.block) ? octantsBox(blockOctants(highlight.block))
+                : shape !== null ? shape.boxAt(blockFacing(highlight.block)) : undefined;
             writeVoxelWireframe(this.#highlightVertices, highlight.x, highlight.y, highlight.z, box);
             gl.bufferData(gl.ARRAY_BUFFER, this.#highlightVertices, gl.DYNAMIC_DRAW);
             gl.vertexAttribPointer(this.#locations.aInHighlight, 3, gl.FLOAT, false, 0, 0);
@@ -528,6 +533,9 @@ export class WorldRenderer {
         xQuads.use();
         for (const chunk of visibleChunks)
             meshDrawer.drawXQuads(chunk.mesh);
+        models.use();
+        for (const chunk of visibleChunks)
+            meshDrawer.drawModels(chunk.mesh);
 
         // the depth of what's behind the water, for its shader (copied before the water's own depth is drawn)
         if (this.#waterDepth && !inWater) {

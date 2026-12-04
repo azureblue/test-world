@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, isLiquid, isShaped, isSolid, isXQuads } from "../blocks.js";
+import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isShaped, isSolid, isXQuads } from "../blocks.js";
 import { Chunk, CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK } from "../chunk/chunk.js";
 import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
@@ -85,8 +85,8 @@ export class World {
      * @param {FVec3} dir 
      * @param {number} maxDist - Maximum ray distance
      * Any non-empty block except water stops the ray (solid blocks, plants as full cubes, also plants in water; a
-     * shaped block where the ray hits one of its octants); the starting cell stops it only if it's solid (standing in a
-     * plant's cell doesn't keep targeting the plant).
+     * shaped block where the ray hits one of its octants, a model block where it hits its box); the starting cell stops
+     * it only if it's solid (standing in a plant's cell doesn't keep targeting the plant).
      * @returns {{hit: boolean, x: number, y: number, z: number, block: number, nx: number, ny: number, nz: number,
      *   t: number} | null} the hit block, the normal of the face the ray entered through (pointing back towards the ray
      *   origin; all 0 when the origin itself is inside the block) and how far along the ray it is
@@ -125,8 +125,15 @@ export class World {
 
         while (t <= maxDist) {
             const block = this.blockAt(x, y, z);
+            const shape = block === BLOCK_IDS.EMPTY ? null : getBlockById(block)?.shape ?? null;
             if (!first && isShaped(block)) {
                 const hit = rayOctants(pos, dir, x, y, z, blockOctants(block));
+                if (hit !== null && hit.t <= maxDist)
+                    return { hit: true, x, y, z, block, nx: hit.nx, ny: hit.ny, nz: hit.nz, t: hit.t };
+            } else if (shape !== null) {
+                // a model block: its box (turned with it)
+                const box = shape.boxAt(blockFacing(block)), cell = [x, y, z];
+                const hit = first ? null : rayBox([pos.x, pos.y, pos.z], [dir.x, dir.y, dir.z], cell.map((c, a) => c + box[a]), cell.map((c, a) => c + box[a + 3]));
                 if (hit !== null && hit.t <= maxDist)
                     return { hit: true, x, y, z, block, nx: hit.nx, ny: hit.ny, nz: hit.nz, t: hit.t };
             } else if (first ? isSolid(block) : block !== BLOCK_IDS.EMPTY && (!isLiquid(block) || isXQuads(block))) {
@@ -267,6 +274,39 @@ export class Position {
 }
 
 /**
+ * Where a ray hits a box, if it does (the slab method: it's in the box between the last entry and the first exit over
+ * the axes).
+ * @param {number[]} origin
+ * @param {number[]} d the direction
+ * @param {number[]} lo the box's low corner
+ * @param {number[]} hi its high corner
+ * @returns {{t: number, nx: number, ny: number, nz: number} | null} how far along the ray, and the normal of the face
+ *   it enters through; null if it misses or the origin is in the box
+ */
+function rayBox(origin, d, lo, hi) {
+    let enter = -Infinity, exit = Infinity, axis = -1;
+    for (let a = 0; a < 3; a++) {
+        if (d[a] === 0) {
+            if (origin[a] < lo[a] || origin[a] > hi[a])
+                return null;
+            continue;
+        }
+        const t0 = (lo[a] - origin[a]) / d[a], t1 = (hi[a] - origin[a]) / d[a];
+        const near = Math.min(t0, t1), far = Math.max(t0, t1);
+        if (near > enter) {
+            enter = near;
+            axis = a;
+        }
+        exit = Math.min(exit, far);
+    }
+    if (axis < 0 || enter > exit || enter < 0)
+        return null;
+    const n = [0, 0, 0];
+    n[axis] = -Math.sign(d[axis]);
+    return { t: enter, nx: n[0], ny: n[1], nz: n[2] };
+}
+
+/**
  * Where a ray hits the first of a cell's octants (half-block boxes), if it does.
  * @param {FVec3} pos
  * @param {FVec3} dir
@@ -280,28 +320,9 @@ function rayOctants(pos, dir, x, y, z, octants) {
     for (let o = 0; o < 8; o++) {
         if (!(octants >> o & 1))
             continue;
-        // the slab method: the ray is in the box between the last entry and the first exit over the axes
-        let enter = -Infinity, exit = Infinity, axis = -1;
-        for (let a = 0; a < 3; a++) {
-            const lo = cell[a] + (o >> a & 1) / 2, hi = lo + 0.5;
-            if (d[a] === 0) {
-                if (origin[a] < lo || origin[a] > hi)
-                    exit = -Infinity;
-                continue;
-            }
-            const t0 = (lo - origin[a]) / d[a], t1 = (hi - origin[a]) / d[a];
-            const near = Math.min(t0, t1), far = Math.max(t0, t1);
-            if (near > enter) {
-                enter = near;
-                axis = a;
-            }
-            exit = Math.min(exit, far);
-        }
-        if (axis < 0 || enter > exit || enter < 0 || (best !== null && enter >= best.t))
-            continue;
-        const n = [0, 0, 0];
-        n[axis] = -Math.sign(d[axis]);
-        best = { t: enter, nx: n[0], ny: n[1], nz: n[2] };
+        const lo = cell.map((c, a) => c + (o >> a & 1) / 2), hit = rayBox(origin, d, lo, lo.map(c => c + 0.5));
+        if (hit !== null && (best === null || hit.t < best.t))
+            best = hit;
     }
     return best;
 }

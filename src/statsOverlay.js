@@ -18,7 +18,7 @@ function formatK(n) {
 function drawStatsLine(d) {
     const passes = [
         ["solid", d.solidDraws, d.solidTris], ["cutout", d.cutoutDraws, d.cutoutTris], ["leaves opaque", d.opaqueCutoutDraws, d.opaqueCutoutTris],
-        ["water", d.waterDraws, d.waterTris], ["plants", d.xQuadDraws, d.xQuadTris]
+        ["water", d.waterDraws, d.waterTris], ["plants", d.xQuadDraws, d.xQuadTris], ["models", d.modelDraws, d.modelTris]
     ];
     const draws = passes.reduce((sum, p) => sum + p[1], 0), tris = passes.reduce((sum, p) => sum + p[2], 0);
     return `draws ${passes.map(([name, n]) => `${name}:${n}`).join(" ")} all:${draws} ` +

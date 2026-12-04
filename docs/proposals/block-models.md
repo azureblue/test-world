@@ -1,6 +1,8 @@
 # Block models and orientations: torches, fences, rotated trunks
 
-Status: step 1 done (cubes turned: trunks along x and y); the models proposed.
+Status: step 1 done (cubes turned: trunks along x and y); the torch done (steps 2..5 for a model of plain boxes:
+definitions, its own mesh and pass, light, placing; see "Done: the torch"); parts with connections (fences) and
+collision boxes proposed.
 
 ## The problem
 
@@ -121,15 +123,39 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
 - **Breaking:** particles from the model's main texture. Things on a broken block stay (later: torches drop).
 - **The item bar:** the model's main texture as the icon.
 
+## Done: the torch
+
+- **Definitions:** `models` in `blocks.json` (`src/models.js`: `Model`, checked when `blocks.js` loads): `elements`
+  (boxes in sixteenths, faces `all`, `sides`, `top`, `bottom` or one side, `uv` in sixteenths from the image's top,
+  else the box's part of the texture as on a cube), `box` (the outline, the ray cast), `wall` (the offset on the front
+  wall, -y, turned for the others: moved, not turned). A block's `model` names it; it has no kind bits, its
+  `textureIds` are the model's first texture (the icon, particles). `"orient": "face"`, `light` on models.
+- **The torch:** `images/blocks/torch.png` (a 2-pixel stick, a 3-pixel flame), `TORCH` (130): a box 2×2×11, light
+  14, on the floor (facing 0) or a wall (1..4: the wall's side, `faceFacing` in `blocks.js`), not under a block.
+- **The mesh:** `mesh/modelMesher.js`, in JS after the wasm mesher (every mesher, the quick one too): the input's model
+  blocks (a table by id), their quads for their facing (built once per facing), moved to the cell, with the cell's
+  light; a quad on the cell's side against a solid block left out. Appended after the cutout range (`modelEnd` in
+  the mesh data, its own vertex array). The vertex: x, y, z in sixteenths in the chunk (10 bits each); u, v (5 each),
+  the texture, the direction, the cell's sky darkness and block light.
+- **Drawing:** `model.vert` / `model.frag`, after the plants (no culling), alpha tested; the light as on the cubes,
+  shaded by direction (`norm_to_light_map` from the day cycle), one light per block. Draw stats: `models`.
+- **Light:** `light.cpp` seeds a non-solid emitter in its own cell (14 there, 13 next to it), a cube in its neighbours.
+- **Interaction:** the ray cast hits a model block's box (`rayBox` in `world/world.js`, shared with the octants), the
+  outline is its box; placing on a top face stands it up, on a side face against that wall, into an empty cell only;
+  other blocks don't replace it. No collision (not solid: the player walks through it).
+- **Not yet:** water doesn't flow into a torch's cell or rest on it (in Minecraft it washes torches away); a torch
+  stays when its block is broken; far away the thin stick's mipmaps fade (mostly transparent texels around it).
+
 ## Order of work
 
 1. **Orientations for cubes (done):** the facing bits, the orientation table and the turned-texture bit in the meshers
    and the shader, `orient: axis` placement; trunks along x and y.
-2. **Model definitions:** `models` in `blocks.json`, the checks, the geometry per facing and connections (JS, tested),
-   the torch and fence textures and blocks.
-3. **The model mesh:** the main mesher's list, the model mesher in the worker, the vertex, the upload, the model pass
-   (light, fog, alpha test).
-4. **Light from models:** non-solid emitters seeded in their own cell.
-5. **Interaction:** placing by `orient`, the box for the ray cast and outline, collision boxes, particles, icons.
+2. **Model definitions (done for plain boxes):** `models` in `blocks.json`, the checks, the geometry per facing (JS,
+   tested), the torch; next: parts by connection (`when`, `turnParts`, `connects`), the fence.
+3. **The model mesh (done):** the model mesher in JS after the wasm mesher (it scans the input itself: no list from the
+   wasm), the vertex, the upload, the model pass (light, fog, alpha test).
+4. **Light from models (done):** non-solid emitters seeded in their own cell.
+5. **Interaction (done for the torch):** placing by `orient`, the box for the ray cast and outline, particles, icons;
+   next: collision boxes (the fence).
 
 Each step works on its own: step 1 gives rotated trunks without any models.

@@ -17,8 +17,9 @@ export class UIntMeshData extends MeshData {
     * @param {number} [solidOpenEnd] the solid faces up to here have no solid block in front, the rest are covered by a
     *   cutout one (drawn opaque far away, it hides them: not drawn there); all by default
     * @param {number} [cutoutOpenEnd] the same for the cutout faces (from xQuadEnd)
+    * @param {number} [modelEnd] the model blocks' vertices (mesh/modelMesher.js) are from cutoutEnd to here
     */
-    constructor(mTranslation, data, solidEnd, liquidEnd, xQuadEnd, cutoutEnd, solidOpenEnd = solidEnd, cutoutOpenEnd = cutoutEnd) {
+    constructor(mTranslation, data, solidEnd, liquidEnd, xQuadEnd, cutoutEnd, solidOpenEnd = solidEnd, cutoutOpenEnd = cutoutEnd, modelEnd = cutoutEnd) {
         super();
         this.mTranslation = mTranslation;        
         this.data = data;
@@ -28,6 +29,7 @@ export class UIntMeshData extends MeshData {
         this.cutoutEnd = cutoutEnd;
         this.solidOpenEnd = solidOpenEnd;
         this.cutoutOpenEnd = cutoutOpenEnd;
+        this.modelEnd = modelEnd;
     }
 
     isEmpty() {
@@ -50,6 +52,7 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
             cutoutEnd: uintMeshData.cutoutEnd,
             solidOpenEnd: uintMeshData.solidOpenEnd,
             cutoutOpenEnd: uintMeshData.cutoutOpenEnd,
+            modelEnd: uintMeshData.modelEnd,
             mTranslation: uintMeshData.mTranslation,
             data: uintMeshData.data.buffer
         };
@@ -58,7 +61,7 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
 
     createFrom(data) {
         return new UIntMeshData(vec3(data.mTranslation.x, data.mTranslation.y, data.mTranslation.z), new Uint32Array(data.data), data.solidEnd, data.liquidEnd, data.xQuadEnd, data.cutoutEnd,
-            data.solidOpenEnd, data.cutoutOpenEnd);
+            data.solidOpenEnd, data.cutoutOpenEnd, data.modelEnd);
     }
 }
 
@@ -72,19 +75,23 @@ export class UIntMeshHandler extends MeshHandler {
     #aInXQuads;
     /** @type {number} */
     #aInWater;
+    /** @type {number} */
+    #aInModels;
 
     /**
      * @param {WebGL2RenderingContext} gl 
      * @param {number} aIn 
      * @param {number} aInXQuads
      * @param {number} aInWater
+     * @param {number} aInModels
      */
-    constructor(gl, aIn, aInXQuads, aInWater) {
+    constructor(gl, aIn, aInXQuads, aInWater, aInModels) {
         super();
         this.#gl = gl;
         this.#aIn = aIn;
         this.#aInXQuads = aInXQuads;
         this.#aInWater = aInWater;
+        this.#aInModels = aInModels;
     }
 
     /**
@@ -145,8 +152,27 @@ export class UIntMeshHandler extends MeshHandler {
             gl.bindBuffer(gl.ARRAY_BUFFER, null);
         }
 
-        return new UIntMesh(va, vb, vaWater, vbWater, vaXQuads, vbXQuads, vaCutout, vbCutout, meshData.mTranslation,
+        // model blocks (mesh/modelMesher.js), the model program's attribute
+        const modelLen = (meshData.modelEnd - meshData.cutoutEnd) >> 1;
+        let vaModels = null, vbModels = null;
+        if (modelLen > 0) {
+            vaModels = gl.createVertexArray();
+            vbModels = gl.createBuffer();
+            gl.bindVertexArray(vaModels);
+            gl.enableVertexAttribArray(this.#aInModels);
+            gl.bindBuffer(gl.ARRAY_BUFFER, vbModels);
+            gl.bufferData(gl.ARRAY_BUFFER, meshData.data, gl.STATIC_DRAW, meshData.cutoutEnd, meshData.modelEnd - meshData.cutoutEnd);
+            gl.vertexAttribIPointer(this.#aInModels, 2, gl.UNSIGNED_INT, false, 0, 0);
+            gl.bindVertexArray(null);
+            gl.bindBuffer(gl.ARRAY_BUFFER, null);
+        }
+
+        const mesh = new UIntMesh(va, vb, vaWater, vbWater, vaXQuads, vbXQuads, vaCutout, vbCutout, meshData.mTranslation,
             solidLen, liquidLen, xQuadLen, cutoutLen, solidOpenLen, cutoutOpenLen);
+        mesh.vaModels = vaModels;
+        mesh.vbModels = vbModels;
+        mesh.modelLen = modelLen;
+        return mesh;
     }
 
     /**
@@ -162,6 +188,8 @@ export class UIntMeshHandler extends MeshHandler {
         gl.deleteVertexArray(mesh.vaXQuads);
         gl.deleteBuffer(mesh.vbCutout);
         gl.deleteVertexArray(mesh.vaCutout);
+        gl.deleteBuffer(mesh.vbModels);
+        gl.deleteVertexArray(mesh.vaModels);
     }
 
     static unbind(gl) {
@@ -186,6 +214,12 @@ export class UIntMesh extends ChunkMesh {
     vaCutout;
     /** @type {WebGLBuffer | null} */
     vbCutout;
+    /** @type {WebGLVertexArrayObject | null} null: no model blocks */
+    vaModels = null;
+    /** @type {WebGLBuffer | null} */
+    vbModels = null;
+    /** the model blocks' vertices */
+    modelLen = 0;
     mTranslation;
 
     /**
@@ -256,7 +290,8 @@ export class UIntMesher extends ChunkMesher {
         const meshData = this.mesh(chunkData, light);
         this.#lastMeshTime = perfDiff(meshStart);
         return new UIntMeshData(vec3(position.x * CHUNK_SIZE, position.y * CHUNK_SIZE, position.z * CHUNK_SIZE),
-            meshData.data, meshData.solidEnd, meshData.liquidEnd, meshData.xQuadEnd, meshData.cutoutEnd, meshData.solidOpenEnd, meshData.cutoutOpenEnd);
+            meshData.data, meshData.solidEnd, meshData.liquidEnd, meshData.xQuadEnd, meshData.cutoutEnd, meshData.solidOpenEnd, meshData.cutoutOpenEnd,
+            meshData.modelEnd);
     }
 
     lastMeshTime() {
@@ -271,6 +306,9 @@ export class DrawStats {
     waterTris = 0;
     xQuadDraws = 0;
     xQuadTris = 0;
+    /** model blocks (torches) */
+    modelDraws = 0;
+    modelTris = 0;
     cutoutDraws = 0;
     cutoutTris = 0;
     /** the far leaves, drawn opaque (Settings.render.cutoutDistance): the cutout faces without the alpha test */
@@ -286,6 +324,8 @@ export class DrawStats {
         this.waterTris = 0;
         this.xQuadDraws = 0;
         this.xQuadTris = 0;
+        this.modelDraws = 0;
+        this.modelTris = 0;
         this.cutoutDraws = 0;
         this.cutoutTris = 0;
         this.opaqueCutoutDraws = 0;
@@ -300,6 +340,7 @@ export class UIntMeshDrawer {
     #uXQuadsTranslation;
     #uWaterTranslation;
     #uCutoutTranslation;
+    #uModelsTranslation;
     stats = new DrawStats();
     /**
      * @param {WebGL2RenderingContext} gl
@@ -307,13 +348,15 @@ export class UIntMeshDrawer {
      * @param {WebGLUniformLocation} uXQuadsTranslation
      * @param {WebGLUniformLocation} uWaterTranslation
      * @param {WebGLUniformLocation} uCutoutTranslation
+     * @param {WebGLUniformLocation} uModelsTranslation
      */
-    constructor(gl, uTranslation, uXQuadsTranslation, uWaterTranslation, uCutoutTranslation) {
+    constructor(gl, uTranslation, uXQuadsTranslation, uWaterTranslation, uCutoutTranslation, uModelsTranslation) {
         this.#gl = gl;
         this.#uTranslation = uTranslation;
         this.#uXQuadsTranslation = uXQuadsTranslation;
         this.#uWaterTranslation = uWaterTranslation;
         this.#uCutoutTranslation = uCutoutTranslation;
+        this.#uModelsTranslation = uModelsTranslation;
     }
     
     /**
@@ -389,6 +432,22 @@ export class UIntMeshDrawer {
         gl.drawArrays(gl.TRIANGLES, 0, mesh.xQuadLen);
         this.stats.xQuadDraws++;
         this.stats.xQuadTris += mesh.xQuadLen / 3;
+    }
+
+    /**
+     * The model blocks (torches), with the model program.
+     * @param {UIntMesh} mesh
+     */
+    drawModels(mesh) {
+        if (mesh.modelLen === 0)
+            return;
+        const gl = this.#gl;
+        gl.bindVertexArray(mesh.vaModels);
+        const modelTranslation = mesh.modelTranslation;
+        gl.uniform3f(this.#uModelsTranslation, modelTranslation.x, modelTranslation.y, modelTranslation.z);
+        gl.drawArrays(gl.TRIANGLES, 0, mesh.modelLen);
+        this.stats.modelDraws++;
+        this.stats.modelTris += mesh.modelLen / 3;
     }
 }
 

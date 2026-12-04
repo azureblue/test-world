@@ -1,0 +1,51 @@
+#version 300 es
+
+// The model blocks (torches; mesh/modelMesher.js): a.x the position in sixteenths of a block in the chunk; a.y the
+// texture coordinates in sixteenths, the texture, the direction (normal), the cell's light (d sky darkness, b block light)
+//   zzzzzzzzzzyyyyyyyyyyxxxxxxxxxx
+//      bbbbddddnnnttttttttvvvvvuuuuu
+//10987654321098765432109876543210
+layout (location = 0) in uvec2 a_in;
+// Camera block: identical in every vertex shader, see README.md
+layout (std140) uniform Camera {
+    highp mat4 cam_projection_view;
+    highp vec3 cam_pos;
+    highp float cam_sun;
+};
+uniform vec3 m_translation;
+// the faces' shading by direction, as on the cubes (cube_solid.vert; sun.js: DayCycle)
+uniform float norm_to_light_map[8];
+
+out highp vec3 v_tex_coord;
+// vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
+smooth out highp vec3 v_to_cam;
+// the face's brightness: its cell's light, shaded by its direction (the whole block has one light)
+flat out float v_light;
+
+// sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
+const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;
+// how much of the shading by direction light from no direction keeps (cube_solid.vert)
+const float AMBIENT_FACE_CONTRAST = 0.3f;
+
+// as in cube_solid.vert
+float block_brightness(float block) {
+    float r = 1.0f - block / 15.0f;
+    float dark = pow(LIGHT_FALLOFF, 7.0f);
+    return dark + (1.0f - dark) * (1.0f - r) / (r * 3.0f + 1.0f);
+}
+
+void main() {
+    vec3 pos = vec3(uvec3(a_in.x, a_in.x >> 10, a_in.x >> 20) & 0x3FFu) * (1.0f / 16.0f) + m_translation;
+    gl_Position = cam_projection_view * vec4(pos, 1.0f);
+    v_to_cam = cam_pos - pos;
+
+    vec2 uv = vec2(uvec2(a_in.y, a_in.y >> 5) & 0x1Fu) * (1.0f / 16.0f);
+    v_tex_coord = vec3(uv, float(a_in.y >> 10 & 0xFFu));
+
+    // as on the cubes: the sky light shaded by direction, block light only a little
+    float sky_face = norm_to_light_map[a_in.y >> 18 & 0x7u];
+    float ambient_face = 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f));
+    float sky = 15.0f - float(a_in.y >> 21 & 0xFu), block = float(a_in.y >> 25 & 0xFu);
+    float sky_light = pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f));
+    v_light = max(sky_light * mix(ambient_face, sky_face, sky / 15.0f), block_brightness(block) * ambient_face);
+}

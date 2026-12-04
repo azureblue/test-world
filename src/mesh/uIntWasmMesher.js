@@ -2,6 +2,7 @@ import { MAX_BLOCK_ID, MAX_TEXTURES, meshTextureTable } from "../blocks.js";
 import { CHUNK_EXT_DATA_SIZE, ChunkDataExt } from "../chunk/extChunk.js";
 import { copyData, Resources } from "../utils.js";
 import { WASM } from "../wasm.js";
+import { meshModels } from "./modelMesher.js";
 import { UIntMesher } from "./uIntMesh.js";
 
 const HEADER_SIZE_IN_UINT32 = 8;
@@ -91,7 +92,8 @@ export class UIntExtWasmMesher extends UIntMesher {
      * @param {Uint8Array | null} [light] the light of its cells (Lighting.compute: bits 0..3 the sky darkness, 4..7
      *   the block light); none: full sky light
      * @param {Uint32Array} [destData] Optional pre-allocated array to store the result data.
-     * @return {{data: Uint32Array, solidEnd: number, liquidEnd: number, xQuadEnd: number, cutoutEnd: number, solidOpenEnd: number, cutoutOpenEnd: number}}
+     * @return {{data: Uint32Array, solidEnd: number, liquidEnd: number, xQuadEnd: number, cutoutEnd: number, solidOpenEnd: number, cutoutOpenEnd: number, modelEnd: number}}
+     *   the model blocks' vertices (modelMesher.js) after the wasm mesher's, from cutoutEnd to modelEnd
      */
     mesh(chunkData, light = null, destData = null) {
         const rawData = chunkData.rawData();
@@ -117,8 +119,12 @@ export class UIntExtWasmMesher extends UIntMesher {
         const solidOpenEnd = header[4];
         const cutoutOpenEnd = header[5];
         const outputData = new Uint32Array(this.#mem.buffer, this.#byteOutputDataOffset, dataLength);
-        const resultData = destData || new Uint32Array(dataLength);
+        const models = meshModels(new Uint32Array(rawData), light);
+        const length = dataLength + (models?.length ?? 0);
+        const resultData = destData?.length === length ? destData : new Uint32Array(length);
         resultData.set(outputData);
+        if (models !== null)
+            resultData.set(models, dataLength);
 
         return {
             data: resultData,
@@ -127,7 +133,8 @@ export class UIntExtWasmMesher extends UIntMesher {
             xQuadEnd: xQuadEnd,
             cutoutEnd: cutoutEnd,
             solidOpenEnd,
-            cutoutOpenEnd
+            cutoutOpenEnd,
+            modelEnd: length
         };
     }
 

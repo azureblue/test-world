@@ -38,8 +38,9 @@ layout (std140) uniform Fog {
 
 The declarations are copied into each shader and every copy must be identical: members, order, types and precision
 (`highp` explicitly, as fragment shaders default to `mediump`). When a block changes, change it in all of them:
-Camera in `cube_solid.vert`, `x_quads.vert`, `water.vert`, `water_depth.vert`, `blockhighlight.vert`, `particles.vert`; Fog in
-`cube_solid.frag`, `x_quads.frag`, `water.frag`. `WorldRenderer` binds every program that declares a block to its
+Camera in `cube_solid.vert`, `x_quads.vert`, `model.vert`, `water.vert`, `water_depth.vert`, `blockhighlight.vert`,
+`particles.vert`; Fog in
+`cube_solid.frag`, `x_quads.frag`, `model.frag`, `water.frag`. `WorldRenderer` binds every program that declares a block to its
 binding.
 
 | member | meaning |

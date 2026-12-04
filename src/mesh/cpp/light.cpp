@@ -9,7 +9,7 @@
 //   spread, 1 less per block (it reaches 15 blocks), a step sideways into a cell under a block twice that (a low gap
 //   darkens faster).
 // - Block light: the emitters' level (up to 15) in the open cells next to them (a lamp is solid; its faces are as
-//   bright as it), then spread, 1 less per block (a lamp reaches 15 blocks).
+//   bright as it), or in its own cell for a model (a torch), then spread, 1 less per block (a lamp reaches 15 blocks).
 // - The spread is in thirds of a level (units): a step to an edge neighbour (diagonal, past 2 open cells) costs 4/3
 //   of a step to a face neighbour (about sqrt 2), so light spreads round, not in diamonds. The output is the level,
 //   rounded up.
@@ -487,6 +487,11 @@ extern "C" export_name("compute_block") uint compute_block(uint with_sky, uint g
         const uint emits = block_emits[i];
         if (emits == 0)
             continue;
+        // a model (a torch: not a solid cube) lights its own cell, and the light spreads from there
+        if (block_cells[i] != SOLID) {
+            block.seed(i, emits * UNITS);
+            continue;
+        }
         const uint x = i % B, y = i / B % B, h = i / BP;
         // j: at the emitter's face (its own face toward the emitter is the opposite)
         auto seed = [&](uint j, uint face) {

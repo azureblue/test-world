@@ -1,7 +1,7 @@
 import {
-    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, FULL_OCTANTS, flooded, getBlockById, HALF_SHAPES,
-    isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, WATER_SURFACE_LEVEL, withFacing, withHeight,
-    withShape
+    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, faceFacing, FULL_OCTANTS, flooded, getBlockById,
+    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, WATER_SURFACE_LEVEL,
+    withFacing, withHeight, withShape
 } from "./blocks.js";
 import { ItemBar } from "./itemBar.js";
 import { Player } from "./player.js";
@@ -90,9 +90,16 @@ export class BlockInteraction {
             return;
         }
         const [px, py, pz] = to.cell;
+        const cell = world.blockAt(px, py, pz);
+        if (getBlockById(placed).orient === "face") {
+            // a torch: on the floor or a wall of a solid block (not under one), into an empty cell; nothing to bump into
+            const facing = faceFacing(to.normal);
+            if (facing !== null && isSolid(t.block) && cell === BLOCK_IDS.EMPTY)
+                world.setBlock(px, py, pz, withFacing(placed, facing));
+            return;
+        }
         if (!this.#fitsPlayer(px, py, pz))
             return;
-        const cell = world.blockAt(px, py, pz);
         let block = placed;
         if (isLiquid(placed)) {
             // placed water gets the level water has there: full under other water, the surface level otherwise
@@ -132,7 +139,8 @@ export class BlockInteraction {
             local = local.map((v, i) => normal[i] > 0 ? 1e-4 : normal[i] < 0 ? 1 - 1e-4 : v);
         }
         const block = this.#world.blockAt(cell[0], cell[1], cell[2]);
-        return isSolid(block) || (isShaped(block) && !mergesInto(block)) ? null : { cell, local, normal };
+        // a model block (a torch) isn't replaced
+        return isSolid(block) || (isShaped(block) && !mergesInto(block)) || getBlockById(block)?.shape ? null : { cell, local, normal };
     }
 
     /**
