@@ -1,12 +1,14 @@
-import { BLOCK_IDS, isSolid } from "../blocks.js";
+import { BLOCK_IDS, blockProperty, getBlockById, isSolid, withProperty } from "../blocks.js";
 import { CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK, NO_TOP } from "../chunk/chunk.js";
 
-const DIRT = BLOCK_IDS.DIRT >>> 0, GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
+const DIRT = BLOCK_IDS.DIRT >>> 0, GRASS = BLOCK_IDS.DIRT_GRASS >>> 0, DIRT_KIND = getBlockById(DIRT);
 
 /**
  * Slow changes at the surface (docs/proposals/entities.md): each tick the top of a few random block columns around the
  * load center (the sky top: the highest cell the sky light doesn't pass, SkyTops) is looked at. Dirt seeing the sky
- * becomes grass next to grass (within 1 block sideways, 3 down, 1 up); grass under a solid block becomes dirt.
+ * becomes grass next to grass (within 1 block sideways, 3 down, 1 up); grass under a solid block becomes dirt. Dirt
+ * resting (its "rest" property: a sheep has just eaten its grass) rests one step less instead: it grows grass only
+ * after a few looks (with a look at a column every ~20 s on average, about a minute or more, never at once).
  */
 export class RandomTicks {
     #world;
@@ -38,8 +40,11 @@ export class RandomTicks {
             if (top === NO_TOP || !world.isLoaded(x, y, top) || !world.isLoaded(x, y, top - 1))
                 continue;
             const block = world.blockAt(x, y, top);
-            if (block === DIRT) {
-                if (this.#grassNear(x, y, top))
+            if (getBlockById(block) === DIRT_KIND) {
+                const rest = blockProperty(block, "rest");
+                if (rest > 0)
+                    world.setBlock(x, y, top, withProperty(block, "rest", rest - 1));
+                else if (this.#grassNear(x, y, top))
                     world.setBlock(x, y, top, GRASS);
             } else if (isSolid(block) && world.blockAt(x, y, top - 1) === GRASS) {
                 world.setBlock(x, y, top - 1, DIRT);

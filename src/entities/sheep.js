@@ -1,4 +1,4 @@
-import { BLOCK_IDS, collisionOctants, isLiquid, isSolid, isXQuads, removed } from "../blocks.js";
+import { BLOCK_IDS, collisionOctants, getBlockById, isLiquid, isSolid, isXQuads, removed, withProperty } from "../blocks.js";
 import { Player } from "../player.js";
 import { Settings } from "../settings.js";
 import { SHEEP_BOXES } from "./sheepModel.js";
@@ -229,6 +229,7 @@ export class Sheep {
         if (isXQuads(cell) && !isLiquid(cell))
             this.#world.setBlock(ix, iy, iz, removed(cell));
         else if (this.#world.blockAt(ix, iy, iz - 1) === GRASS && !isSolid(cell))
-            this.#world.setBlock(ix, iy, iz - 1, DIRT);
+            // resting: it grows grass again only after a while (world/randomTicks.js)
+            this.#world.setBlock(ix, iy, iz - 1, withProperty(DIRT, "rest", getBlockById(DIRT).property("rest").values - 1));
     }
 }

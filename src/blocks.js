@@ -253,10 +253,11 @@ function loadBlocks() {
         // the light pass seeds an emitter's light in the open cells next to it (a solid cube) or in its own (a model)
         if (light > 0 && def.model !== "cube" && shape === null)
             throw new Error(`blocks.json: block ${def.name}: light on a ${def.model}, only cubes and models give light`);
-        // its state's properties: from bit 20 up, the facing first (the meshers read a cube's there); within 8 bits, 5
-        // for blocks that can stand in water (the water's level above them)
+        // its state's properties: from bit 20 up, the facing first; a cube's always after bits 20..22 (the meshers read
+        // every cube's facing there: 0 for one that doesn't turn); within the state's 8 bits, 5 for blocks that can stand
+        // in water (the water's level above them)
         const properties = new Map();
-        let next = STATE_SHIFT;
+        let next = STATE_SHIFT + (def.model === "cube" && orient === "none" ? 3 : 0);
         const add = (name, values) => {
             if (!Number.isInteger(values) || values < 2)
                 throw new Error(`blocks.json: block ${def.name}: state ${name}: ${values} values, 2 or more`);

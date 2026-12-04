@@ -32,7 +32,8 @@ solid bit as the sign).
 ### The state field, 20..27
 
 - **Properties** (below) are packed from bit 20 up, in the order the block declares them; the facing, if the block
-  turns, first (20..22: the meshers read it for turned cubes).
+  turns, first (20..22). A cube's bits 20..22 are always its facing (the meshers read it for every cube: 0 for one that
+  doesn't turn), so a cube's other properties start at 23 (5 bits).
 - **Water's level** (1..8, 0 meaning full) is in 25..27 when the liquid bit is set: on water, and on what stands in it
   (a plant, a fence). So a block that can stand in water has 5 bits for its properties (20..24), others all 8.
 - **A shaped block's** state is its octants (20..27); waterlogged it's always full (no level); its flowing bit is 15

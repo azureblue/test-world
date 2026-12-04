@@ -84,7 +84,7 @@
     },
     "blocks": [
         { "id": 0, "name": "EMPTY", "model": "none" },
-        { "id": 1, "name": "DIRT", "model": "cube", "textures": "dirt" },
+        { "id": 1, "name": "DIRT", "model": "cube", "textures": "dirt", "state": { "rest": 4 } },
         { "id": 2, "name": "DIRT_GRASS", "model": "cube", "textures": { "top": "grass", "sides": "dirt_grass_side", "bottom": "dirt" } },
         { "id": 3, "name": "GRASS", "model": "cube", "textures": "grass" },
         { "id": 4, "name": "GRAVEL", "model": "cube", "textures": "gravel" },

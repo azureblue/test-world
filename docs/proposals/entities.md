@@ -61,6 +61,10 @@ doesn't pass), so each tick it picks a few random columns around the load center
 - **dirt seeing the sky** (the top cell is dirt, nothing above it) becomes grass if a grass block is within 1 block
   sideways, 3 down or 1 up (it spreads from grass);
 - **grass under a solid block** (the top is a solid block, grass under it) becomes dirt.
+- **eaten grass rests:** the dirt a sheep leaves has its `rest` property at 3 (`"state": { "rest": 4 }` on `DIRT`, a
+  cube's bits 23..24); each look counts it down instead of growing grass, so it comes back after 4 looks at the
+  earliest (about a minute on average, rarely under 20 s) rather than at the first one. Generated and placed dirt has
+  none. A step down changes the block (its chunk remeshed): a few times per eaten block.
 
 `Settings.world.randomTicks`: the radius (blocks around the load center) and the columns per tick. With the defaults a
 column is looked at every few seconds on average, so eaten grass comes back within about a minute next to grass.
