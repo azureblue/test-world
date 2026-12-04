@@ -78,7 +78,10 @@ void main() {
     // the disc of the nearer one (they never overlap): how much the pixel faces it, its radius squared
 #if defined(SKY_SUN) && defined(SKY_MOON)
     bool sun_side = toSun >= toMoon;
-    Body body = sun_side ? sun : moon;
+    // (WebGL allows no ?: on structs)
+    Body body = moon;
+    if (sun_side)
+        body = sun;
     float facing = sun_side ? toSun : toMoon;
     float radius_sq = sun_side ? SUN_RADIUS_SQ : MOON_RADIUS_SQ;
 #elif defined(SKY_SUN)
