@@ -4,6 +4,9 @@
 constexpr uint MAX_BLOCK_ID = 1024;
 // texture layers are below this (MAX_TEXTURES in src/blocks.js): 8 bits in the solid vertices
 constexpr uint MAX_TEXTURES = 256;
+// a face's texture turned by quarter turns (0..3, times this, with the texture layer in the faces' texture values:
+// oriented_faces in common.hpp): faces merge only with the same turn
+constexpr uint TEXTURE_QUARTER = MAX_TEXTURES;
 
 // the texture layers of the blocks' faces, from src/blocks.json: written by the JS side once after instantiation
 // (UIntExtWasmMesher, meshTextureTable in src/blocks.js), at the address the exported block_table() returns
@@ -28,6 +31,9 @@ inline block_table_t block_table;
 // height, 20..27 a shaped block's octants (it has no water height: they share its bits)
 constexpr uint SOLID_BIT = 31, LIQUID_BIT = 30, X_QUADS_BIT = 29, SHAPED_BIT = 28, FLOWING_BIT = 27;
 constexpr uint BLOCK_HEIGHT_SHIFT = 24, OCTANTS_SHIFT = 20;
+// a cube's facing (bits 20..22, free on blocks that aren't shaped or liquid: src/blocks.js, docs/proposals/block-models.md):
+// where its top points, a Direction (0 up: as defined)
+constexpr uint FACING_SHIFT = 20;
 // a block's height in 1/8 of a block (water levels), 0 in the bits meaning full
 constexpr uint BLOCK_HEIGHT_FULL = 8;
 // the level of water open to the air above (WATER_SURFACE_LEVEL in src/blocks.js)
@@ -56,6 +62,11 @@ static inline bool is_shaped(uint block) {
 // a plant (the x-quads bit, not a shaped block's)
 static inline bool is_x_quads(uint block) {
     return ((block >> X_QUADS_BIT) & 1) && !is_shaped(block);
+}
+
+// a cube's facing, a Direction (0: up, as defined)
+static inline uint block_facing(uint block) {
+    return block >> FACING_SHIFT & 0b111;
 }
 
 // a shaped block's octants, bit ox | oy << 1 | oz << 2

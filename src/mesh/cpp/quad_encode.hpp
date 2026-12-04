@@ -29,8 +29,9 @@ inline_always static void emit_triangles(uint64* __restrict& out, uint64 v0, uin
 
 // The solid faces' vertices (cube_solid.vert), 64 bits: the position x, y, z in 6 bits each (0..32) from bit 0, half a
 // block more per axis in bits 61..63 (shaped blocks' faces); the light (sums of 4 cells) the sky darkness in bits
-// 18..23, the block light in 24..29; texture coordinates in half blocks in bits 32..38 and 39..45; the second AO level
-// in 46..47, the direction (normal) in 48..50, the texture in 51..58, the AO level in 59..60.
+// 18..23, the block light in 24..29, the texture's quarter turns in 30..31 (a turned cube's: oriented_faces); texture
+// coordinates in half blocks in bits 32..38 and 39..45; the second AO level in 46..47, the direction (normal) in
+// 48..50, the texture in 51..58, the AO level in 59..60.
 class quad_encoder {
    public:
     constexpr static uint POS_Y_SHIFT = 6;
@@ -112,7 +113,7 @@ class quad_encoder {
     }
 
    private:
-    constexpr static uint TEX_U_SHIFT = 32, TEX_V_SHIFT = 39, BLEND_SHIFT = 46, DIR_SHIFT = 48, TEX_SHIFT = 51, AO_SHIFT = 59;
+    constexpr static uint TEX_U_SHIFT = 32, TEX_V_SHIFT = 39, BLEND_SHIFT = 46, DIR_SHIFT = 48, TEX_SHIFT = 51, AO_SHIFT = 59, QUARTERS_SHIFT = 30;
     constexpr static uint SKY_SUM_SHIFT = 18, BLOCK_SUM_SHIFT = 24;
     // a block more along the face's edges: texture coordinates (in half blocks)
     constexpr static uint64 MERGE_BIT_W = 2ull << TEX_U_SHIFT;
@@ -152,8 +153,9 @@ class quad_encoder {
         return encode_ao_bits(ao, ao);
     }
 
+    // the texture layer, and its quarter turns (TEXTURE_QUARTER) in the bits the shader turns the coordinates by
     inline_always static uint64 encode_tex_bits(uint tex_id) {
-        return encode_value<uint64, TEX_SHIFT>(tex_id);
+        return encode_value<uint64, TEX_SHIFT>(tex_id & (MAX_TEXTURES - 1)) | encode_value<uint64, QUARTERS_SHIFT>(tex_id / TEXTURE_QUARTER & 0b11);
     }
 
     inline_always static uint64 encode_dir_bits(Direction dir) {

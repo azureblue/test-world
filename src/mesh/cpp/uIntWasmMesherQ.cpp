@@ -22,7 +22,7 @@ constexpr auto no_whole_faces = [](Direction, uint, const vertex_shading*) { ret
 
 // a cube's face in direction DIR, if it's to be drawn (has(faces, x)): h, x, y the block in the input
 template <Direction DIR>
-inline_always static void cube_face(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint64 faces, uint h, uint x, uint y, const uint (&textures)[6]) {
+inline_always static void cube_face(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint64 faces, uint h, uint x, uint y, const uint* textures) {
     if (has(faces, x))
         quad_encoder::encode_face_q<DIR>(out, data, x, y, h, textures[DIR]);
 }
@@ -31,9 +31,10 @@ inline_always static void cube_face(uint64* __restrict& out, const array_3d<CHUN
 // tested, as in the main mesher; buried ones get the opaque textures, unless the table gives them the cutout ones too (a
 // block's faces are all cutout or none).
 inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, const row_faces& f, uint h, uint x, uint y) {
-    const uint block_id = decode_block_id(data.get_hxy(h, x, y));
-    const uint(&textures)[6] = has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id];
-    uint64* __restrict& out = block_table.cutout_textures[textures[0]] ? buffers.mesh_cutout_cur : buffers.mesh_solid_cur;
+    const uint block = data.get_hxy(h, x, y), block_id = decode_block_id(block);
+    uint turned_textures[6];
+    const uint* textures = oriented_faces(has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id], block, turned_textures);
+    uint64* __restrict& out = block_table.cutout_textures[textures[0] & (MAX_TEXTURES - 1)] ? buffers.mesh_cutout_cur : buffers.mesh_solid_cur;
     cube_face<Direction::Up>(out, data, f.up, h, x, y, textures);
     cube_face<Direction::Down>(out, data, f.down, h, x, y, textures);
     cube_face<Direction::Front>(out, data, f.front, h, x, y, textures);

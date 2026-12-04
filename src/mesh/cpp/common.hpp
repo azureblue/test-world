@@ -35,6 +35,71 @@ constexpr int MERGE_VECTOR_H[8][3] = {{0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}
 constexpr uint NORMAL_AXIS[6] = {Z, Y, X, Y, X, Z};
 constexpr bool NORMAL_POSITIVE[6] = {true, false, false, true, true, false};
 
+// A turned cube (block_facing: where its top points): by facing, then the face drawn, the face of the block as defined
+// it shows and its texture's turn, in quarter turns. The block is turned so that its top points the facing's way (90°
+// about x or y, 180° for down); a face's texture runs along its W and H vectors (MERGE_VECTOR_W, _H), which turn with
+// the block. All faces' (W, H, normal) have the same handedness, so a turned block's face is its texture turned, never
+// mirrored: where the defined face's H lands on the drawn face's H, W, -H or -W, the texture is turned 0..3 quarters
+// (cube_solid.vert: the coordinates (u, v) become (v, -u), (-u, -v), (-v, u); textures repeat). Worked out at compile
+// time.
+struct orientation_t {
+    uint source[6];
+    uint quarters[6];
+};
+struct orientation_table {
+    orientation_t of[8];
+};
+constexpr orientation_table make_orientations() {
+    // a vector turned with the block for a facing (the top, +z, goes to the facing's direction)
+    const auto turn = [](uint facing, const int (&v)[3], int (&out)[3]) {
+        const int x = v[0], y = v[1], z = v[2];
+        const int turned[6][3] = {{x, y, z}, {x, -z, y}, {-z, y, x}, {x, z, -y}, {z, y, -x}, {x, -y, -z}};
+        for (uint a = 0; a < 3; a++)
+            out[a] = facing < 6 ? turned[facing][a] : v[a];
+    };
+    const auto normal = [](uint dir, int (&out)[3]) {
+        for (uint a = 0; a < 3; a++)
+            out[a] = a == NORMAL_AXIS[dir] ? (NORMAL_POSITIVE[dir] ? 1 : -1) : 0;
+    };
+    const auto dot = [](const int* a, const int* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+    orientation_table table{};
+    for (uint facing = 0; facing < 8; facing++)
+        for (uint from = 0; from < 6; from++) {
+            int n[3] = {}, turned_n[3] = {}, turned_h[3] = {};
+            normal(from, n);
+            turn(facing, n, turned_n);
+            turn(facing, quad_encoding::MERGE_VECTOR_H[from], turned_h);
+            for (uint drawn = 0; drawn < 6; drawn++) {
+                int drawn_n[3] = {};
+                normal(drawn, drawn_n);
+                if (dot(drawn_n, turned_n) != 1)
+                    continue;
+                const int *w = quad_encoding::MERGE_VECTOR_W[drawn], *h = quad_encoding::MERGE_VECTOR_H[drawn];
+                table.of[facing].source[drawn] = from;
+                table.of[facing].quarters[drawn] = dot(turned_h, h) == 1 ? 0 : dot(turned_h, w) == -1 ? 1 : dot(turned_h, h) == -1 ? 2 : 3;
+            }
+        }
+    return table;
+}
+constexpr orientation_table ORIENTATIONS = make_orientations();
+static_assert(ORIENTATIONS.of[0].source[1] == 1 && ORIENTATIONS.of[0].quarters[1] == 0);
+// along x: the top's texture on the right face, the front's bark a quarter turned; upside down: the back's bark on the
+// front, a half turned
+static_assert(ORIENTATIONS.of[4].source[4] == 0 && ORIENTATIONS.of[4].source[1] == 1 && ORIENTATIONS.of[4].quarters[1] % 2 == 1);
+static_assert(ORIENTATIONS.of[5].source[1] == 3 && ORIENTATIONS.of[5].quarters[1] == 2);
+
+// A cube's face textures for its facing (block_facing): each drawn face the texture of the face it shows, with its
+// quarter turns times TEXTURE_QUARTER; faces: the block's as defined (block_table). Not turned: faces itself.
+inline_always static const uint* oriented_faces(const uint* faces, uint block, uint (&out)[6]) {
+    const uint facing = block_facing(block);
+    if (facing == 0)
+        return faces;
+    const orientation_t& o = ORIENTATIONS.of[facing];
+    for (uint f = 0; f < 6; f++)
+        out[f] = faces[o.source[f]] | o.quarters[f] * TEXTURE_QUARTER;
+    return out;
+}
+
 namespace data_size {
 constexpr uint MAX_FACES = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 3;
 constexpr uint MAX_OUTPUT_UINTS64 = MAX_FACES * 6;

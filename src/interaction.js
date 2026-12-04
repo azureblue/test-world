@@ -1,6 +1,7 @@
 import {
-    BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, FULL_OCTANTS, flooded, getBlockById, HALF_SHAPES, isFlowing,
-    isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, WATER_SURFACE_LEVEL, withHeight, withShape
+    axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockHeight, blockOctants, FULL_OCTANTS, flooded, getBlockById, HALF_SHAPES,
+    isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, WATER_SURFACE_LEVEL, withFacing, withHeight,
+    withShape
 } from "./blocks.js";
 import { ItemBar } from "./itemBar.js";
 import { Player } from "./player.js";
@@ -99,6 +100,9 @@ export class BlockInteraction {
         } else if (isXQuads(placed) && isLiquid(cell)) {
             // a plant placed into water stays in it
             block = flooded(placed, blockHeight(cell), isFlowing(cell));
+        } else if (getBlockById(placed).orient === "axis") {
+            // a trunk lies along the axis of the face it's placed on
+            block = withFacing(placed, axisFacing(to.normal));
         }
         world.setBlock(px, py, pz, block);
     }

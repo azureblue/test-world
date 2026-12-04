@@ -9,6 +9,7 @@ Each file describes the problem, the proposed design and a suggested order of wo
 | [Rendering performance](rendering-performance.md) | partly done |
 | [Worker pipeline: world worker as coordinator](worker-pipeline.md) | partly done: protocol, scheduler, world worker owning edits and simulation |
 | [Water flow](water-flow.md) | done: levels, source and flowing water; slopes and cost later |
+| [Block models and orientations](block-models.md) | step 1 done: turned cubes (trunks along x, y); proposed: models of boxes in sixteenths with connecting parts (torch, fence), their own mesh and pass, light from models |
 | [Day and night: the sun, the moon, the stars](day-night.md) | done: the time of day (sky.dayLength), one twilight band, the light as three sources added up, the moon on the sun's path, stars, each sky part switchable |
 | [Water depth: how deep the water looks](water-depth.md) | done: the light dims, the surface's colour by the depth below, seeing into it (MSAA) |
 | [Water Fresnel: real face normals](water-fresnel.md) | proposed; now the sides follow the top |

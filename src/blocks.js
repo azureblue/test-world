@@ -11,6 +11,7 @@ export class Block {
     #cutoutTextureIds
     #light
     #full
+    #orient
 
     /**
      * @param {number} id
@@ -22,8 +23,10 @@ export class Block {
      *   Settings.render.cutoutLeaves: its faces are alpha tested, and it doesn't hide the faces next to it
      * @param {number} light the block light it gives, 0..15 (docs/proposals/lighting.md)
      * @param {string | null} full a shaped block's full block: its octants all filled make it (a name in blocks.json)
+     * @param {"none" | "axis"} orient how it can be turned (blockFacing): "axis" its top along the axis of the face
+     *   it's placed on (trunks lying along x or y)
      */
-    constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null) {
+    constructor(id, name, model, textureIds, cutoutTextureIds = null, light = 0, full = null, orient = "none") {
         this.#id = id;
         this.#name = name;
         this.#model = model;
@@ -31,6 +34,7 @@ export class Block {
         this.#cutoutTextureIds = cutoutTextureIds;
         this.#light = light;
         this.#full = full;
+        this.#orient = orient;
     }
 
     get id() {
@@ -65,6 +69,11 @@ export class Block {
     get full() {
         return this.#full;
     }
+
+    /** how it can be turned: "none", "axis" (see the constructor) */
+    get orient() {
+        return this.#orient;
+    }
 }
 
 // A block value: bit 31 solid cube, bit 30 liquid, bit 29 x-quads (plants), bit 28 shaped (slabs, stairs, ...), bit 27
@@ -74,7 +83,7 @@ export class Block {
 // bit, the water level and maybe the flowing bit: it's water for everything that checks isLiquid. A shaped block has no
 // water level: bits 20..27 are the octants it fills (blockOctants). With the liquid bit it's waterlogged: full water in
 // the rest of its cell (blockHeight reads it as full), flowing with bit 29 (a shaped block is never a plant: isXQuads
-// leaves them out).
+// leaves them out). A cube's bits 20..22 are its facing (blockFacing; free on blocks that aren't shaped or liquid).
 const SOLID_CUBE_BIT = 31;
 const LIQUID_BIT = 30;
 const X_QUADS = 29;
@@ -82,6 +91,7 @@ const SHAPED_BIT = 28;
 const FLOWING_BIT = 27;
 const HEIGHT_SHIFT = 24;
 const OCTANTS_SHIFT = 20;
+const FACING_SHIFT = 20;
 const CUTOUT_BIT = 14;
 /** the water bits of a cell: liquid, flowing, height */
 const WATER_BITS = (1 << LIQUID_BIT) | (1 << FLOWING_BIT) | (0b111 << HEIGHT_SHIFT);
@@ -182,6 +192,11 @@ function loadBlocks() {
             throw new Error(`blocks.json: block ${def.name}: cutout textures on a ${def.model}, only cubes have them`);
         if (def.full !== undefined && def.model !== "slab")
             throw new Error(`blocks.json: block ${def.name}: a full block for a ${def.model}, only slabs have one`);
+        const orient = def.orient ?? "none";
+        if (orient !== "none" && orient !== "axis")
+            throw new Error(`blocks.json: block ${def.name}: orient "${orient}", "none" or "axis"`);
+        if (orient !== "none" && def.model !== "cube")
+            throw new Error(`blocks.json: block ${def.name}: orient on a ${def.model}, only cubes turn`);
         const byFace = (t) => (typeof t === "string" ? FACES.map(() => t)
             : FACES.map(face => face === "up" ? t.top : face === "down" ? t.bottom : t.sides)).map(name => layer(name, def.name));
         // nothing drawn: layer 0, never used
@@ -193,7 +208,7 @@ function loadBlocks() {
         // the light pass seeds an emitter's light in the open cells next to it: the emitter is a solid cube
         if (light > 0 && def.model !== "cube")
             throw new Error(`blocks.json: block ${def.name}: light on a ${def.model}, only cubes give light`);
-        blocks[def.id] = new Block(def.id, def.name, def.model, textureIds, cutoutTextureIds, light, def.full ?? null);
+        blocks[def.id] = new Block(def.id, def.name, def.model, textureIds, cutoutTextureIds, light, def.full ?? null, orient);
     }
     // two halves of a slab make its full block: a cube
     for (const block of blocks)
@@ -492,6 +507,32 @@ export function isShaped(block) {
  */
 export function withShape(block, octants) {
     return ((block & ~(0xff << OCTANTS_SHIFT)) | (octants & 0xff) << OCTANTS_SHIFT) >>> 0;
+}
+
+/**
+ * A cube's facing: where its top points, a direction in the meshers' order (0 up: as defined, 1 front -y, 2 left -x,
+ * 3 back +y, 4 right +x, 5 down); its faces show the faces turned there (mesh/cpp/common.hpp: oriented_faces).
+ * @param {number} block
+ */
+export function blockFacing(block) {
+    return block >>> FACING_SHIFT & 0b111;
+}
+
+/**
+ * The block turned to a facing (blockFacing).
+ * @param {number} block a cube
+ * @param {number} facing 0..5
+ */
+export function withFacing(block, facing) {
+    return ((block & ~(0b111 << FACING_SHIFT)) | (facing & 0b111) << FACING_SHIFT) >>> 0;
+}
+
+/**
+ * The facing of a block placed with orient "axis" on a face: its top along the face's axis (up, along x: 4, along y: 3).
+ * @param {number[]} normal the face's normal (x, y, z)
+ */
+export function axisFacing(normal) {
+    return normal[0] !== 0 ? 4 : normal[1] !== 0 ? 3 : 0;
 }
 
 /**

@@ -247,7 +247,7 @@ inline_always static void encode_merged(face_buffers& buffers, uint x, uint y, u
         // the light: water_light, then a top face's depths (water_top_depths)
         water_encoder::encode_face<DIR>(buffers.mesh_water_cur, x, y, h, width, height, shadows & 0b1111, shadows >> 4, texture_id, static_cast<uint>(light & 0xff),
                                         static_cast<uint>(light >> 8));
-    } else if (block_table.cutout_textures[texture_id]) {
+    } else if (block_table.cutout_textures[texture_id & (MAX_TEXTURES - 1)]) {
         cutout_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light, covered);
     } else {
         solid_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light, covered);
@@ -517,7 +517,9 @@ extern "C"
                 }
 
                 const uint block_id = decode_block_id(block_data);
-                const uint* block_textures = has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id];
+                uint turned_textures[6];
+                const uint* block_textures =
+                    oriented_faces(has(f.buried, x) ? block_table.opaque_faces[block_id] : block_table.faces[block_id], block_data, turned_textures);
                 layer_cube_face<Direction::Up>(buffers, layers, lights, data, f.up, current_layer_offset, h, x, y, block_textures);
                 layer_cube_face<Direction::Down>(buffers, layers, lights, data, f.down, current_layer_offset, h, x, y, block_textures);
                 layer_cube_face<Direction::Front>(buffers, layers, lights, data, f.front, current_layer_offset, h, x, y, block_textures);
@@ -526,7 +528,7 @@ extern "C"
                 layer_cube_face<Direction::Right>(buffers, layers, lights, data, f.right, current_layer_offset, h, x, y, block_textures);
                 // the faces by quarters (a shaped block near them): a cutout cube's into the cutout output, sorted the same way
                 if (has(f.next_to_shaped, x)) {
-                    if (block_table.cutout_textures[block_textures[0]])
+                    if (block_table.cutout_textures[block_textures[0] & (MAX_TEXTURES - 1)])
                         shaped::encode_cube_faces(
                             buffers.mesh_cutout_cur, data, h, x, y, block_textures, f.quarter_directions(x),
                             [&](Direction dir) { cutout_sort::keys[cutout_sort::count++] = static_cast<uint16>(solid_sort::key(dir, real_x, real_y, real_h)); }, whole_face);

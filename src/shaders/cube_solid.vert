@@ -1,12 +1,12 @@
 #version 300 es
 
 // a_in.x: position x, y, z (0..32), the light: b block light, d sky darkness (15 - sky light), each the sum of the 4
-//   cells around the vertex (solid ones add 0);
+//   cells around the vertex (solid ones add 0); r the texture's quarter turns (a turned block's face);
 //
 // a_in.y: half a block more on z, y, x (Z, Y, X: shaped blocks' faces),
 //   texture coordinates x, y in half blocks (the merged face's size), n normal, t texture, s shadow (AO; the light is
 //   divided by its open cells), S a second shadow level, the shadow the average of the two (else the same as s)
-//  bbbbbbddddddzzzzzzyyyyyyxxxxxx
+//rrbbbbbbddddddzzzzzzyyyyyyxxxxxx
 //ZYXssttttttttnnnSSyyyyyyyxxxxxxx
 //10987654321098765432109876543210
 layout (location = 0) in uvec2 a_in;
@@ -93,7 +93,12 @@ void main() {
     v_to_cam = cam_pos - pos;
     v_shadow = (shadow_values[shadow] + shadow_values[shadow_blend]) * 0.5f;
     v_light = light_brightness((a_in_bits >> 18) & 0x3Fu, (a_in_bits >> 24) & 0x3Fu, shadow);
-    v_tex_coord = vec3(m_x, m_y, float(tex_idx));
+    // turned by quarters (a turned block's face, mesh/cpp/common.hpp: ORIENTATIONS): (u, v) to (v, -u), (-u, -v), (-v, u);
+    // the textures repeat, so negative coordinates are the same texture
+    uint quarters = a_in_bits >> 30;
+    vec2 uv = vec2(m_x, m_y);
+    uv = quarters == 0u ? uv : quarters == 1u ? vec2(uv.y, -uv.x) : quarters == 2u ? -uv : vec2(-uv.y, uv.x);
+    v_tex_coord = vec3(uv, float(tex_idx));
     float sky_face = norm_to_light_map[normal_idx];
     v_face = vec2(sky_face, 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f)));
 #ifdef FACE_OUTLINES
