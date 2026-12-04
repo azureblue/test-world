@@ -19,8 +19,8 @@ uniform float norm_to_light_map[10];
 out highp vec3 v_tex_coord;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
-// the face's brightness: its cell's light, shaded by its direction (the whole block has one light)
-flat out float v_light;
+// the face's brightness: the light at the vertex (from the cells around it: modelMesher.js), shaded by its direction
+smooth out float v_light;
 
 // sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
 const float LIGHT_FALLOFF = /*@LIGHT_FALLOFF*/ 0.0;

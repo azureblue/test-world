@@ -139,7 +139,10 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
   the mesh data, its own vertex array). The vertex: x, y, z in sixteenths in the chunk (10 bits each); u, v (5 each),
   the texture, the direction, the cell's sky darkness and block light.
 - **Drawing:** `model.vert` / `model.frag`, after the plants (no culling), alpha tested; the light as on the cubes,
-  shaded by direction (`norm_to_light_map` from the day cycle), one light per block. Draw stats: `models`.
+  shaded by direction (`norm_to_light_map` from the day cycle), the light per vertex: interpolated from the 8 cells
+  around it (trilinear between their centres, solid ones left out: `vertexLight` in `modelMesher.js`), so it changes
+  smoothly along a part and across cells (a bar between two fences, one of them under a block); a model giving light
+  (the torch) its own cell's at every vertex. Draw stats: `models`.
 - **Light:** `light.cpp` seeds a non-solid emitter in its own cell (14 there, 13 next to it), a cube in its neighbours.
 - **Interaction:** the ray cast hits a model block's box (`rayBox` in `world/world.js`, shared with the octants), the
   outline is its box; placing on a top face stands it up, on a side face against that wall, into an empty cell only;
@@ -181,8 +184,10 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
    and the shader, `orient: axis` placement; trunks along x and y.
 2. **Model definitions (done):** `models` in `blocks.json`, the checks, the geometry per facing and connections (JS,
    tested), the torch, the fences.
-3. **The model mesh (done):** the model mesher in JS after the wasm mesher (it scans the input itself: no list from the
-   wasm), the vertex, the upload, the model pass (light, fog, alpha test).
+3. **The model mesh (done):** the model mesher in JS after the wasm mesher, over the cells the wasm lists
+   (`find_models` in `mesh/cpp/common.hpp`: a plain loop over the chunk, the cells with no kind bits and neither empty
+   nor water; none: nothing to do), each model's shapes encoded once (vertices relative to the cell, the light's
+   weights per corner), the vertex, the upload, the model pass (light, fog, alpha test).
 4. **Light from models (done):** non-solid emitters seeded in their own cell.
 5. **Interaction (done):** placing by `orient`, the boxes for the ray cast and outline, particles, icons, collision
    (as half blocks).

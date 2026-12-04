@@ -193,6 +193,26 @@ constexpr uint SKY_DARKNESS_SUM_BITS = 0x3fu << SKY_DARKNESS_SHIFT;
 constexpr uint BLOCK_LIGHT_SUM_BITS = 0x3fu << BLOCK_LIGHT_SHIFT;
 static_assert(MAX_BLOCK_ID <= 1u << SKY_DARKNESS_SHIFT);
 
+// The input's cells (the chunk, not its border) that may hold a model block (a torch, a fence: meshed in JS after the
+// wasm, src/mesh/modelMesher.js): no solid cube, shaped block or plant, and neither empty nor water (a model in water
+// has the liquid bit, its own id). Never misses one; anything else like that (a new kind of liquid) is only looked at
+// for nothing. Writes their indices into out (cap + 1 entries: every cell is written, the next one only kept if it's a
+// candidate) and returns how many there are; more than cap: the list is cut short (the JS scans the whole chunk then).
+extern "C" __attribute__((export_name("find_models"))) uint find_models(const uint* __restrict data, uint water_id, uint* __restrict out, uint cap) {
+    constexpr uint KIND_BITS = 1u << SOLID_BIT | 1u << SHAPED_BIT | 1u << X_QUADS_BIT;
+    uint n = 0;
+    for (uint h = 1; h <= CHUNK_SIZE; h++)
+        for (uint y = 1; y <= CHUNK_SIZE; y++) {
+            uint i = (h * CHUNK_SIZE_E + y) * CHUNK_SIZE_E + 1;
+            for (uint x = 0; x < CHUNK_SIZE; x++, i++) {
+                const uint block = data[i], id = decode_block_id(block);
+                out[n < cap ? n : cap] = i;
+                n += (block & KIND_BITS) == 0 && id != 0 && id != water_id;
+            }
+        }
+    return n;
+}
+
 // the light of the input's cells (Lighting.compute: a byte per cell, bits 0..3 the sky darkness, 4..7 the block light)
 // into their LIGHT_BITS; a plain loop, vectorized
 inline void apply_light(uint* __restrict data, const uint8* __restrict light) {

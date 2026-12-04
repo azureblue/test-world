@@ -1,4 +1,4 @@
-import { MAX_BLOCK_ID, MAX_TEXTURES, meshTextureTable } from "../blocks.js";
+import { BLOCK_IDS, MAX_BLOCK_ID, MAX_TEXTURES, meshTextureTable } from "../blocks.js";
 import { CHUNK_EXT_DATA_SIZE, ChunkDataExt } from "../chunk/extChunk.js";
 import { copyData, Resources } from "../utils.js";
 import { WASM } from "../wasm.js";
@@ -39,7 +39,12 @@ const LIGHT_BYTES = LIGHT_CELLS * 2;
 const STACK_BYTES = 512 * 1024;
 const STATIC_BYTES = 512 * 1024;
 
-const TOTAL_BYTES = BUFFERS_BYTES + HEADER_SIZE_IN_BYTES + LIGHT_BYTES + STACK_BYTES + STATIC_BYTES;
+// the model cells the wasm finds (find_models in mesh/cpp/common.hpp: their indices in the input), after the light: up
+// to this many (and one more written), else the JS looks through the whole chunk
+const MODEL_LIST_CAP = 8192;
+const MODEL_LIST_BYTES = (MODEL_LIST_CAP + 1) * 4;
+
+const TOTAL_BYTES = BUFFERS_BYTES + HEADER_SIZE_IN_BYTES + LIGHT_BYTES + MODEL_LIST_BYTES + STACK_BYTES + STATIC_BYTES;
 const INITIAL_PAGES = WASM.bytesToPages(TOTAL_BYTES);
 
 /**
@@ -67,6 +72,9 @@ function writeTextureTable(exports, mem, cutout, cutoutBuried) {
 export class UIntExtWasmMesher extends UIntMesher {
 
     #mesherWasmFunction;
+    /** find_models (mesh/cpp/common.hpp): the input's cells that may hold model blocks */
+    #findModels;
+    #byteModelListOffset;
     #heapBase;
     #byteOutputOffset;
     #byteHeaderOffset;
@@ -76,14 +84,16 @@ export class UIntExtWasmMesher extends UIntMesher {
     /** @type {WebAssembly.Memory} */
     #mem;
 
-    constructor(mesherWasmFunction, heapBase, mem) {
+    constructor(mesherWasmFunction, findModels, heapBase, mem) {
         super();
         this.#mesherWasmFunction = mesherWasmFunction;
+        this.#findModels = findModels;
         this.#heapBase = heapBase;
         this.#byteOutputOffset = this.#heapBase + CHUNK_EXT_DATA_SIZE_IN_BYTES;
         this.#byteHeaderOffset = this.#byteOutputOffset;
         this.#byteOutputDataOffset = this.#byteOutputOffset + HEADER_SIZE_IN_BYTES;
         this.#byteLightOffset = this.#heapBase + BUFFERS_BYTES + HEADER_SIZE_IN_BYTES;
+        this.#byteModelListOffset = this.#byteLightOffset + LIGHT_BYTES;
         this.#mem = mem;
     }
 
@@ -105,6 +115,8 @@ export class UIntExtWasmMesher extends UIntMesher {
             if (light.length < LIGHT_BYTES)
                 lightBytes.fill(0, light.length);
         }
+        // the cells that may hold model blocks (before the mesher: it adds the light into the input's cells)
+        const modelCount = this.#findModels(this.#heapBase, BLOCK_IDS.WATER & (MAX_BLOCK_ID - 1), this.#byteModelListOffset, MODEL_LIST_CAP);
         const dataLength = this.#mesherWasmFunction(
             this.#heapBase,
             this.#byteOutputOffset,
@@ -119,7 +131,8 @@ export class UIntExtWasmMesher extends UIntMesher {
         const solidOpenEnd = header[4];
         const cutoutOpenEnd = header[5];
         const outputData = new Uint32Array(this.#mem.buffer, this.#byteOutputDataOffset, dataLength);
-        const models = meshModels(new Uint32Array(rawData), light);
+        const modelCells = modelCount <= MODEL_LIST_CAP ? new Uint32Array(this.#mem.buffer, this.#byteModelListOffset, modelCount) : null;
+        const models = modelCount === 0 ? null : meshModels(new Uint32Array(rawData), light, modelCells);
         const length = dataLength + (models?.length ?? 0);
         const resultData = destData?.length === length ? destData : new Uint32Array(length);
         resultData.set(outputData);
@@ -168,8 +181,8 @@ export class UIntExtWasmMesher extends UIntMesher {
         });
         writeTextureTable(result.instance.exports, mem, cutout, cutoutBuried);
         const heapBase = WASM.alignUp(result.instance.exports.__heap_base.value, 16);
-        if (heapBase + BUFFERS_BYTES + HEADER_SIZE_IN_BYTES + LIGHT_BYTES > mem.buffer.byteLength)
+        if (heapBase + BUFFERS_BYTES + HEADER_SIZE_IN_BYTES + LIGHT_BYTES + MODEL_LIST_BYTES > mem.buffer.byteLength)
             throw new Error(`mesher ${path}: its static data (to ${heapBase}) leaves too little memory: raise STATIC_BYTES`);
-        return new UIntExtWasmMesher(result.instance.exports.create_mesh, heapBase, mem);
+        return new UIntExtWasmMesher(result.instance.exports.create_mesh, result.instance.exports.find_models, heapBase, mem);
     }
 }

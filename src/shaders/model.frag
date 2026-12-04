@@ -12,7 +12,7 @@ layout (std140) uniform Fog {
 uniform mediump sampler2DArray u_array_sampler;
 in highp vec3 v_tex_coord;
 smooth in highp vec3 v_to_cam;
-flat in float v_light;
+smooth in float v_light;
 out vec4 color_out;
 
 // the model blocks (model.vert): alpha tested, as the plants
