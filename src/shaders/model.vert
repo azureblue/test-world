@@ -23,7 +23,7 @@ smooth out highp vec3 v_to_cam;
 flat out float v_light;
 
 // sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
-const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;
+const float LIGHT_FALLOFF = /*@LIGHT_FALLOFF*/ 0.0;
 // how much of the shading by direction light from no direction keeps (cube_solid.vert)
 const float AMBIENT_FACE_CONTRAST = 0.3f;
 

@@ -86,20 +86,18 @@ export class SkyRenderer {
     /**
      * The sky program's variant and values (withDefines): the sun, the moon (Settings.sky.drawSun, drawMoon), the stars
      * and their twinkle (Settings.sky.stars: enabled, twinkle.enabled) compiled in only when on; the sizes: the
-     * gradient's height, the discs' radii, the glows' exponents.
+     * gradient's height, the discs' radii, the glows' exponents, the twinkle's (given either way: every tag needs one).
      */
     static defines() {
         const sky = Settings.sky, stars = sky.stars, twinkle = stars.twinkle;
         // the moon's radius in the sun's pixels
         const moonRadius = sky.sunPixels * Math.tan(sky.moonSize * Math.PI / 180) / Math.tan(sky.sunSize * Math.PI / 180);
-        const defines = {
+        return {
             SKY_SUN: sky.drawSun || undefined, SKY_MOON: sky.drawMoon || undefined, SKY_STARS: stars.enabled || undefined,
             SKY_HEIGHT: sky.gradientHeight, SUN_RADIUS_SQ: sky.sunPixels * sky.sunPixels, MOON_RADIUS_SQ: moonRadius * moonRadius,
-            SUN_GLOW_EXPONENT: tenPercentExponent(sky.sunGlowSize), MOON_GLOW_EXPONENT: tenPercentExponent(sky.moonGlowSize)
+            SUN_GLOW_EXPONENT: tenPercentExponent(sky.sunGlowSize), MOON_GLOW_EXPONENT: tenPercentExponent(sky.moonGlowSize),
+            STAR_TWINKLE: stars.enabled && twinkle.enabled || undefined, STAR_TWINKLE_AMOUNT: twinkle.amount, STAR_TWINKLE_SPEED: twinkle.speed
         };
-        if (!stars.enabled || !twinkle.enabled)
-            return defines;
-        return { ...defines, STAR_TWINKLE: true, STAR_TWINKLE_AMOUNT: twinkle.amount, STAR_TWINKLE_SPEED: twinkle.speed };
     }
 
     /**

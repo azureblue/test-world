@@ -60,14 +60,15 @@ function waterDefines() {
 
 /**
  * The water's depth seen from above (Settings.water.depth): only with the renderer's multisampled framebuffer (the
- * depth copied from it each frame, MultisampleTarget.copyDepth).
+ * depth copied from it each frame, MultisampleTarget.copyDepth). Its values given either way (every tag needs one).
  * @param {boolean} multisampled
  */
 function waterDepthDefines(multisampled) {
     const depth = Settings.water.depth;
-    if (!depth.enabled || !multisampled)
-        return {};
-    return { WATER_DEPTH: true, CAM_NEAR: Settings.camera.near, CAM_FAR: Settings.camera.far, WATER_HALF_DEPTH: depth.halfDepth, WATER_DEEP_SCALE: depth.deepColorScale };
+    return {
+        WATER_DEPTH: depth.enabled && multisampled || undefined,
+        CAM_NEAR: Settings.camera.near, CAM_FAR: Settings.camera.far, WATER_HALF_DEPTH: depth.halfDepth, WATER_DEEP_SCALE: depth.deepColorScale
+    };
 }
 
 /**
@@ -169,8 +170,14 @@ export class WorldRenderer {
     static async create(gl, textures, camera) {
         const program = async (vert, frag, defines = {}) => {
             const replaced = new Set();
-            const vertSource = withDefines(await Resources.loadText(`shaders/${vert}`), defines, replaced);
-            const fragSource = withDefines(await Resources.loadText(`shaders/${frag}`), defines, replaced);
+            const source = async (file) => {
+                try {
+                    return withDefines(await Resources.loadText(`shaders/${file}`), defines, replaced);
+                } catch (e) {
+                    throw new Error(`${file}: ${e.message}`);
+                }
+            };
+            const vertSource = await source(vert), fragSource = await source(frag);
             // a value no shader has a default for would be silently left out
             for (const [name, value] of Object.entries(defines))
                 if (value !== undefined && value !== true && !replaced.has(name))

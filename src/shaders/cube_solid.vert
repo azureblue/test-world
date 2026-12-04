@@ -48,7 +48,7 @@ smooth out vec2 v_outline;
 #endif
 
 // sky light's falloff per level (Settings.light.falloff, set by WorldRenderer); cam_sun: the sky light's strength (sun.js)
-const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;
+const float LIGHT_FALLOFF = /*@LIGHT_FALLOFF*/ 0.0;
 
 // block light 0..15 to its brightness: Minecraft's lightmap curve (bright near the source, falling late), from the
 // darkness of sky light 0 (level 0 matches it) to 1

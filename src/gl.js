@@ -46,9 +46,9 @@ export class Program {
 /**
  * A shader variant's source: compiled as its own program, so features that are off cost nothing and constants fold.
  * true adds `#define name` after the #version line (for #ifdef), undefined leaves it out. Numbers (float literals) and
- * arrays of 2..4 numbers (vecN) replace the shader's own default value, the literal tagged with the name in a comment,
- * `const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*\/;`: the source compiles as it is, with its defaults (an editor
- * checks it). Anything else (false too) is an error.
+ * arrays of 2..4 numbers (vecN) replace the tag with the name in a comment and the placeholder after it,
+ * `const float LIGHT_FALLOFF = /*@LIGHT_FALLOFF*\/ 0.0;`: the source compiles as it is (an editor checks it), the values
+ * only from the settings. A tag left without a value, or anything else given (false too), is an error.
  * @param {string} source
  * @param {{[name: string]: true | number | number[] | undefined}} defines
  * @param {Set<string>} [replaced] the values' names replaced in source are added to it (WorldRenderer checks that each
@@ -72,13 +72,16 @@ export function withDefines(source, defines, replaced = new Set()) {
             literal = `vec${value.length}(${value.map(float).join(", ")})`;
         else
             throw new Error(`withDefines: ${name} is ${JSON.stringify(value)}: true, a number, an array or undefined`);
-        // a float literal (1, 1.0, .5f, 1e-3) or vecN(...), then the tag
-        const tagged = new RegExp(String.raw`(?:vec[234]\([^()]*\)|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?f?)\s*/\*@${name}\*/`, "g");
+        // the tag, then the placeholder: a float literal (0.0, 1, .5f, 1e-3) or vecN(...)
+        const tagged = new RegExp(String.raw`/\*@${name}\*/\s*(?:vec[234]\([^()]*\)|[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?f?)`, "g");
         source = source.replace(tagged, () => {
             replaced.add(name);
-            return `${literal} /*@${name}*/`;
+            return literal;
         });
     }
+    const left = [...new Set(Array.from(source.matchAll(/\/\*@(\w+)\*\//g), m => m[1]))];
+    if (left.length > 0)
+        throw new Error(`withDefines: no value for ${left.join(", ")}`);
     const end = source.indexOf("\n");
     return source.slice(0, end + 1) + lines.join("\n") + (lines.length > 0 ? "\n" : "") + source.slice(end + 1);
 }

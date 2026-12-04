@@ -13,8 +13,8 @@ layout (std140) uniform Fog {
 // darker and fainter (Settings.water.underwater.faceColorScale, faceAlphaScale)
 uniform vec4 water_color;
 // the water's colour darker by the depth below (Settings.water.deepColor: halfDepth, scale)
-const float WATER_COLOR_HALF_DEPTH = 6.0 /*@WATER_COLOR_HALF_DEPTH*/;
-const float WATER_COLOR_DEEP_SCALE = 0.4 /*@WATER_COLOR_DEEP_SCALE*/;
+const float WATER_COLOR_HALF_DEPTH = /*@WATER_COLOR_HALF_DEPTH*/ 0.0;
+const float WATER_COLOR_DEEP_SCALE = /*@WATER_COLOR_DEEP_SCALE*/ 0.0;
 uniform mediump sampler2DArray u_array_sampler;
 in highp vec3 v_tex_coord;
 smooth in highp vec3 v_to_cam;
@@ -35,10 +35,10 @@ smooth in vec2 v_outline;
 uniform highp sampler2D u_scene_depth;
 uniform float u_water_depth;
 // Settings.water.depth: halfDepth, deepColorScale; Settings.camera: near, far
-const float WATER_HALF_DEPTH = 5.0 /*@WATER_HALF_DEPTH*/;
-const float WATER_DEEP_SCALE = 0.6 /*@WATER_DEEP_SCALE*/;
-const highp float CAM_NEAR = 0.1 /*@CAM_NEAR*/;
-const highp float CAM_FAR = 640.0 /*@CAM_FAR*/;
+const float WATER_HALF_DEPTH = /*@WATER_HALF_DEPTH*/ 0.0;
+const float WATER_DEEP_SCALE = /*@WATER_DEEP_SCALE*/ 0.0;
+const highp float CAM_NEAR = /*@CAM_NEAR*/ 0.0;
+const highp float CAM_FAR = /*@CAM_FAR*/ 0.0;
 
 // a depth buffer value to the distance from the eye along the view direction (CAM_NEAR, CAM_FAR: Settings.camera)
 highp float eye_depth(highp float depth) {

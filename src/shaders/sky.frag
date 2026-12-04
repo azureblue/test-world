@@ -24,18 +24,18 @@ layout(std140) uniform Sky {
 };
 // from the settings (SkyRenderer.defines): the view direction's height (0 at the horizon, 1 straight up) where it's
 // the zenith colour; the discs' radii in the sun's pixels, squared; the glows' exponents (cos(angle to it) to it)
-const float SKY_HEIGHT = 0.5 /*@SKY_HEIGHT*/;
-const float SUN_RADIUS_SQ = 16.0 /*@SUN_RADIUS_SQ*/;
-const float MOON_RADIUS_SQ = 10.0 /*@MOON_RADIUS_SQ*/;
-const float SUN_GLOW_EXPONENT = 30.0 /*@SUN_GLOW_EXPONENT*/;
-const float MOON_GLOW_EXPONENT = 100.0 /*@MOON_GLOW_EXPONENT*/;
+const float SKY_HEIGHT = /*@SKY_HEIGHT*/ 0.0;
+const float SUN_RADIUS_SQ = /*@SUN_RADIUS_SQ*/ 0.0;
+const float MOON_RADIUS_SQ = /*@MOON_RADIUS_SQ*/ 0.0;
+const float SUN_GLOW_EXPONENT = /*@SUN_GLOW_EXPONENT*/ 0.0;
+const float MOON_GLOW_EXPONENT = /*@MOON_GLOW_EXPONENT*/ 0.0;
 uniform lowp samplerCube star_map; // the stars (SkyRenderer: a texel each, Settings.sky.stars), in the sky's frame:
                                    // r the brightness, g the twinkle's phase
 #ifdef STAR_TWINKLE
 // STAR_TWINKLE (Settings.sky.stars.twinkle): the stars' brightness flickering, each in its own phase; seconds
 uniform float sky_time;
-const float STAR_TWINKLE_AMOUNT = 0.6 /*@STAR_TWINKLE_AMOUNT*/;
-const float STAR_TWINKLE_SPEED = 2.0 /*@STAR_TWINKLE_SPEED*/;
+const float STAR_TWINKLE_AMOUNT = /*@STAR_TWINKLE_AMOUNT*/ 0.0;
+const float STAR_TWINKLE_SPEED = /*@STAR_TWINKLE_SPEED*/ 0.0;
 #endif
 in vec3 v_dir;
 out vec4 color_out;

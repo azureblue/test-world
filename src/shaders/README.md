@@ -10,9 +10,11 @@ Shaders get settings compiled in (`withDefines` in `gl.js`, from `WorldRenderer`
 that are off cost nothing and constants fold.
 
 - **Flags** (`FRESNEL`, `WATER_DEPTH`, `CUTOUT`, ...): `#define NAME` after the `#version` line, for `#ifdef`.
-- **Values** (numbers, `vecN`): the shader declares each with its default, tagged with the name in a comment, and the
-  setting's value replaces the literal: `const float LIGHT_FALLOFF = 0.75f /*@LIGHT_FALLOFF*/;`. So every shader
-  compiles as it is (an editor checks it). A value with no tagged default in either of a program's shaders is an error.
+- **Values** (numbers, `vecN`): the shader declares each tagged with the name in a comment, then a placeholder, and
+  the setting's value replaces both: `const float LIGHT_FALLOFF = /*@LIGHT_FALLOFF*/ 0.0;`. So every shader compiles as
+  it is (an editor checks it), with no defaults of its own: the values come only from the settings. A tag left without
+  a value (even inside an `#ifdef` that's off: the values are given either way), or a value with no tag in either of a
+  program's shaders, is an error.
 
 ## Camera and Fog blocks
 
