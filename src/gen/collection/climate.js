@@ -67,6 +67,17 @@ BIOME_LOOKS[BIOMES.SHRUBLAND] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, p
 BIOME_LOOKS[BIOMES.STEPPE] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.12, trees: 0.01, species: [SPECIES.OAK], patches: [[B.GRAVEL, -1, -0.7]], herds: 0.5, cows: 0.2 };
 Object.freeze(BIOME_LOOKS);
 
+/**
+ * Stones in the rock, in layers: a band of each every `period` blocks of height, from `thin` to `thick` blocks thick
+ * (by noise over the land), its height waving by up to `wave` blocks; each band there in patches (where a noise, a
+ * different one for each band, is over `threshold`: granite in about a third of the land, red granite a fifth). They
+ * take the rock's place anywhere: deep down, in cliffs, on mountains and outcrops; red granite over granite.
+ */
+const STONES = [
+    { block: B.RED_GRANITE, period: 37, thin: 2, thick: 4, wave: 24, threshold: 0.28, k: 211 },
+    { block: B.GRANITE, period: 23, thin: 2, thick: 6, wave: 18, threshold: 0.13, k: 201 }
+];
+
 /** land where the soil is below this is a rock outcrop, raised a little (the height layer) */
 const OUTCROP_SOIL = -0.9;
 /** lakes: at most one per cell of this grid (blocks), with this chance */
@@ -203,6 +214,9 @@ export class ClimateGenerator extends ChunkGenerator {
     #treeBuilder = new TreeBuilder();
     /** chunk column key -> its columns (see #column) */
     #columns = new LruCache(COLUMN_CACHE_SIZE);
+    /** STONES with their noises: the bands' height wave, their thickness, their patches
+     * @type {Array<typeof STONES[0] & {waveNoise: Noise, thickNoise: Noise, patchNoise: Noise}>} */
+    #stones;
     /** lake cell key -> its lake or null (see #lake) */
     #lakes = new LruCache(LAKE_CACHE_SIZE);
 
@@ -213,6 +227,12 @@ export class ClimateGenerator extends ChunkGenerator {
         this.#offsetY = Math.floor((hash01(seed, 3, 4) - 0.5) * 100000);
         const offsetY = this.#offsetY;
         const s = (k) => mix32(Math.imul(seed, 0x9e3779b1) ^ Math.imul(k + 1, 0x85ebca6b)) | 0;
+        this.#stones = STONES.map(stone => ({
+            ...stone,
+            waveNoise: new Noise(SimplexNoise.seed(s(stone.k)), { reducer: FBM.reducer({ octaves: 2, frequency: 0.004 }) }),
+            thickNoise: new Noise(SimplexNoise.seed(s(stone.k + 1)), { reducer: FBM.reducer({ octaves: 1, frequency: 0.03 }) }),
+            patchNoise: new Noise(SimplexNoise.seed(s(stone.k + 2)), { reducer: FBM.reducer({ octaves: 2, frequency: 0.015 }) })
+        }));
         // fbm of simplex noise spans about -0.55..0.55; stretched to about -1..1
         const stretch = Processor.of(v => clamp(v * 1.8, -1, 1));
         const to01 = Processor.of(v => (v + 1) / 2);
@@ -566,7 +586,18 @@ export class ClimateGenerator extends ChunkGenerator {
         const size = CHUNK_SIZE * CHUNK_SIZE;
         const column = {
             heights: new Int32Array(size), tops: new Uint32Array(size), fillers: new Uint32Array(size),
-            depths: new Uint8Array(size), plants: new Uint32Array(size), waters, trees: this.#trees(startX, startY)
+            depths: new Uint8Array(size), plants: new Uint32Array(size), waters, trees: this.#trees(startX, startY),
+            // per stone (STONES), per block column: its bands' height offset, their thickness
+            stones: this.#stones.map(stone => {
+                const waves = new Float32Array(size), thicks = new Float32Array(size);
+                for (let y = 0; y < CHUNK_SIZE; y++)
+                    for (let x = 0; x < CHUNK_SIZE; x++) {
+                        const wx = startX + x, wy = startY + y, i = y * CHUNK_SIZE + x;
+                        waves[i] = clamp(stone.waveNoise.gen(wx, wy) * 1.8, -1, 1) * stone.wave;
+                        thicks[i] = stone.thin + clamp((stone.thickNoise.gen(wx, wy) * 1.8 + 1) / 2, 0, 1) * (stone.thick - stone.thin);
+                    }
+                return { waves, thicks };
+            })
         };
         for (let y = 0; y < CHUNK_SIZE; y++)
             for (let x = 0; x < CHUNK_SIZE; x++) {
@@ -697,14 +728,41 @@ export class ClimateGenerator extends ChunkGenerator {
         const column = this.#column(chunkPos.x, chunkPos.y);
         const startH = chunkPos.z * CHUNK_SIZE, endH = startH + CHUNK_SIZE;
         const { heights, tops, fillers, depths, plants, waters } = column;
+        // a band's patches in this chunk (by stone and band), worked out when first needed
+        const patches = new Map();
+        const patched = (n, band, i) => {
+            const key = n * 1e6 + band;
+            let p = patches.get(key);
+            if (p === undefined) {
+                const noise = this.#stones[n].patchNoise, sx = chunkPos.x * CHUNK_SIZE + band * 1013, sy = chunkPos.y * CHUNK_SIZE + band * 577;
+                p = new Float32Array(CHUNK_SIZE * CHUNK_SIZE);
+                for (let y = 0; y < CHUNK_SIZE; y++)
+                    for (let x = 0; x < CHUNK_SIZE; x++)
+                        p[y * CHUNK_SIZE + x] = noise.gen(sx + x, sy + y);
+                patches.set(key, p);
+            }
+            return p[i];
+        };
+        // rock: or a stone where one of its bands is (STONES)
+        const rockAt = (i, h) => {
+            for (let n = 0; n < this.#stones.length; n++) {
+                const stone = this.#stones[n], c = column.stones[n];
+                const above = h - c.waves[i], band = Math.floor(above / stone.period);
+                if (above - band * stone.period < c.thicks[i] && patched(n, band, i) > stone.threshold)
+                    return stone.block;
+            }
+            return B.ROCK;
+        };
         for (let y = 0; y < CHUNK_SIZE; y++)
             for (let x = 0; x < CHUNK_SIZE; x++) {
                 const i = y * CHUNK_SIZE + x;
                 const ground = heights[i];
-                // ground: rock, the filler, the top (at ground - 1)
+                // ground: rock (or a stone in it), the filler, the top (at ground - 1); a bare top or filler of rock too
                 const fillerFrom = ground - 1 - depths[i];
-                for (let h = startH; h < Math.min(ground, endH); h++)
-                    chunk.setHXY(h - startH, x, y, h === ground - 1 ? tops[i] : h >= fillerFrom ? fillers[i] : B.ROCK);
+                for (let h = startH; h < Math.min(ground, endH); h++) {
+                    const block = h === ground - 1 ? tops[i] : h >= fillerFrom ? fillers[i] : B.ROCK;
+                    chunk.setHXY(h - startH, x, y, block === B.ROCK ? rockAt(i, h) : block);
+                }
                 // a plant on the ground
                 if (plants[i] !== 0 && ground >= startH && ground < endH)
                     chunk.setHXY(ground - startH, x, y, plants[i]);
