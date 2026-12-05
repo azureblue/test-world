@@ -301,7 +301,7 @@ export const Settings = {
         },
         // seconds of a whole day: the sun goes round from noon (sunElevation, sunAzimuth: its highest) through sunset;
         // 0: it stays
-        dayLength: 0,
+        dayLength: 1000,
         // the share of the day the sun is above the horizon, 0.5..0.95: its path a circle about the sky's pole, raised
         // towards it for longer days (as in summer: sun.js, sunPath); 0.5: as far below the horizon at midnight as up
         // at noon
@@ -343,7 +343,7 @@ export const Settings = {
         // sides follow the top, so steps and rims of flowing water match the surface); not under water; off: not in the shader at all
         fresnel: true,
         // 0..1; 1: clear looking down, solid looking across; 0: the same opacity from every angle
-        fresnelStrength: 1,
+        fresnelStrength: 0.2,
         // the water's depth seen from above: under its surface (what the surface lets through, see opacity, fresnel)
         // what's behind shows by how much water the view goes through to it (the depth drawn before the water, copied
         // each frame; only with the renderer's own multisampled framebuffer: render.antialias >= 2), half after
