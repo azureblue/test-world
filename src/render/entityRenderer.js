@@ -4,6 +4,11 @@ import { Program } from "../gl.js";
 /** floats per instance (a box): its transform's 3 rows, its size and the sky darkness, its texture corner and the
  * block light */
 const INSTANCE_FLOATS = 19;
+/** the sheep's boxes as numbers (draw reads them every frame, no arrays made): per box its size (W, L, H), from, pivot
+ * (sixteenths), how it turns (0 not, 1 the head, 2 a leg in phase 0, 3 a leg in phase 1), its texture corner */
+const BOX_FIELDS = 12;
+const BOXES = Float64Array.from(SHEEP_BOXES.flatMap(b => [...b.size, ...b.from, ...(b.pivot ?? [0, 0, 0]),
+    b.turn === "head" ? 1 : b.turn === "leg" ? 2 + (b.phase ?? 0) : 0, ...b.uv]));
 /** the entity texture's unit (0: the blocks, 1: the scene's depth, 2: the stars) */
 const TEXTURE_UNIT = 3;
 
@@ -84,30 +89,36 @@ export class EntityRenderer {
             // the sheep's frame: its y (forward) along the yaw
             const c = Math.cos(e.yaw - Math.PI / 2), s = Math.sin(e.yaw - Math.PI / 2);
             const swing = Math.sin(e.walkPhase) * 0.6 * e.walkAmount;
-            for (const box of SHEEP_BOXES) {
+            for (let b = 0; b < BOXES.length; b += BOX_FIELDS) {
+                const w = BOXES[b], l = BOXES[b + 1], h = BOXES[b + 2], fx = BOXES[b + 3], fy = BOXES[b + 4], fz = BOXES[b + 5];
+                const py = BOXES[b + 7], pz = BOXES[b + 8], turn = BOXES[b + 9];
                 // turned about its pivot, about the x axis: the head down, a leg forward or back
-                const angle = box.turn === "head" ? e.headPitch : box.turn === "leg" ? (box.phase === 0 ? swing : -swing) : 0;
+                const angle = turn === 1 ? e.headPitch : turn === 2 ? swing : turn === 3 ? -swing : 0;
                 const ca = Math.cos(angle), sa = Math.sin(angle);
-                const [px, py, pz] = box.pivot ?? [0, 0, 0];
-                // in sixteenths: the unit cube scaled to the box, moved to its place, turned about the pivot (y, z)
-                const [fx, fy, fz] = box.from, [w, l, h] = box.size;
-                // the model's matrix (sixteenths): columns for x, y, z of the unit cube, and its origin
+                // in sixteenths: the unit cube scaled to the box, moved to its place, turned about the pivot (y, z); the
+                // model's matrix has the columns (w, 0, 0), (0, l ca, l sa), (0, -h sa, h ca) and its origin
                 const ox = fx, oy = py + (fy - py) * ca - (fz - pz) * sa, oz = pz + (fy - py) * sa + (fz - pz) * ca;
-                const col = [[w, 0, 0], [0, l * ca, l * sa], [0, -h * sa, h * ca], [ox, oy, oz]];
-                // to the world: turned by the yaw about z, in blocks, at the feet
-                for (let row = 0; row < 3; row++) {
-                    for (let k = 0; k < 4; k++) {
-                        const [mx, my, mz] = col[k];
-                        const v = row === 0 ? c * mx - s * my : row === 1 ? s * mx + c * my : mz;
-                        data[o + row * 4 + k] = v / 16 + (k === 3 ? (row === 0 ? e.x : row === 1 ? e.y : e.z) : 0);
-                    }
-                }
+                // to the world: turned by the yaw about z (rows x: c mx - s my, y: s mx + c my, z: mz), in blocks, at the
+                // feet
+                const k = 1 / 16;
+                data[o] = c * w * k;
+                data[o + 1] = -s * l * ca * k;
+                data[o + 2] = s * h * sa * k;
+                data[o + 3] = (c * ox - s * oy) * k + e.x;
+                data[o + 4] = s * w * k;
+                data[o + 5] = c * l * ca * k;
+                data[o + 6] = -c * h * sa * k;
+                data[o + 7] = (s * ox + c * oy) * k + e.y;
+                data[o + 8] = 0;
+                data[o + 9] = l * sa * k;
+                data[o + 10] = h * ca * k;
+                data[o + 11] = oz * k + e.z;
                 data[o + 12] = w;
                 data[o + 13] = l;
                 data[o + 14] = h;
                 data[o + 15] = light.sky;
-                data[o + 16] = box.uv[0];
-                data[o + 17] = box.uv[1];
+                data[o + 16] = BOXES[b + 10];
+                data[o + 17] = BOXES[b + 11];
                 data[o + 18] = light.block;
                 o += INSTANCE_FLOATS;
             }
