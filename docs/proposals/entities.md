@@ -41,23 +41,24 @@ world is `WorldState` (with `isInWater`).
 The body is the player's box: a square on the ground that doesn't turn, 0.9 wide (`Settings.entities.sheep`); the sheep
 is longer, its head sticking out in front. A box round all of it at any yaw would be 1.35 wide (no 1-wide gaps), so the
 brain keeps the head out of blocks instead: before turning or stepping forward it checks points around the head (its
-front corners, low and high: `HEAD_POINTS` in `sheep.js`, from the model) against what the physics collides with
+front corners, low and high: `headOf` in `senses.js`, from the model) against what the physics collides with
 (`collidesAt`: half blocks, a fence's post and arms exactly); blocked, it doesn't turn that way or walk on (it gives up the walk), unless the head would be clear a block higher
 on a step it jumps onto (with the player's jump, ~1.27 blocks: out of a hole a block deep).
 
 ## The brain
 
-What a sheep does is one state (`#doing` in `sheep.js`: its name, the seconds it has left, its own data); a walk's
-data (its target, progress, turning) lives in the walk, so a new one starts afresh; climb and back keep the walk they
-came from and return to it.
+A sheep's brain is made of the library's parts (see the library): the behaviours idle, wander, graze (eating the grass
+to dirt) and getOutOfWater, and the walk they move by (`moves.js`), whose phases are walk, climb and back; a walk's
+data (its target, progress, turning) is its own, so a new one starts afresh.
 
-| state | it | ends |
+| part | it | ends |
 |---|---|---|
-| idle | stands | time up: a walk (or idle a little more: nowhere to go) |
-| walk | to a spot (below), turning towards its way, a step up climbed | arrived or time up: eat (on grass, by chance) or idle |
-| climb | jumped onto a step: on forward till it lands | on top: the walk again; short: back, then the walk (2 tries) |
-| back | backs up a moment (cornered; for speed before trying a step again) | the walk again |
-| eat | head down | the grass eaten (a plant in its cell first, else the block to dirt), idle |
+| idle | stands 1..5 s | a walk (wander), or idle again: nowhere to go |
+| wander | walks to a spot (below), turning towards its way, a step up climbed | arrived or time up: graze (on grass, by chance) or idle |
+| walk: climb | jumped onto a step: on forward till it lands | on top: walking again; short: back, then walking (2 tries) |
+| walk: back | backs up a moment (cornered; for speed before trying a step again) | walking again |
+| graze | head down | the grass eaten (a plant in its cell first, else the block to dirt), idle |
+| getOutOfWater | in water (taking over from anything): swims to the shore | out on land: idle |
 
 - **The spot:** 2..7 blocks away, the ground on the straight way there looked at (every half block): no wall (2 up or
   more), drop of 2 or more or water on it; a step a block up or down on it only now and then
@@ -82,6 +83,41 @@ came from and return to it.
   it), else any way; it swims with jump held, so at a low bank it hops out as the player does. On land it never walks
   into water (a spot's way with water on it is thrown away).
 - Fleeing (later) would take bigger drops.
+
+## The library: animals from parts
+
+The sheep was one class; more kinds (lambs, cows) are made of shared parts, each kind a definition of which parts and
+with what settings (`entities/`):
+
+- **Body** (`animal.js`): the player's physics (`Player`) with the kind's sizes and speeds: walking, steps, jumping,
+  swimming, exact model collision, being pushed (`push`) and told what it ran into (`bumped`).
+- **Senses** (`senses.js`): questions about the world around it, its model's head counted: the ground at a point,
+  whether a way is walkable (no wall, big drop or water), the head clear, a step up ahead, the nearest shore, a spot
+  to walk to (`pickSpot`), standing on grass, eating there; later who's near (the bumping grid).
+- **Moves** (`moves.js`): motor skills a behaviour starts and ticks: `Walk` to a spot (the way straight or along a
+  wall, turning with the head out of blocks, climbing a step with a timed jump, backing up when cornered, a new spot
+  when stuck; done when arrived or out of time).
+- **Behaviours** (`behaviours.js`): small units, each saying how much it wants to act (a priority, by what just ended)
+  and then running till done: `idle`, `wander` (a walk to a spot; bumping into something ahead: stops, veers or goes
+  on), `graze` (head down; eating grass to dirt, or not: a cow), `getOutOfWater` (swims to the shore; it interrupts
+  anything), later `stayNear` (a lamb near a grown sheep), `flee`.
+- **Brain** (`brain.js`): runs one behaviour at a time; when it ends, the one that wants most next starts (one that
+  can't, say no spot to walk to, passes it on); one marked `interrupts` takes over as soon as it wants more than the
+  running one. What it's doing for the clients (idle, wandering, eating) is the behaviour's.
+- **Kinds** (`kinds.js`): a kind's name, settings (`Settings.entities.<name>`), model (`*Model.js`: boxes and texture;
+  the head's points for the senses from its head boxes) and behaviours:
+
+  ```js
+  sheep: { model: SHEEP, behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] }
+  lamb:  { model: LAMB, grows: { into: "sheep", after: 300 }, behaviours: [getOutOfWater, stayNear("sheep"), wander, idle] }
+  cow:   { model: COW, behaviours: [getOutOfWater, wander, graze({ eats: false }), idle] }
+  ```
+
+The kinds to come: cows (bigger, longer legs and head, a muzzle, small horns, no wool; black-and-white or
+brown-and-white, by herd), lambs (a small body, short legs, a big head: young, not a sheep scaled; near any grown
+sheep, wandering off a little; growing into a sheep after a while), in herds by the generator (cows in plains and
+meadows, sheep more on steppe and hills; a sheep herd with a lamb or two). One texture with every kind's side by
+side: still one draw call.
 
 ## Bumping into each other
 
@@ -166,7 +202,7 @@ evenly over the grass.
 - Saving them with their chunk; more kinds (a shared brain with parameters); hitting them (knockback, a red flash),
   drops when there are items; shearing (wool regrowing when it eats).
 - Many entities: the worker sends only the ones near each client, and less often far away.
-- Spreading out: in a closed space (a pen) the sheep crowd in the middle. A spot (#pickTarget) is kept only with
+- Spreading out: in a closed space (a pen) the sheep crowd in the middle. A spot (`Senses.pickSpot`) is kept only with
   the whole straight way there clear, so from near a wall most spots are thrown away and the ones kept lie towards
   the middle (random waypoints' bias); and nothing keeps them apart but bumping. So: a blocked way stops short (the
   last clear point, at least 2 blocks off) instead of being thrown away, so spots along a wall are reached (grazing
