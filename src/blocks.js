@@ -440,12 +440,17 @@ export function collidesAt(world, px, py, pz) {
     const octant = (Math.floor(px * 2) & 1) | (Math.floor(py * 2) & 1) << 1 | (Math.floor(pz * 2) & 1) << 2;
     if ((blockOctants(block) >> octant & 1) !== 0)
         return true;
-    for (const [cz, b] of [[iz, block], [iz - 1, world.blockAt(ix, iy, iz - 1)]]) {
-        const fx = px - ix, fy = py - iy, fz = pz - cz;
-        for (const box of modelCollisionBoxes(b, (dx, dy) => world.blockAt(ix + dx, iy + dy, cz)))
-            if (fx >= box[0] && fx < box[3] && fy >= box[1] && fy < box[4] && fz >= box[2] && fz < box[5])
-                return true;
-    }
+    return inModelBox(world, block, ix, iy, iz, px, py, pz) || inModelBox(world, world.blockAt(ix, iy, iz - 1), ix, iy, iz - 1, px, py, pz);
+}
+
+/** whether a point is in a model block's collision boxes (the block at ix, iy, iz; none for others) */
+function inModelBox(world, block, ix, iy, iz, px, py, pz) {
+    if (!getBlockById(block)?.shape)
+        return false;
+    const fx = px - ix, fy = py - iy, fz = pz - iz;
+    for (const box of modelCollisionBoxes(block, (dx, dy) => world.blockAt(ix + dx, iy + dy, iz)))
+        if (fx >= box[0] && fx < box[3] && fy >= box[1] && fy < box[4] && fz >= box[2] && fz < box[5])
+            return true;
     return false;
 }
 

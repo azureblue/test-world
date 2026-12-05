@@ -326,6 +326,12 @@ export class ChunkDataLoader {
      * again (the generators are deterministic) and get their edits again
      * @type {FixedSizeMap<string, ChunkBlockData>} */
     #blockDataCache = new FixedSizeMap(27 * 30);
+    /** the chunks getBlock read last: a slot by the low bit of each coordinate (8: any 2 x 2 x 2 chunks, a body's
+     * physics reading round a spot by chunk corners), its position and blocks; reads from them skip the cache (its key,
+     * its order of use); forgotten when the cache takes a chunk (it may drop one of them) */
+    #recentAt = new Int32Array(8 * 3);
+    /** @type {Array<Uint32Array | null>} */
+    #recent = new Array(8).fill(null);
 
     /** @type {ChunkGenerator} */
     #generator;
@@ -432,6 +438,7 @@ export class ChunkDataLoader {
             return;
         for (const [index, value] of this.#edits.get(key) ?? [])
             chunkBlockData.data[index] = value;
+        this.#recent.fill(null);
         this.#blockDataCache.set(key, chunkBlockData);
     }
 
@@ -440,8 +447,17 @@ export class ChunkDataLoader {
      * @returns {number}
      */
     getBlock(ix, iy, iz) {
-        const blockData = this.#loadChunkBlockData(new Vec3(ix >> CHUNK_SIZE_BIT_LEN, iy >> CHUNK_SIZE_BIT_LEN, iz >> CHUNK_SIZE_BIT_LEN));
-        return blockData.data[((iz & CHUNK_SIZE_MASK) * CHUNK_SIZE + (iy & CHUNK_SIZE_MASK)) * CHUNK_SIZE + (ix & CHUNK_SIZE_MASK)];
+        const cx = ix >> CHUNK_SIZE_BIT_LEN, cy = iy >> CHUNK_SIZE_BIT_LEN, cz = iz >> CHUNK_SIZE_BIT_LEN;
+        const slot = (cx & 1) | (cy & 1) << 1 | (cz & 1) << 2, at = this.#recentAt;
+        let data = this.#recent[slot];
+        if (data === null || at[slot * 3] !== cx || at[slot * 3 + 1] !== cy || at[slot * 3 + 2] !== cz) {
+            data = this.#loadChunkBlockData(new Vec3(cx, cy, cz)).data;
+            at[slot * 3] = cx;
+            at[slot * 3 + 1] = cy;
+            at[slot * 3 + 2] = cz;
+            this.#recent[slot] = data;
+        }
+        return data[((iz & CHUNK_SIZE_MASK) * CHUNK_SIZE + (iy & CHUNK_SIZE_MASK)) * CHUNK_SIZE + (ix & CHUNK_SIZE_MASK)];
     }
 
     /**
@@ -468,6 +484,7 @@ export class ChunkDataLoader {
                 for (const [index, value] of chunkEdits)
                     chunkBlockData.data[index] = value;
             }
+            this.#recent.fill(null);
             this.#blockDataCache.set(key, chunkBlockData);
         }
 

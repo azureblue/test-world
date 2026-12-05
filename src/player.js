@@ -419,6 +419,17 @@ export class Player {
 
     /** the model boxes #models found: 6 numbers each (x0, y0, z0, x1, y1, z1, in the world) */
     #modelBoxes = [];
+    /** the box's corners (#bounds), kept: worked out for every move */
+    #min = new Float64Array(3);
+    #max = new Float64Array(3);
+
+    /** the box's corners into #min, #max */
+    #bounds() {
+        for (let a = 0; a < 3; a++) {
+            this.#min[a] = this.#boxMin(a);
+            this.#max[a] = this.#boxMax(a);
+        }
+    }
 
     /**
      * The collision boxes of the model blocks (Model.collisionBoxes: a fence's post and its arms to what it connects
@@ -455,13 +466,14 @@ export class Player {
      * (#models; one it's already in doesn't stop it, as a half block it's in doesn't).
      */
     #modelLimit(axis, move) {
-        const min = [this.#boxMin(0), this.#boxMin(1), this.#boxMin(2)], max = [this.#boxMax(0), this.#boxMax(1), this.#boxMax(2)];
-        const skin = this.#settings.skin, lo = [...min], hi = [...max];
-        if (move > 0)
-            hi[axis] += move + skin;
-        else
-            lo[axis] += move - skin;
-        const n = this.#models(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]), boxes = this.#modelBoxes;
+        const min = this.#min, max = this.#max, skin = this.#settings.skin;
+        this.#bounds();
+        // the region the move sweeps
+        const reach = move > 0 ? move + skin : move - skin;
+        const n = this.#models(
+            min[0] + (axis === 0 && reach < 0 ? reach : 0), min[1] + (axis === 1 && reach < 0 ? reach : 0), min[2] + (axis === 2 && reach < 0 ? reach : 0),
+            max[0] + (axis === 0 && reach > 0 ? reach : 0), max[1] + (axis === 1 && reach > 0 ? reach : 0), max[2] + (axis === 2 && reach > 0 ? reach : 0));
+        const boxes = this.#modelBoxes;
         for (let i = 0; i < n; i++) {
             const o = i * 6;
             let across = true;
@@ -630,18 +642,20 @@ export class Player {
     }
 
     #overlapsBlocks() {
-        const lo = [0, 1, 2].map(a => Math.floor(this.#boxMin(a) * 2));
-        const hi = [0, 1, 2].map(a => Math.ceil(this.#boxMax(a) * 2) - 1);
-        for (let hx = lo[0]; hx <= hi[0]; hx++)
-            for (let hy = lo[1]; hy <= hi[1]; hy++)
-                for (let hz = lo[2]; hz <= hi[2]; hz++)
+        const x0 = Math.floor(this.#boxMin(0) * 2), x1 = Math.ceil(this.#boxMax(0) * 2) - 1;
+        const y0 = Math.floor(this.#boxMin(1) * 2), y1 = Math.ceil(this.#boxMax(1) * 2) - 1;
+        const z0 = Math.floor(this.#boxMin(2) * 2), z1 = Math.ceil(this.#boxMax(2) * 2) - 1;
+        for (let hx = x0; hx <= x1; hx++)
+            for (let hy = y0; hy <= y1; hy++)
+                for (let hz = z0; hz <= z1; hz++)
                     if (this.#fills(hx, hy, hz))
                         return true;
         // a model's box (#models)
-        const min = [this.#boxMin(0), this.#boxMin(1), this.#boxMin(2)], max = [this.#boxMax(0), this.#boxMax(1), this.#boxMax(2)];
+        const min = this.#min, max = this.#max;
+        this.#bounds();
         const n = this.#models(min[0], min[1], min[2], max[0], max[1], max[2]), boxes = this.#modelBoxes;
-        for (let i = 0; i < n; i++)
-            if ([0, 1, 2].every(a => boxes[i * 6 + a] < max[a] && boxes[i * 6 + 3 + a] > min[a]))
+        for (let o = 0; o < n * 6; o += 6)
+            if (boxes[o] < max[0] && boxes[o + 3] > min[0] && boxes[o + 1] < max[1] && boxes[o + 4] > min[1] && boxes[o + 2] < max[2] && boxes[o + 5] > min[2])
                 return true;
         return false;
     }

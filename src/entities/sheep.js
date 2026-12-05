@@ -376,7 +376,7 @@ export class Sheep {
             // a model's box (a fence's post or arm, a closed gate; exactly: beside it, the ground under it) counts as a
             // block and a half: never a step (the player can jump onto one)
             const fx = px - ix, fy = py - iy;
-            if (modelCollisionBoxes(block, (dx, dy) => this.#world.blockAt(ix + dx, iy + dy, z))
+            if (getBlockById(block)?.shape && modelCollisionBoxes(block, (dx, dy) => this.#world.blockAt(ix + dx, iy + dy, z))
                 .some(b => fx >= b[0] && fx < b[3] && fy >= b[1] && fy < b[4]))
                 return z + 1.5;
             if (octants >> (quarter | 4) & 1)
