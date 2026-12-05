@@ -482,11 +482,12 @@ export function standsInWater(block) {
 }
 
 /**
- * Whether water can flow into the cell: empty, or a plant or a waterlogging model not in water yet.
+ * Whether water can flow into the cell: empty, a plant or a waterlogging model not in water yet, or a model the water
+ * washes away (a torch: flooded, it's gone, replaced by the water).
  * @param {number} block
  */
 export function canFlood(block) {
-    return block === BLOCK_IDS.EMPTY || (standsInWater(block) && !isLiquid(block));
+    return block === BLOCK_IDS.EMPTY || (standsInWater(block) && !isLiquid(block)) || getBlockById(block)?.shape?.washesAway === true;
 }
 
 /** water that isn't a source: it stays only as long as its neighbours feed it (world/waterFlow.js) */

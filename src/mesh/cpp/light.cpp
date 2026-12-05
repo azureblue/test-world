@@ -15,7 +15,8 @@
 //   rounded up.
 // - Water dims both (light.water in settings.js, set_water): a cell under open sky has levels_per_block levels less
 //   per block of water above it (in the region), down to min_light; a step into water costs the same more than a step
-//   into air (at most as much as a step sideways under a block: the lists' ring).
+//   into air (at most as much as a step sideways under a block: the lists' ring). Open air beside water dimmed so
+//   spreads into it (a waterfall is lit from the side).
 // Solid cells stop both; their own light stays 0 (the mesher counts them as such). A shaped block's cell (a slab) is
 // lit, and light crosses a face between two cells where a quarter of it is open on both sides (shape_open: a bottom
 // slab's open upper half against a top slab's open lower half is closed); the steps to edge neighbours only go
@@ -408,8 +409,14 @@ static void seed_sky() {
                     }
                 }
                 // open sky: spread from it only where a column beside is covered at this height (its other neighbours
-                // are open sky too, or solid; a diagonal one is reached as well from the face neighbours between)
-                if (covered_beside(x, y, h))
+                // are open sky too, or solid; a diagonal one is reached as well from the face neighbours between), or
+                // has water dimmed at this height beside it (a waterfall, a column of water in the open: lit from the
+                // side, not only from above)
+                bool seed = covered_beside(x, y, h);
+                if constexpr (WATER)
+                    seed = seed || (x > 0 && dim_here[c - 1] > 0) || (x < SIZE - 1 && dim_here[c + 1] > 0) ||
+                           (y > 0 && dim_here[c - SIZE] > 0) || (y < SIZE - 1 && dim_here[c + SIZE] > 0);
+                if (seed)
                     sky.seed(i, FULL);
                 else
                     sky.light[i] = FULL;

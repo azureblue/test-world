@@ -175,6 +175,8 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
 - **In water:** `waterlogs: true`: water flows through a fence's cell as through a plant's, the fence kept (its id
   with the water's bits: `standsInWater`, `flooded`, `drained`, `removed` in `blocks.js`); placed into water it stands
   in it, water placed on it fills it, broken it leaves the water. The meshers draw the water as for a plant in water.
+- **Washed away:** `washesAway: true` (the torch): water flowing into its cell takes it (replaced by the water,
+  `canFlood`), instead of being stopped by it.
 - **A torch on top:** `supports: true`: a torch can stand on its top (the post's), as on a solid block; breaking the
   fence takes it. Not on its sides.
 - **Icon:** `icon: "model"` (the default) draws the model's boxes isometric (a fence connected front and back), `"flat"`

@@ -78,6 +78,9 @@ came from and return to it.
   70° of its heading; from behind or the side it's only pushed), at most once in 1.5 s, by chance: it stops (35%: idle,
   letting it pass), veers (40%: a new spot along the other sheep's way if that one walks, the one of its two ways
   nearer its own, else 50°..110° away from what it ran into), or goes on (25%: pushed, it slides round it).
+- **In water:** a spot on land, the nearest it can climb out onto (ring by ring, up to 12 blocks; at most 1.5 above
+  it), else any way; it swims with jump held, so at a low bank it hops out as the player does. On land it never walks
+  into water (a spot's way with water on it is thrown away).
 - Fleeing (later) would take bigger drops.
 
 ## Bumping into each other

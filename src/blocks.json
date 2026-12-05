@@ -41,6 +41,7 @@
             ],
             "box": [6, 6, 0, 10, 10, 12],
             "wall": [0, -7, 3],
+            "washesAway": true,
             "icon": "flat"
         },
         "fence": {

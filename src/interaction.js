@@ -101,9 +101,14 @@ export class BlockInteraction {
             world.setBlock(t.x, t.y, t.z, flooded(t.block, BLOCK_HEIGHT_FULL));
             return;
         }
-        // a piece merges into a shaped block of its kind; anything else goes next to one
-        const to = this.#destination(t, cell => isShaped(placed) && getBlockById(cell) === getBlockById(placed));
+        // a plant aimed at is replaced (its cell taken, as in Minecraft), not built on or next to; a piece merges into a
+        // shaped block of its kind; anything else goes next to one
+        const to = isXQuads(t.block) && !isLiquid(placed) ? this.#inTarget(t)
+            : this.#destination(t, cell => isShaped(placed) && getBlockById(cell) === getBlockById(placed));
         if (to === null)
+            return;
+        // a plant only on solid ground (not on another plant, a slab, a fence, air)
+        if (isXQuads(placed) && !isSolid(world.blockAt(to.cell[0], to.cell[1], to.cell[2] - 1)))
             return;
         if (isShaped(placed)) {
             this.#placePiece(to, placed, this.#itemBar.variant);
@@ -113,10 +118,12 @@ export class BlockInteraction {
         const cell = world.blockAt(px, py, pz);
         if (getBlockById(placed).orient === "face") {
             // a torch: on the floor or a wall of a solid block (not under one), on top of a model that supports it (a
-            // fence post), into an empty cell; nothing to bump into
-            const facing = faceFacing(to.normal);
-            const onto = isSolid(t.block) || (facing === 0 && getBlockById(t.block)?.shape?.supports === true);
-            if (facing !== null && onto && cell === BLOCK_IDS.EMPTY)
+            // fence post), into an empty cell; nothing to bump into. A plant aimed at: in its place, on the floor
+            const plant = isXQuads(t.block);
+            const facing = plant ? 0 : faceFacing(to.normal);
+            const onto = plant ? isSolid(world.blockAt(px, py, pz - 1))
+                : isSolid(t.block) || (facing === 0 && getBlockById(t.block)?.shape?.supports === true);
+            if (facing !== null && onto && (cell === BLOCK_IDS.EMPTY || plant))
                 world.setBlock(px, py, pz, withFacing(placed, facing));
             return;
         }
@@ -163,6 +170,16 @@ export class BlockInteraction {
     #intoWater(x, y, z, block) {
         const cell = this.#world.blockAt(x, y, z);
         return isLiquid(cell) ? flooded(block, BLOCK_HEIGHT_FULL, isFlowing(cell)) : block;
+    }
+
+    /**
+     * The target's own cell as the destination (a plant replaced): the point aimed at in it (in the cell, 0..1 per
+     * axis: a piece's octants by it).
+     */
+    #inTarget(t) {
+        const normal = [t.nx, t.ny, t.nz], cell = [t.x, t.y, t.z];
+        const local = ["x", "y", "z"].map((k, i) => Math.min(Math.max(this.#eye[k] + this.#direction[k] * t.t - normal[i] * 1e-4 - cell[i], 0), 1 - 1e-4));
+        return { cell, local, normal };
     }
 
     /**

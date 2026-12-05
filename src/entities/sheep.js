@@ -38,6 +38,8 @@ const TURN_GRAZE = 2 / 16;
  * chance it stops, it veers (else it goes on) */
 const BUMP_AHEAD = Math.PI * 7 / 18;
 const BUMP_CALM = 1.5;
+/** how far it looks for the shore swimming (blocks, #shore) */
+const SHORE_REACH = 12;
 const BUMP_STOP = 0.35;
 const BUMP_VEER = 0.4;
 
@@ -390,14 +392,41 @@ export class Sheep {
     }
 
     /**
+     * In water, the nearest land it can climb out onto (ring by ring, up to SHORE_REACH blocks; the ground at most 1.5
+     * above it: swimming up, a hop over a bank's edge, as the player's), a random one of the nearest; null if none.
+     * @returns {{target: {x: number, y: number}, steps: boolean} | null}
+     */
+    #shore() {
+        const ix = Math.floor(this.x), iy = Math.floor(this.y), feet = Math.floor(this.z + 0.01);
+        for (let r = 1; r <= SHORE_REACH; r++) {
+            const found = [];
+            for (let dy = -r; dy <= r; dy++)
+                for (let dx = -r; dx <= r; dx++) {
+                    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r)
+                        continue;
+                    const top = this.#ground(ix + dx + 0.5, iy + dy + 0.5, feet);
+                    if (top !== null && top - this.z <= 1.5)
+                        found.push({ x: ix + dx + 0.5, y: iy + dy + 0.5 });
+                }
+            if (found.length > 0)
+                return { target: found[Math.floor(Math.random() * found.length)], steps: true };
+        }
+        return null;
+    }
+
+    /**
      * A spot 2..7 blocks away it can walk to, the ground on the straight way there (every half block) looked at: no
      * wall, drop of 2 or more or water on it; a step a block up or down on it only now and then
      * (Settings.entities.sheep.stepChance: then the walk takes its steps). Any way, or off a direction by from..to
-     * either side (away from it: 60°..180°, the default).
+     * either side (away from it: 60°..180°, the default). In water: the shore (#shore), else any way (it swims).
      * @param {number} [around] the yaw it's measured from
      * @returns {{target: {x: number, y: number}, steps: boolean} | null}
      */
     #pickTarget(around = null, from = Math.PI / 3, to = Math.PI) {
+        if (this.#body.inWater) {
+            const angle = Math.random() * Math.PI * 2;
+            return this.#shore() ?? { target: { x: this.x + Math.cos(angle) * 5, y: this.y + Math.sin(angle) * 5 }, steps: true };
+        }
         for (let tries = 0; tries < 8; tries++) {
             const angle = around === null ? Math.random() * Math.PI * 2 :
                 around + (Math.random() < 0.5 ? -1 : 1) * (from + Math.random() * (to - from));

@@ -192,6 +192,8 @@ export class Model {
             sixteenths(this.wall.map(Math.abs), "wall");
         this.waterlogs = def.waterlogs ?? false;
         this.supports = def.supports ?? false;
+        // water flowing into its cell takes it (a torch), instead of being stopped by it
+        this.washesAway = def.washesAway ?? false;
         this.icon = def.icon ?? "model";
         if (this.icon !== "model" && this.icon !== "flat")
             fail(`icon "${this.icon}": "model" or "flat"`);
