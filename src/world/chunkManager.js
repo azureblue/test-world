@@ -15,6 +15,9 @@ const CHUNK_RENDER_DIST_SQ = CHUNK_RENDER_DIST * CHUNK_RENDER_DIST;
 const CHUNK_RETAIN_DIST_SQ = CHUNK_RENDER_DIST_SQ * Settings.world.retainDistanceFactor ** 2;
 /** chunk responses applied per frame at most (each uploads a mesh) */
 const RESPONSES_PER_FRAME = 10;
+/** the lookup grid's size along each axis (chunks): the kept chunks are within the retain distance of the center, so
+ * along an axis at most 2 floor(retain) + 1 apart, and no two share a slot (their coordinates modulo this) */
+const GRID = 2 * Math.floor(Math.sqrt(CHUNK_RETAIN_DIST_SQ)) + 1;
 
 /**
  * The chunks around the center: requests the ones that come into the render range from the world worker, applies its
@@ -25,8 +28,13 @@ export class ChunkManager {
     #meshHandler;
     #onChunkData;
 
-    /** @type {Map<string, ChunkEntry>} */
+    /** the kept chunks by key, for going through them (moving the center); looked up by #grid
+     * @type {Map<string, ChunkEntry>} */
     #chunks = new Map();
+    /** the kept chunks by slot (#slot: the coordinates modulo GRID, a world wrapped round the center), each checked
+     * against the coordinates asked for: a lookup without a key (World.blockAt's, the light's)
+     * @type {Array<ChunkEntry | undefined>} */
+    #grid = new Array(GRID * GRID * GRID).fill(undefined);
     /** the newest chunk message per chunk, applied in {@link update}
      * @type {Map<string, ChunkResponse>} */
     #responseQueue = new Map();
@@ -37,8 +45,11 @@ export class ChunkManager {
     /** offsets of the chunks in the render range, nearest first
      * @type {Array<Vec3>} */
     #rangeDeltas;
-    #chunkKeysSorted = new GenericBuffer(2000);
-    #chunkKeysSortedReversed = new GenericBuffer(2000);
+    /** the entries in the render range, nearest first and the other way round (kept while the center stays)
+     * @type {GenericBuffer<ChunkEntry>} */
+    #inRange = new GenericBuffer(2000);
+    /** @type {GenericBuffer<ChunkEntry>} */
+    #inRangeReversed = new GenericBuffer(2000);
     #tmpBuffer = new GenericBuffer(1000);
 
     /**
@@ -75,7 +86,7 @@ export class ChunkManager {
     /** the number of chunks in the render range that are loaded */
     get loadedInRange() {
         let count = 0;
-        this.#forEachLoaded(this.#chunkKeysSorted, () => count++);
+        this.#forEachLoaded(this.#inRange, () => count++);
         return count;
     }
 
@@ -88,14 +99,15 @@ export class ChunkManager {
      * @returns {ChunkEntry | undefined}
      */
     get(cx, cy, cz) {
-        return this.#chunks.get(pos3ToKey(cx, cy, cz));
+        const entry = this.#grid[slot(cx, cy, cz)];
+        return entry !== undefined && entry.position.x === cx && entry.position.y === cy && entry.position.z === cz ? entry : undefined;
     }
 
     /**
      * @returns {ChunkEntry | undefined} the entry if it's loaded
      */
     getLoaded(cx, cy, cz) {
-        const entry = this.#chunks.get(pos3ToKey(cx, cy, cz));
+        const entry = this.get(cx, cy, cz);
         return entry !== undefined && entry.loaded ? entry : undefined;
     }
 
@@ -105,7 +117,7 @@ export class ChunkManager {
      */
     contains(entry) {
         const p = entry.position;
-        return this.#chunks.get(pos3ToKey(p.x, p.y, p.z)) === entry;
+        return this.#grid[slot(p.x, p.y, p.z)] === entry;
     }
 
     setCenter(cx, cy, cz) {
@@ -141,26 +153,26 @@ export class ChunkManager {
      * @param {(chunk: Chunk) => void} chunkProcessor
      */
     forEachChunkInRangeFarToNear(chunkProcessor) {
-        this.#forEachLoaded(this.#chunkKeysSortedReversed, chunkProcessor);
+        this.#forEachLoaded(this.#inRangeReversed, chunkProcessor);
     }
 
     /**
      * @param {(chunk: Chunk) => void} chunkProcessor
      */
     forEachChunkInRangeNearToFar(chunkProcessor) {
-        this.#forEachLoaded(this.#chunkKeysSorted, chunkProcessor);
+        this.#forEachLoaded(this.#inRange, chunkProcessor);
     }
 
     /**
-     * @param {GenericBuffer<string>} keys
+     * @param {GenericBuffer<ChunkEntry>} entries
      * @param {(chunk: Chunk) => void} chunkProcessor
      */
-    #forEachLoaded(keys, chunkProcessor) {
-        const arr = keys.array;
-        const len = keys.length;
+    #forEachLoaded(entries, chunkProcessor) {
+        const arr = entries.array;
+        const len = entries.length;
         for (let i = 0; i < len; i++) {
-            const entry = this.#chunks.get(arr[i]);
-            if (entry !== undefined && entry.loaded)
+            const entry = arr[i];
+            if (entry.loaded)
                 chunkProcessor(entry.chunk);
         }
     }
@@ -179,8 +191,7 @@ export class ChunkManager {
     /** @param {ChunkResponse} response */
     #applyResponse(response) {
         const chunkPos = response.chunkPos;
-        const key = pos3ToKey(chunkPos.x, chunkPos.y, chunkPos.z);
-        const entry = this.#chunks.get(key);
+        const entry = this.get(chunkPos.x, chunkPos.y, chunkPos.z);
         if (entry === undefined || response.version <= entry.version) {
             // not kept (left the range, an update for a chunk never requested), or older than what it has; every
             // message is a whole snapshot, so a newer one has all an older one had
@@ -203,6 +214,14 @@ export class ChunkManager {
         this.#onChunkData(entry, response);
     }
 
+    /** an entry no longer kept: out of the map and its slot */
+    #drop(key, entry) {
+        this.#chunks.delete(key);
+        const p = entry.position, i = slot(p.x, p.y, p.z);
+        if (this.#grid[i] === entry)
+            this.#grid[i] = undefined;
+    }
+
     #updateChunksInRange() {
         const center = this.#center;
         // the loader picks pending requests nearest to this chunk first and drops the ones out of range,
@@ -221,31 +240,37 @@ export class ChunkManager {
             if (!entry.loaded && distSq > CHUNK_RENDER_DIST_SQ) {
                 // not loaded yet and out of range: the loader drops the request too (see ChunkLoadCenter),
                 // it's requested again when it gets back in range
-                this.#chunks.delete(key);
+                this.#drop(key, entry);
             } else if (distSq > CHUNK_RETAIN_DIST_SQ) {
                 const mesh = entry.chunk?.mesh;
                 if (mesh)
                     this.#meshHandler.dispose(mesh);
-                this.#chunks.delete(key);
+                this.#drop(key, entry);
             }
         }
-        this.#chunkKeysSorted.reset();
+        this.#inRange.reset();
         for (const delta of this.#rangeDeltas) {
             const cx = center.x + delta.x;
             const cy = center.y + delta.y;
             const cz = center.z + delta.z;
-            const key = pos3ToKey(cx, cy, cz);
-            this.#chunkKeysSorted.put(key);
-            if (!this.#chunks.has(key)) {
-                const entry = new ChunkEntry(vec3(cx, cy, cz));
-                this.#chunks.set(key, entry);
+            let entry = this.get(cx, cy, cz);
+            if (entry === undefined) {
+                entry = new ChunkEntry(vec3(cx, cy, cz));
+                this.#chunks.set(pos3ToKey(cx, cy, cz), entry);
+                this.#grid[slot(cx, cy, cz)] = entry;
                 this.#worldClient.request(entry);
             }
+            this.#inRange.put(entry);
         }
-        this.#chunkKeysSorted.trimToSize();
-        this.#chunkKeysSortedReversed.reset();
-        this.#chunkKeysSortedReversed.add(this.#chunkKeysSorted.array);
-        this.#chunkKeysSortedReversed.trimToSize();
-        this.#chunkKeysSortedReversed.array.reverse();
+        this.#inRange.trimToSize();
+        this.#inRangeReversed.reset();
+        this.#inRangeReversed.add(this.#inRange.array);
+        this.#inRangeReversed.trimToSize();
+        this.#inRangeReversed.array.reverse();
     }
+}
+
+/** a chunk's slot in the lookup grid: its coordinates modulo GRID (also below 0) */
+function slot(cx, cy, cz) {
+    return ((cx % GRID + GRID) % GRID * GRID + (cy % GRID + GRID) % GRID) * GRID + (cz % GRID + GRID) % GRID;
 }
