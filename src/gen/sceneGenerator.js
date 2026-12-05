@@ -77,41 +77,17 @@ export class SceneGenerator extends ChunkGenerator {
         return this;
     }
 
-        /**
-     * Sets every block in a box, both corners included.
+    /**
+     * The four walls of a box: every block on its border along x and y, from z0 to z1 (a ring of fence, a pen's walls),
+     * both corners included.
      * @param {number | string} block a block value or a key of BLOCK_IDS
      * @returns {this}
      */
     fillBorder(x0, y0, z0, x1, y1, z1, block) {
-        const value = (typeof block === "string" ? BLOCK_IDS[block] : block) >>> 0;
-        if (typeof block === "string" && !(block in BLOCK_IDS))
-            throw new Error(`no block "${block}"`);
-        this.#boxes.push({
-            x0: x0, x1: x1,
-            y0: y0, y1: y0,
-            h0: z0, h1: z1,
-            value
-        });
-        this.#boxes.push({
-            x0: x0, x1: x1,
-            y0: y1, y1: y1,
-            h0: z0, h1: z1,
-            value
-        });
-        this.#boxes.push({
-            x0: x0, x1: x0,
-            y0: y0, y1: y1,
-            h0: z0, h1: z1,
-            value
-        });
-        this.#boxes.push({
-            x0: x1, x1: x1,
-            y0: y0, y1: y1,
-            h0: z0, h1: z1,
-            value
-        });
-
-        return this;
+        return this.fill(x0, y0, z0, x1, y0, z1, block)
+            .fill(x0, y1, z0, x1, y1, z1, block)
+            .fill(x0, y0, z0, x0, y1, z1, block)
+            .fill(x1, y0, z0, x1, y1, z1, block);
     }
 
     /**
