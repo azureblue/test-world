@@ -1,4 +1,4 @@
-import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkDataLoader } from "../chunk/chunk.js";
+import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkDataLoader, posToKey3 } from "../chunk/chunk.js";
 import { ChunkExtDataFactory } from "../chunk/extChunk.js";
 import { ChunkGeneratorFactory } from "../gen/registry.js";
 import { Vec3 } from "../geom.js";
@@ -16,6 +16,7 @@ import { SkyTops } from "../world/skyTops.js";
 import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
+import { GeneratorPool } from "./generatorPool.js";
 import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, WorldSave, WorldSaved } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
@@ -252,6 +253,12 @@ if (Settings.water.flow.enabled) {
  * the latest load center first; requests out of the load range are dropped in the same pass. Between steps the worker
  * yields, so new messages (a new center, cancels, edits) and the simulation run before the next chunk; otherwise they
  * would only be seen after all requests queued before them were processed.
+ *
+ * With generator workers (GeneratorPool), a chunk is loaded once the chunks it's made from are generated: it and its
+ * 26 neighbours (its border, its light). Each step loads the nearest whose neighbourhood is ready and asks the pool for
+ * what the nearest waiting ones miss (as many as it has room for); with none ready it waits for the pool (wake). So
+ * the generating, the slow part, runs in parallel off this thread; what's still missing when it's read (the water, the
+ * animals, a sky top deep down) is generated here, as without the pool.
  */
 class ChunkLoadScheduler {
     /** @type {Map<number, {request: ChunkRequest, client: Client}>} requestId -> pending request */
@@ -298,10 +305,17 @@ class ChunkLoadScheduler {
         this.#yieldChannel.port2.postMessage(null);
     }
 
+    /** a chunk was generated: maybe one waiting can be loaded now */
+    wake() {
+        this.#scheduleStep();
+    }
+
     #step() {
         this.#stepScheduled = false;
         simulate();
-        const next = this.#takeNearest();
+        const next = pool === null ? this.#takeNearest() : this.#takeReady();
+        if (next === undefined)
+            return; // waiting for the pool: it wakes the scheduler
         if (next !== null) {
             try {
                 world.sendChunk(next.request.chunkPos, next.request.requestId, next.client);
@@ -336,9 +350,81 @@ class ChunkLoadScheduler {
             this.#pending.delete(best.request.requestId);
         return best;
     }
+
+    /**
+     * The nearest request whose chunk can be loaded without generating (its neighbourhood ready: GeneratorPool); the
+     * missing chunks of the nearest few waiting asked for. Undefined while they all wait for the pool, null with none
+     * left.
+     */
+    #takeReady() {
+        const c = this.#center, rangeSq = this.#rangeSq;
+        const waiting = [];
+        for (const entry of this.#pending.values()) {
+            const p = entry.request.chunkPos;
+            const distSq = (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2;
+            if (distSq > rangeSq)
+                this.#pending.delete(entry.request.requestId);
+            else
+                waiting.push({ entry, distSq });
+        }
+        if (waiting.length === 0)
+            return null;
+        waiting.sort((a, b) => a.distSq - b.distSq);
+        let asked = false;
+        for (let i = 0; i < Math.min(waiting.length, SCAN_WAITING); i++) {
+            const { entry } = waiting[i], p = entry.request.chunkPos;
+            // ready: its neighbourhood's chunks at hand, and their columns' tops (the sky tops, its light; given with a
+            // chunk the pool generates: a saved one's column is asked for once for them)
+            let ready = true;
+            for (let dz = -1; dz <= 1; dz++)
+                for (let dy = -1; dy <= 1; dy++)
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const n = new Vec3(p.x + dx, p.y + dy, p.z + dz);
+                        if (chunkDataLoader.isReady(n) && (dz !== 0 || skyTops.hasSolidTops(n.x, n.y)))
+                            continue;
+                        ready = false;
+                        const key = posToKey3(n.x, n.y, n.z);
+                        if (pool.isPending(key))
+                            asked = true;
+                        else if (pool.hasRoom(n)) {
+                            pool.request(n, key);
+                            asked = true;
+                        }
+                    }
+            if (ready) {
+                this.#pending.delete(entry.request.requestId);
+                return entry;
+            }
+        }
+        // nothing ready and the pool not running yet (its workers connecting): the nearest, generated here (with the
+        // pool full of others' chunks it's waited for: they'll come)
+        if (!asked && !pool.connected) {
+            const nearest = waiting[0].entry;
+            this.#pending.delete(nearest.request.requestId);
+            return nearest;
+        }
+        return undefined;
+    }
 }
 
+/** how many of the nearest waiting requests a step looks at (their neighbourhoods asked for) */
+const SCAN_WAITING = 16;
+
 const scheduler = new ChunkLoadScheduler();
+
+// generator workers (Settings.world.generatorWorkers; 0: generated here): the same generator and seed, the same settings
+const generatorWorkers = Settings.world.generatorWorkers < 0
+    ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency ?? 4) - 2)) : Settings.world.generatorWorkers;
+const pool = generatorWorkers === 0 ? null : (() => {
+    const params = new URL(self.location.href).searchParams;
+    params.set("gen", worldInfo?.generator ?? Settings.world.generator);
+    params.set("seed", String(worldInfo?.seed ?? Settings.world.seed));
+    return new GeneratorPool(generatorWorkers, params, (chunkPos, blockData, solidTops) => {
+        chunkDataLoader.addGenerated(chunkPos, blockData);
+        skyTops.giveSolidTops(chunkPos.x, chunkPos.y, solidTops);
+        scheduler.wake();
+    });
+})();
 
 /**
  * Writes the chunks changed since the last save, one save at a time (a save asked for while one is being written

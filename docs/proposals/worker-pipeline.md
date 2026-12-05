@@ -9,7 +9,9 @@ Status: proposed, partly done. Done so far:
   (see [Chunk loading scheduler](#chunk-loading-scheduler-done));
 - the world worker (`src/worker/worldWorker.js`, formerly the chunk loader) owns the world: block data with all
   edits, the simulation (flowing water), chunk updates after changes; the main thread predicts its own edits
-  (see [Block edits](#block-edits-done)). Still single threaded inside.
+  (see [Block edits](#block-edits-done));
+- generating in a pool of generator workers (see [Generator pool](#generator-pool-done)); the light and the meshes
+  still in the world worker.
 
 The coordinator from design B was never ported to the current protocol; its code was removed and is in git
 history (commit `96ca241`).
@@ -221,3 +223,31 @@ Not done yet:
 5. ~~Edits and the remesh queue.~~ Done: edits applied in the world worker, changed chunks sent as updates, the main
    thread predicts its own edits.
 6. Network endpoint for multiplayer; disconnect detection.
+
+## Generator pool (done)
+
+Generating a chunk is the slow part (a climate chunk ~17 ms, up to ~90 ms; meshing one ~0.2 ms), and in the world
+worker it held up everything else there: the simulation, the animals (jerking), edits. Now:
+
+- **The pool** (`src/worker/generatorPool.js`): `Settings.world.generatorWorkers` generator workers (-1: the cores
+  less 2, 1..4; 0: none), started by the world worker with its own URL parameters (the settings) and the world's
+  generator and seed, so they generate the same blocks. A chunk asked for while it's being generated isn't asked again.
+- **A column to one worker:** a block column's chunks all go to the same worker (a hash of its x, y). A generator works
+  out a column once and keeps it (the climate generator's terrain, its `solidTops`: ~14 ms a column, most of the cost;
+  a chunk of a known column ~3 ms); spread over the workers by load, each worked the same column out again and more
+  workers barely helped. Each worker holds 2 requests and has 2 more waiting for it; the scheduler asks only where
+  there's room (`hasRoom`).
+- **The column's tops sent back:** with each chunk the worker sends its column's `solidTops` (4 KB, from its cache);
+  the world worker's sky tops start from them (`SkyTops.giveSolidTops`) instead of working the column out again on
+  its own thread (it did, for every column the light reached).
+- **The scheduler** (`ChunkLoadScheduler` in `worldWorker.js`): a chunk is loaded once it and its 26 neighbours (its
+  border, its light) are at hand (`ChunkDataLoader.isReady`: cached or saved) and the 9 columns' tops around it (a
+  saved chunk's column is asked for once, for its tops). Each step loads the nearest ready one
+  and asks the pool for what the 16 nearest waiting ones miss, where it has room (nearest first); with none
+  ready it stops until the pool delivers (`wake`). Generated chunks go into the loader's cache with their edits
+  (`addGenerated`).
+- **Still generated in the world worker:** anything read before the pool has it (the water, the animals, a column's
+  sky top deep down), and everything until a generator worker is connected.
+
+The light and the meshes stay in the world worker: meshing is cheap, and the light needs the world worker's state.
+

@@ -414,18 +414,21 @@ export class GenerateChunkResponse extends WorkerMessage {
     /**
      * @param {Vec3} chunkPos - The position of the generated chunk.
      * @param {ChunkBlockData} chunkBlockData - Generated blocks, transferred.
+     * @param {Int32Array} solidTops - Its column's (ChunkGenerator.solidTops: the world worker's sky tops start there;
+     *   the generator has the column at hand), transferred.
      */
-    constructor(chunkPos, chunkBlockData) {
+    constructor(chunkPos, chunkBlockData, solidTops) {
         super();
         this.chunkPos = chunkPos;
         this.chunkBlockData = chunkBlockData;
+        this.solidTops = solidTops;
     }
 
     static toMessage(generateChunkResponse) {
-        const buffer = generateChunkResponse.chunkBlockData.data.buffer;
+        const buffer = generateChunkResponse.chunkBlockData.data.buffer, tops = generateChunkResponse.solidTops;
         return MessageTransportData.create(GenerateChunkResponse.type,
-            { chunkPos: generateChunkResponse.chunkPos, chunkBlockData: buffer },
-            [buffer]);
+            { chunkPos: generateChunkResponse.chunkPos, chunkBlockData: buffer, solidTops: tops },
+            [buffer, tops.buffer]);
     }
 
     /**
@@ -435,7 +438,7 @@ export class GenerateChunkResponse extends WorkerMessage {
     static from(message) {
         checkType(this, message);
         const data = message.data;
-        return new GenerateChunkResponse(toVec3(data.chunkPos), new ChunkBlockData(new Uint32Array(data.chunkBlockData)));
+        return new GenerateChunkResponse(toVec3(data.chunkPos), new ChunkBlockData(new Uint32Array(data.chunkBlockData)), data.solidTops);
     }
 }
 

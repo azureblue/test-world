@@ -28,7 +28,9 @@ const workerServer = new WorkerServer(self, workerId, {
             const chunkBlockData = generator.generateChunk(chunkPos);
             logger.debug(() => `generated chunk (${chunkPos.x}, ${chunkPos.y}, ${chunkPos.z}) in ${perfDiff(start)} ms`);
 
-            GenerateChunkResponse.toMessage(new GenerateChunkResponse(chunkPos, chunkBlockData)).post(connection.port);
+            // its column's tops too (the column's at hand here: the world worker needn't work it out again)
+            const tops = Int32Array.from(generator.solidTops(chunkPos.x, chunkPos.y));
+            GenerateChunkResponse.toMessage(new GenerateChunkResponse(chunkPos, chunkBlockData, tops)).post(connection.port);
         }
     }
 });

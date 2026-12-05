@@ -33,7 +33,11 @@ export const Settings = {
         // slow changes (docs/proposals/entities.md): each tick the world worker looks at the top of this many random
         // columns within radius blocks of the load center: dirt seeing the sky next to grass grows grass, grass under a
         // solid block turns to dirt
-        randomTicks: { enabled: true, radius: 48, columnsPerTick: 8 }
+        randomTicks: { enabled: true, radius: 48, columnsPerTick: 8 },
+        // workers generating chunks for the world worker (docs/proposals/worker-pipeline.md), in parallel, off its
+        // thread (its simulation, the animals smooth meanwhile); -1: the cores less 2 (1..4); 0: none, generated in the
+        // world worker
+        generatorWorkers: -1
     },
 
     render: {

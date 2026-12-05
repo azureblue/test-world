@@ -305,6 +305,7 @@ export class ChunkSpec {
  * Where a saved world's chunks are (save/savedChunks.js): the loader takes a chunk from it instead of generating it,
  * and puts changed chunks into it.
  * @typedef {object} ChunkStore
+ * @property {(key: string) => boolean} has whether a chunk is saved
  * @property {(key: string) => Uint32Array | null} blocks a chunk's blocks (a new array), null if it isn't saved
  * @property {(key: string, data: Uint32Array) => any} put keeps a chunk's blocks, returns the saved form
  */
@@ -399,6 +400,30 @@ export class ChunkDataLoader {
         const cached = this.#blockDataCache.get(key);
         if (cached !== undefined)
             cached.data[index] = value;
+    }
+
+    /**
+     * Whether a chunk's blocks are at hand without generating it: cached, or saved (read when it's needed).
+     * @param {Vec3} chunkPos
+     */
+    isReady(chunkPos) {
+        const key = posToKey3(chunkPos.x, chunkPos.y, chunkPos.z);
+        return this.#blockDataCache.has(key) || (this.#store?.has(key) ?? false);
+    }
+
+    /**
+     * A chunk generated elsewhere (a generator worker: worker/generatorPool.js) into the cache, with its edits, unless
+     * it's cached already (generated here meanwhile, or saved).
+     * @param {Vec3} chunkPos
+     * @param {ChunkBlockData} chunkBlockData
+     */
+    addGenerated(chunkPos, chunkBlockData) {
+        const key = posToKey3(chunkPos.x, chunkPos.y, chunkPos.z);
+        if (this.#blockDataCache.has(key) || (this.#store?.has(key) ?? false))
+            return;
+        for (const [index, value] of this.#edits.get(key) ?? [])
+            chunkBlockData.data[index] = value;
+        this.#blockDataCache.set(key, chunkBlockData);
     }
 
     /**

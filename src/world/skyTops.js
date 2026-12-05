@@ -35,6 +35,11 @@ export class SkyTops {
     /** chunk column key -> its highest edit that stops the sky light, for the columns not scanned yet (the scan starts there)
      * @type {Map<string, number>} */
     #editTops = new Map();
+    /** chunk column key -> the generator's tops (solidTops) worked out elsewhere (a generator worker), for the columns
+     * not set up yet: the generator here needn't work them out again (for the climate generator that's most of a
+     * column's cost)
+     * @type {Map<string, Int32Array>} */
+    #given = new Map();
 
     /**
      * @param {ChunkDataLoader} loader
@@ -52,6 +57,22 @@ export class SkyTops {
      */
     tops(cx, cy, downTo) {
         return this.#column(cx, cy, downTo).tops;
+    }
+
+    /**
+     * The generator's tops of a chunk column (its solidTops), worked out elsewhere.
+     * @param {Int32Array} solidTops
+     */
+    giveSolidTops(cx, cy, solidTops) {
+        const key = `${cx},${cy}`;
+        if (!this.#columns.has(key))
+            this.#given.set(key, solidTops);
+    }
+
+    /** whether a chunk column's tops are at hand without the generator: set up already, or given */
+    hasSolidTops(cx, cy) {
+        const key = `${cx},${cy}`;
+        return this.#columns.has(key) || this.#given.has(key);
     }
 
     /**
@@ -109,7 +130,8 @@ export class SkyTops {
         let column = this.#columns.get(key);
         if (column === undefined) {
             // where each column's scan starts: nothing above it stops the sky light
-            const from = this.#generator.solidTops(cx, cy);
+            const from = this.#given.get(key) ?? this.#generator.solidTops(cx, cy);
+            this.#given.delete(key);
             const editTop = this.#editTops.get(key) ?? NO_TOP;
             this.#editTops.delete(key);
             let highest = NO_TOP;

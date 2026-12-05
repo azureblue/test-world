@@ -27,6 +27,11 @@ export class SavedChunks {
         return this.#chunks.size;
     }
 
+    /** whether the chunk is saved */
+    has(key) {
+        return this.#chunks.has(key);
+    }
+
     /** @returns {Uint32Array | null} */
     blocks(key) {
         const saved = this.#chunks.get(key);
