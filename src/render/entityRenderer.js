@@ -20,6 +20,8 @@ export class EntityRenderer {
     #texture;
     /** the instances, grown as needed */
     #data = new Float32Array(INSTANCE_FLOATS * 64);
+    /** the vertex buffer's size (bytes), kept here: asking WebGL for it (getBufferParameter) waits for the GPU */
+    #bufferBytes = 0;
     /** the last frame's boxes drawn */
     boxes = 0;
     /** an animal's light (draw) */
@@ -41,6 +43,7 @@ export class EntityRenderer {
         gl.bindVertexArray(this.#va);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.#vb);
         gl.bufferData(gl.ARRAY_BUFFER, this.#data.byteLength, gl.DYNAMIC_DRAW);
+        this.#bufferBytes = this.#data.byteLength;
         const stride = INSTANCE_FLOATS * 4;
         [[0, 4, 0], [1, 4, 4], [2, 4, 8], [3, 4, 12], [4, 3, 16]].forEach(([location, size, offset]) => {
             gl.enableVertexAttribArray(location);
@@ -115,8 +118,10 @@ export class EntityRenderer {
         gl.bindTexture(gl.TEXTURE_2D, this.#texture);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindBuffer(gl.ARRAY_BUFFER, this.#vb);
-        if (data.byteLength > gl.getBufferParameter(gl.ARRAY_BUFFER, gl.BUFFER_SIZE))
+        if (data.byteLength > this.#bufferBytes) {
             gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+            this.#bufferBytes = data.byteLength;
+        }
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * INSTANCE_FLOATS);
         gl.bindBuffer(gl.ARRAY_BUFFER, null);
         gl.bindVertexArray(this.#va);
