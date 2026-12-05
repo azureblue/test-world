@@ -1,6 +1,6 @@
 import { Settings } from "../settings.js";
 import { ENTITY_FLOATS, ENTITY_GONE_AFTER, ENTITY_GROUPS } from "./entities.js";
-import { ENTITY_KINDS } from "./sheep.js";
+import { ENTITY_LOOKS } from "./kinds.js";
 
 /** states kept per entity: enough for the longest delay */
 const HISTORY = 32;
@@ -84,7 +84,7 @@ export class EntityView {
             e.ticks[e.newest] = tick;
             e.states.set(data.subarray(o + 2, o + 7), e.newest * 5);
             e.kind = data[o + 1];
-            const body = Settings.entities[ENTITY_KINDS[e.kind]];
+            const body = Settings.entities[ENTITY_LOOKS[e.kind].kind];
             e.width = body.width;
             e.height = body.height;
             e.state = data[o + 7];
@@ -150,7 +150,7 @@ export class EntityView {
             // the legs: a step's swing per 0.8 blocks at its speed; the swing fades in and out with it (eased: no snap
             // when it starts or stops)
             e.walkPhase = (e.walkPhase + frameTime * e.speed / 0.8 * Math.PI) % (Math.PI * 2);
-            e.walkAmount += (Math.min(1, e.speed / Settings.entities.sheep.speed) - e.walkAmount) * Math.min(1, frameTime * 6);
+            e.walkAmount += (Math.min(1, e.speed / Settings.entities[ENTITY_LOOKS[e.kind].kind].speed) - e.walkAmount) * Math.min(1, frameTime * 6);
         }
     }
 }

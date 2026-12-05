@@ -1,14 +1,18 @@
-import { SHEEP_BOXES, SHEEP_TEXTURE_SIZE, sheepTexture } from "../entities/sheepModel.js";
+import { ENTITY_TEXTURE_SIZE } from "../entities/entityTexture.js";
+import { ENTITY_LOOKS } from "../entities/kinds.js";
 import { Program } from "../gl.js";
 
 /** floats per instance (a box): its transform's 3 rows, its size and the sky darkness, its texture corner and the
  * block light */
 const INSTANCE_FLOATS = 19;
-/** the sheep's boxes as numbers (draw reads them every frame, no arrays made): per box its size (W, L, H), from, pivot
- * (sixteenths), how it turns (0 not, 1 the head, 2 a leg in phase 0, 3 a leg in phase 1), its texture corner */
+/** each look's boxes as numbers (draw reads them every frame, no arrays made): per box its size (W, L, H), from, pivot
+ * (sixteenths), how it turns (0 not, 1 the head, 2 a leg in phase 0, 3 a leg in phase 1), its texture corner (in the
+ * texture of all the looks side by side: the look's own moved along by its place) */
 const BOX_FIELDS = 12;
-const BOXES = Float64Array.from(SHEEP_BOXES.flatMap(b => [...b.size, ...b.from, ...(b.pivot ?? [0, 0, 0]),
-    b.turn === "head" ? 1 : b.turn === "leg" ? 2 + (b.phase ?? 0) : 0, ...b.uv]));
+const LOOK_BOXES = ENTITY_LOOKS.map((look, i) => Float64Array.from(look.model.flatMap(b => [...b.size, ...b.from,
+    ...(b.pivot ?? [0, 0, 0]), b.turn === "head" ? 1 : b.turn === "leg" ? 2 + (b.phase ?? 0) : 0, b.uv[0] + i * ENTITY_TEXTURE_SIZE, b.uv[1]])));
+/** the texture of all the looks, side by side (texels) */
+const ATLAS_WIDTH = ENTITY_LOOKS.length * ENTITY_TEXTURE_SIZE;
 /** the entity texture's unit (0: the blocks, 1: the scene's depth, 2: the stars) */
 const TEXTURE_UNIT = 3;
 
@@ -41,7 +45,7 @@ export class EntityRenderer {
         this.#program = program;
         program.use();
         gl.uniform1i(program.getUniformLocation("u_entity_texture"), TEXTURE_UNIT);
-        gl.uniform2f(program.getUniformLocation("u_texel"), 1 / SHEEP_TEXTURE_SIZE, 1 / SHEEP_TEXTURE_SIZE);
+        gl.uniform2f(program.getUniformLocation("u_texel"), 1 / ATLAS_WIDTH, 1 / ENTITY_TEXTURE_SIZE);
 
         this.#va = gl.createVertexArray();
         this.#vb = gl.createBuffer();
@@ -61,7 +65,7 @@ export class EntityRenderer {
         this.#texture = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0 + TEXTURE_UNIT);
         gl.bindTexture(gl.TEXTURE_2D, this.#texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, SHEEP_TEXTURE_SIZE, SHEEP_TEXTURE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, sheepTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ATLAS_WIDTH, ENTITY_TEXTURE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas());
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -75,7 +79,9 @@ export class EntityRenderer {
      *   light at the animal's middle (World.smoothLightAt: blended between cells, no steps as it moves)
      */
     draw(entities, world) {
-        const count = entities.all.size * SHEEP_BOXES.length;
+        let count = 0;
+        for (const e of entities.all.values())
+            count += LOOK_BOXES[e.kind].length / BOX_FIELDS;
         this.boxes = count;
         if (count === 0)
             return;
@@ -86,9 +92,10 @@ export class EntityRenderer {
         for (const e of entities.all.values()) {
             const light = this.#light;
             world.smoothLightAt(e.x, e.y, e.z + 0.5, light);
-            // the sheep's frame: its y (forward) along the yaw
+            // the animal's frame: its y (forward) along the yaw
             const c = Math.cos(e.yaw - Math.PI / 2), s = Math.sin(e.yaw - Math.PI / 2);
             const swing = Math.sin(e.walkPhase) * 0.6 * e.walkAmount;
+            const BOXES = LOOK_BOXES[e.kind];
             for (let b = 0; b < BOXES.length; b += BOX_FIELDS) {
                 const w = BOXES[b], l = BOXES[b + 1], h = BOXES[b + 2], fx = BOXES[b + 3], fy = BOXES[b + 4], fz = BOXES[b + 5];
                 const py = BOXES[b + 7], pz = BOXES[b + 8], turn = BOXES[b + 9];
@@ -139,4 +146,15 @@ export class EntityRenderer {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, count);
         gl.bindVertexArray(null);
     }
+}
+
+/** the looks' textures side by side (ENTITY_LOOKS' order), RGBA, rows from the top */
+function atlas() {
+    const n = ENTITY_TEXTURE_SIZE, data = new Uint8Array(ATLAS_WIDTH * n * 4);
+    ENTITY_LOOKS.forEach((look, i) => {
+        const texture = look.texture();
+        for (let row = 0; row < n; row++)
+            data.set(texture.subarray(row * n * 4, (row + 1) * n * 4), (row * ATLAS_WIDTH + i * n) * 4);
+    });
+    return data;
 }

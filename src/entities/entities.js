@@ -2,7 +2,8 @@ import { BLOCK_IDS, collisionOctants, isLiquid } from "../blocks.js";
 import { CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK, NO_TOP } from "../chunk/chunk.js";
 import { Settings } from "../settings.js";
 import { EntityGrid, separate } from "./entityGrid.js";
-import { Sheep } from "./sheep.js";
+import { Animal } from "./animal.js";
+import { KINDS } from "./kinds.js";
 
 const GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
 
@@ -29,12 +30,14 @@ const HERD_SPREAD = 3;
  */
 
 /**
- * The world worker's entities (docs/proposals/entities.md): ticked with the world, kept around the load center (the
- * sheep: up to Settings.entities.sheep.count, a herd at a time at the generator's herd spots within spawnRadius, on
- * grass; removed beyond despawnRadius); after moving, the ones overlapping (each other, a player) pushed apart.
+ * The world worker's entities (docs/proposals/entities.md): the animals, ticked with the world, kept around the load
+ * center (up to Settings.entities.count, a herd at a time at the generator's herd spots within spawnRadius, on grass:
+ * its kind's grown ones and young ones, one look for the herd; removed beyond despawnRadius); a young one grows up
+ * (its kind's growsInto, after its growUp seconds: the same animal, grown); after moving, the ones overlapping (each
+ * other, a player) pushed apart. Each can ask who's near (nearest).
  */
 export class Entities {
-    /** @type {Map<number, Sheep>} */
+    /** @type {Map<number, Animal>} */
     #all = new Map();
     #nextId = 1;
     #world;
@@ -78,7 +81,7 @@ export class Entities {
      * boxes
      */
     tick(tickTime, center, players) {
-        const s = Settings.entities.sheep;
+        const s = Settings.entities;
         this.#spawnIn -= tickTime;
         if (this.#spawnIn <= 0) {
             this.#spawnIn = 1;
@@ -91,14 +94,47 @@ export class Entities {
         }
         for (const e of this.#all.values())
             e.tick(tickTime);
+        this.#growUp();
         this.#bump(players, tickTime);
+    }
+
+    /**
+     * The nearest animal of a kind within reach (blocks, on the ground) of a point, null if none (its x, y, kept: don't
+     * change them).
+     * @param {string} kind
+     * @returns {Animal | null}
+     */
+    nearest(kind, x, y, reach) {
+        let best = null, bestSq = reach * reach;
+        for (const e of this.#all.values()) {
+            if (e.type.name !== kind)
+                continue;
+            const dSq = (e.x - x) ** 2 + (e.y - y) ** 2;
+            if (dSq <= bestSq) {
+                best = e;
+                bestSq = dSq;
+            }
+        }
+        return best;
+    }
+
+    /** the young old enough grown up: the same animal (its id, place, way it faces, herd), its grown kind */
+    #growUp() {
+        for (const [id, e] of this.#all) {
+            const into = e.type.growsInto;
+            if (into === undefined || e.age < e.settings.growUp)
+                continue;
+            const grown = new Animal(id, KINDS[into], this.#world, e.x, e.y, e.z, KINDS[into].looks[0], this);
+            grown.yaw = e.yaw;
+            this.#all.set(id, grown);
+        }
     }
 
     /**
      * The ones overlapping pushed apart (entityGrid.js separate): each other by who moves into whom; a player's box
      * pushes an animal at most Settings.entities.shoveSpeed (it isn't pushed: the player is the client's, pushed out of
      * the animals there but for a lean, so it's held back to that speed too). Twice: in a pile a push into a third one
-     * is mostly undone by the second pass; the first tells each what it ran into (its brain reacts: Sheep.bumped).
+     * is mostly undone by the second pass; the first tells each what it ran into (its brain reacts: Animal.bumped).
      */
     #bump(players, tickTime) {
         const boxes = this.#boxes;
@@ -173,15 +209,20 @@ export class Entities {
         if (candidates.length === 0)
             return;
         const herd = candidates[Math.floor(Math.random() * candidates.length)];
-        const { spot } = herd;
-        for (let tries = spot.size * 6; tries > 0 && herd.alive < spot.size; tries--) {
+        const { spot } = herd, kind = KINDS[spot.kind], young = kind.young === undefined ? null : KINDS[kind.young];
+        // one look for the herd (a cow's colours)
+        const look = kind.looks[Math.floor(Math.random() * kind.looks.length)];
+        const total = spot.size + (young === null ? 0 : spot.young ?? 0);
+        for (let tries = total * 6; tries > 0 && herd.alive < total; tries--) {
             const x = spot.x + Math.floor(Math.random() * (2 * HERD_SPREAD + 1)) - HERD_SPREAD;
             const y = spot.y + Math.floor(Math.random() * (2 * HERD_SPREAD + 1)) - HERD_SPREAD;
             const z = this.#grassAt(x, y, center.z - radius);
             if (z === null)
                 continue;
-            const id = this.#nextId++;
-            this.#all.set(id, new Sheep(id, this.#world, x + 0.5, y + 0.5, z));
+            const id = this.#nextId++, grown = herd.alive < spot.size;
+            const animal = grown ? new Animal(id, kind, this.#world, x + 0.5, y + 0.5, z, look, this)
+                : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, young.looks[0], this);
+            this.#all.set(id, animal);
             this.#herdOf.set(id, herd);
             herd.alive++;
         }

@@ -1,7 +1,7 @@
 import { Animal } from "./animal.js";
 import { KINDS } from "./kinds.js";
 
-export { ENTITY_KINDS, ENTITY_STATES } from "./kinds.js";
+export { ENTITY_LOOKS, ENTITY_STATES } from "./kinds.js";
 
 /**
  * A sheep (docs/proposals/entities.md): an animal of the sheep's kind (kinds.js: its model, its behaviours: out of

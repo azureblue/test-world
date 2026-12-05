@@ -96,6 +96,42 @@ export function graze({ eats }) {
 }
 
 /**
+ * Keeps near one of a kind (a lamb near a grown sheep, any of them): the nearest within reach (16 blocks; none: it
+ * doesn't care) farther than near (its kind's settings, 4 blocks), it walks to it when done with something; farther
+ * than twice that, it takes over from anything but swimming. It walks to a spot beside the one it keeps near, done
+ * there (or near enough) or when the walk is.
+ * @param {string} kind the kind it keeps near
+ * @returns {Behaviour}
+ */
+export function stayNear(kind) {
+    const REACH = 16;
+    const distance = (a, o) => Math.hypot(o.x - a.x, o.y - a.y);
+    return {
+        name: "stayNear", state: 1, interrupts: true,
+        wants(a, ended) {
+            const o = a.others?.nearest(kind, a.x, a.y, REACH);
+            if (!o)
+                return 0;
+            const d = distance(a, o), near = a.settings.near;
+            return d > 2 * near ? 40 : ended !== null && d > near ? 25 : 0;
+        },
+        start(a, d) {
+            const o = a.others?.nearest(kind, a.x, a.y, REACH);
+            if (!o)
+                return false;
+            d.other = o;
+            const angle = Math.random() * Math.PI * 2, r = 1 + Math.random();
+            a.walk.start({ target: { x: o.x + Math.cos(angle) * r, y: o.y + Math.sin(angle) * r }, steps: true });
+        },
+        tick(a, d, tickTime) {
+            if (distance(a, d.other) < a.settings.near / 2)
+                return false;
+            return a.walk.tick(tickTime);
+        }
+    };
+}
+
+/**
  * In water: swims to the nearest shore it can climb out onto (Senses.shore; none in reach: any way), and out; it takes
  * over from anything.
  * @type {Behaviour}

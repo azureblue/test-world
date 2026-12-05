@@ -1,7 +1,6 @@
 import { Player } from "../player.js";
 import { Settings } from "../settings.js";
 import { Brain } from "./brain.js";
-import { ENTITY_KINDS } from "./kinds.js";
 import { Walk } from "./moves.js";
 import { headOf, Senses } from "./senses.js";
 
@@ -11,8 +10,12 @@ import { headOf, Senses } from "./senses.js";
  * by its senses and move by its moves (a walk).
  */
 export class Animal {
-    /** its kind, as sent to the clients (an index into ENTITY_KINDS) */
+    /** how it looks, as sent to the clients (an index into ENTITY_LOOKS: its kind's, a herd's) */
     kind;
+    /** seconds it's lived (a young one grows up: entities.js) */
+    age = 0;
+    /** the other animals, to ask who's near (Entities.nearest; none: alone) */
+    others;
     /** which way it faces, radians (0 along +x, growing towards +y) */
     yaw = Math.random() * Math.PI * 2;
     /** its head turned down (grazing), radians, and whether it's to be (a behaviour sets it: it turns there) */
@@ -42,17 +45,25 @@ export class Animal {
      * @param {number} x its feet
      * @param {number} y
      * @param {number} z
+     * @param {number} [look] how it looks (an index into ENTITY_LOOKS, one of its kind's)
+     * @param {{nearest: (kind: string, x: number, y: number, reach: number) => {x: number, y: number} | null} | null} [others]
      */
-    constructor(id, type, world, x, y, z) {
+    constructor(id, type, world, x, y, z, look = type.looks[0], others = null) {
         this.id = id;
         this.#type = type;
-        this.kind = ENTITY_KINDS.indexOf(type.name);
+        this.kind = look;
+        this.others = others;
         const s = this.settings, p = Settings.player;
         const body = { ...p, mode: "walk", width: s.width, height: s.height, eyeHeight: s.eyeHeight, walk: { ...p.walk, speed: s.speed } };
         this.body = new Player(world, [x, y, z + body.eyeHeight], body);
         this.senses = new Senses(this, world, headOf(type.model));
         this.walk = new Walk(this);
         this.brain = new Brain(this, type.behaviours, type.behaviours.find(b => b.name === "idle"));
+    }
+
+    /** its kind */
+    get type() {
+        return this.#type;
     }
 
     /** its kind's settings (Settings.entities.<kind>: read each time, so a change applies at once) */
@@ -91,6 +102,7 @@ export class Animal {
 
     /** @param {number} tickTime seconds */
     tick(tickTime) {
+        this.age += tickTime;
         const input = this.input;
         input.forward = 0;
         input.jump = this.body.inWater;  // swims up, floats

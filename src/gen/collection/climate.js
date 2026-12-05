@@ -44,7 +44,7 @@ const B = BLOCK_IDS;
 /**
  * What each biome is made of and grows: the top block, the filler under it (and its depth), plants per column and trees
  * per tree cell (density 0..1), the tree species (picked evenly, so repeats weigh); herds: the chance of a herd spot
- * per herd cell (gen/herds.js; none: no animals); patches: [block, from, to] the top and filler
+ * per herd cell (gen/herds.js; none: no animals), cows: the share of cows' herds (else sheep); patches: [block, from, to] the top and filler
  * where the soil is in from..to (gravel, sand; on land above rock outcrops, see {@link OUTCROP_SOIL}).
  */
 const BIOME_LOOKS = [];
@@ -53,18 +53,18 @@ BIOME_LOOKS[BIOMES.RIVER] = { top: B.GRAVEL, filler: B.SAND, depth: 2 };
 BIOME_LOOKS[BIOMES.LAKE] = { top: B.SAND, filler: B.SAND, depth: 2 };
 BIOME_LOOKS[BIOMES.BEACH] = { top: B.SAND, filler: B.SAND, depth: 4 };
 BIOME_LOOKS[BIOMES.DESERT] = { top: B.SAND, filler: B.SAND, depth: 6 };
-BIOME_LOOKS[BIOMES.SAVANNA] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.06, trees: 0.08, species: [SPECIES.ACACIA], patches: [[B.SAND, 0.65, 1]], herds: 0.3 };
-BIOME_LOOKS[BIOMES.PLAINS] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.1, trees: 0.04, species: [SPECIES.OAK, SPECIES.OAK, SPECIES.OAK, SPECIES.BIG_OAK], herds: 0.6 };
-BIOME_LOOKS[BIOMES.FOREST] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.05, trees: 0.6, species: [SPECIES.OAK, SPECIES.OAK, SPECIES.BIG_OAK, SPECIES.BIG_OAK, SPECIES.BIRCH], herds: 0.1 };
-BIOME_LOOKS[BIOMES.TAIGA] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.03, trees: 0.5, species: [SPECIES.SPRUCE, SPECIES.SPRUCE, SPECIES.SPRUCE, SPECIES.PINE], patches: [[B.GRAVEL, -1, -0.78]], herds: 0.1 };
+BIOME_LOOKS[BIOMES.SAVANNA] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.06, trees: 0.08, species: [SPECIES.ACACIA], patches: [[B.SAND, 0.65, 1]], herds: 0.3, cows: 0.3 };
+BIOME_LOOKS[BIOMES.PLAINS] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.1, trees: 0.04, species: [SPECIES.OAK, SPECIES.OAK, SPECIES.OAK, SPECIES.BIG_OAK], herds: 0.6, cows: 0.6 };
+BIOME_LOOKS[BIOMES.FOREST] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.05, trees: 0.6, species: [SPECIES.OAK, SPECIES.OAK, SPECIES.BIG_OAK, SPECIES.BIG_OAK, SPECIES.BIRCH], herds: 0.1, cows: 0.5 };
+BIOME_LOOKS[BIOMES.TAIGA] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.03, trees: 0.5, species: [SPECIES.SPRUCE, SPECIES.SPRUCE, SPECIES.SPRUCE, SPECIES.PINE], patches: [[B.GRAVEL, -1, -0.78]], herds: 0.1, cows: 0.2 };
 BIOME_LOOKS[BIOMES.TUNDRA] = { top: B.SNOW, filler: B.DIRT, depth: 2, trees: 0.03, species: [SPECIES.SPRUCE], patches: [[B.GRAVEL, -1, -0.75]] };
 BIOME_LOOKS[BIOMES.MOUNTAINS] = { top: B.ROCK, filler: B.ROCK, depth: 1, trees: 0.04, species: [SPECIES.SPRUCE, SPECIES.PINE], grassy: true };
 BIOME_LOOKS[BIOMES.SNOWY_PEAKS] = { top: B.SNOW, filler: B.ROCK, depth: 1 };
-BIOME_LOOKS[BIOMES.MEADOW] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.22, trees: 0.015, species: [SPECIES.OAK, SPECIES.OAK, SPECIES.BIG_OAK], herds: 0.7 };
-BIOME_LOOKS[BIOMES.BIRCH_FOREST] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.08, trees: 0.5, species: [SPECIES.BIRCH, SPECIES.BIRCH, SPECIES.TALL_BIRCH, SPECIES.TALL_BIRCH, SPECIES.OAK], herds: 0.1 };
+BIOME_LOOKS[BIOMES.MEADOW] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.22, trees: 0.015, species: [SPECIES.OAK, SPECIES.OAK, SPECIES.BIG_OAK], herds: 0.7, cows: 0.6 };
+BIOME_LOOKS[BIOMES.BIRCH_FOREST] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.08, trees: 0.5, species: [SPECIES.BIRCH, SPECIES.BIRCH, SPECIES.TALL_BIRCH, SPECIES.TALL_BIRCH, SPECIES.OAK], herds: 0.1, cows: 0.5 };
 BIOME_LOOKS[BIOMES.DARK_FOREST] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 4, plants: 0.02, trees: 0.9, species: [SPECIES.BIG_OAK, SPECIES.BIG_OAK, SPECIES.OAK] };
-BIOME_LOOKS[BIOMES.SHRUBLAND] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.07, trees: 0.3, species: [SPECIES.OAK, SPECIES.ACACIA], patches: [[B.SAND, 0.7, 1], [B.GRAVEL, -1, -0.75]], herds: 0.3 };
-BIOME_LOOKS[BIOMES.STEPPE] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.12, trees: 0.01, species: [SPECIES.OAK], patches: [[B.GRAVEL, -1, -0.7]], herds: 0.5 };
+BIOME_LOOKS[BIOMES.SHRUBLAND] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.07, trees: 0.3, species: [SPECIES.OAK, SPECIES.ACACIA], patches: [[B.SAND, 0.7, 1], [B.GRAVEL, -1, -0.75]], herds: 0.3, cows: 0.2 };
+BIOME_LOOKS[BIOMES.STEPPE] = { top: B.DIRT_GRASS, filler: B.DIRT, depth: 3, plants: 0.12, trees: 0.01, species: [SPECIES.OAK], patches: [[B.GRAVEL, -1, -0.7]], herds: 0.5, cows: 0.2 };
 Object.freeze(BIOME_LOOKS);
 
 /** land where the soil is below this is a rock outcrop, raised a little (the height layer) */
@@ -664,13 +664,14 @@ export class ClimateGenerator extends ChunkGenerator {
         return trees;
     }
 
-    /** herds where the biome has them (BIOME_LOOKS' herds), on land: on the grass, not on a patch of sand or gravel */
+    /** herds where the biome has them (BIOME_LOOKS' herds), on land: on the grass, not on a patch of sand or gravel;
+     * cows or sheep by the biome (its cows) */
     herds(cx, cy) {
         return herdGrid(this.seed, cx, cy, (x, y) => {
             const { height, biome, soil } = this.climateAt(x, y);
             const look = BIOME_LOOKS[biome];
             return look.herds === undefined || height <= SEA_LEVEL || patchOf(look, soil, height) !== null ? 0 : look.herds;
-        });
+        }, (x, y) => BIOME_LOOKS[this.climateAt(x, y).biome].cows ?? 0);
     }
 
     /** the ground's top block, or the top a tree that can reach the column can have */

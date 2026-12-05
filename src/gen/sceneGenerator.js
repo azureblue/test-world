@@ -14,7 +14,7 @@ import { ChunkGeneratorFactory } from "./registry.js";
  *         return new SceneGenerator()                 // empty; or (await SceneGenerator.over("flat", seed))
  *             .fill(-4, -4, -1, 4, 4, -1, "ROCK")
  *             .fill(-4, -4, 0, 4, 4, 0, "WATER")
- *             .herd(0, 8, 3);                     // 3 sheep spawn around (0, 8)
+ *             .herd(0, 8, 3, "sheep", 1);         // 3 sheep and a lamb spawn around (0, 8)
  *     }
  */
 export class SceneGenerator extends ChunkGenerator {
@@ -99,13 +99,15 @@ export class SceneGenerator extends ChunkGenerator {
     }
 
     /**
-     * A herd spot (docs/proposals/entities.md, spawning): size animals of a kind spawn around a block column (on grass,
-     * within 3 blocks), when the player is near enough (Settings.entities.sheep.spawnRadius) and the count allows.
-     * @param {string} [kind] entities/sheep.js ENTITY_KINDS' name
+     * A herd spot (docs/proposals/entities.md, spawning): size grown animals of a kind and young ones (its kind's
+     * young: a sheep's lambs) spawn around a block column (on grass, within 3 blocks), when the player is near enough
+     * (Settings.entities.spawnRadius) and the count allows.
+     * @param {string} [kind] entities/kinds.js KINDS' name ("sheep", "cow")
+     * @param {number} [young]
      * @returns {this}
      */
-    herd(x, y, size, kind = "sheep") {
-        this.#herds.push({ kind, x, y, size });
+    herd(x, y, size, kind = "sheep", young = 0) {
+        this.#herds.push({ kind, x, y, size, young });
         return this;
     }
 

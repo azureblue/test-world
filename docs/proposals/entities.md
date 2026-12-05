@@ -100,24 +100,32 @@ with what settings (`entities/`):
 - **Behaviours** (`behaviours.js`): small units, each saying how much it wants to act (a priority, by what just ended)
   and then running till done: `idle`, `wander` (a walk to a spot; bumping into something ahead: stops, veers or goes
   on), `graze` (head down; eating grass to dirt, or not: a cow), `getOutOfWater` (swims to the shore; it interrupts
-  anything), later `stayNear` (a lamb near a grown sheep), `flee`.
+  anything), `stayNear` (a lamb near a grown sheep), later `flee`.
 - **Brain** (`brain.js`): runs one behaviour at a time; when it ends, the one that wants most next starts (one that
   can't, say no spot to walk to, passes it on); one marked `interrupts` takes over as soon as it wants more than the
   running one. What it's doing for the clients (idle, wandering, eating) is the behaviour's.
-- **Kinds** (`kinds.js`): a kind's name, settings (`Settings.entities.<name>`), model (`*Model.js`: boxes and texture;
-  the head's points for the senses from its head boxes) and behaviours:
+- **Kinds** (`kinds.js`): a kind's name, settings (`Settings.entities.<name>`), model (`*Model.js`: boxes and texture,
+  painted by part: `entityTexture.js`; the head's points for the senses from its head boxes), looks, behaviours, its
+  young and what it grows into:
 
   ```js
-  sheep: { model: SHEEP, behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] }
-  lamb:  { model: LAMB, grows: { into: "sheep", after: 300 }, behaviours: [getOutOfWater, stayNear("sheep"), wander, idle] }
-  cow:   { model: COW, behaviours: [getOutOfWater, wander, graze({ eats: false }), idle] }
+  sheep: { model: SHEEP_BOXES, looks: [0], young: "lamb", behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] }
+  lamb:  { model: LAMB_BOXES, looks: [1], growsInto: "sheep", behaviours: [getOutOfWater, stayNear("sheep"), wander, idle] }
+  cow:   { model: COW_BOXES, looks: [2, 3], behaviours: [getOutOfWater, wander, graze({ eats: false }), idle] }
   ```
 
-The kinds to come: cows (bigger, longer legs and head, a muzzle, small horns, no wool; black-and-white or
-brown-and-white, by herd), lambs (a small body, short legs, a big head: young, not a sheep scaled; near any grown
-sheep, wandering off a little; growing into a sheep after a while), in herds by the generator (cows in plains and
-meadows, sheep more on steppe and hills; a sheep herd with a lamb or two). One texture with every kind's side by
-side: still one draw call.
+The kinds (`kinds.js` KINDS; each animal sends its look, an index into `ENTITY_LOOKS`: a kind's model and texture):
+
+- **sheep:** as before; a herd of 2..5 with 0..2 lambs.
+- **lamb** (`lambModel.js`): a small body on short legs, the head big for it (not a sheep scaled), painted as a sheep;
+  keeps near any grown sheep (`stayNear`: farther than `near`, 4 blocks, it walks to one when done with something;
+  farther than twice that, it takes over from anything but swimming); grows into a sheep after `growUp` seconds (the
+  same animal: its id, place, herd).
+- **cow** (`cowModel.js`): a long body high on long legs, a long head with a muzzle and small horns, a tail; white with
+  patches, black or brown (one colouring per herd: two looks); grazes without eating the grass; a herd of 2..4.
+- **Herds:** the generator picks the kind per spot (`herdGrid`'s cowsAt: the climate generator by the biome's `cows`,
+  more in plains and meadows; flat and noise half and half), a scene by `herd(x, y, size, kind, young)`.
+- **Drawing:** the looks' textures side by side in one (256 x 64): still one draw call.
 
 ## Bumping into each other
 
@@ -189,7 +197,7 @@ evenly over the grass.
   (`SceneGenerator.herd(x, y, size)`) only where it says. The base generator has none (no animals).
 - **The worker** (`Entities`): asks the generator for the spots of the chunk columns around the load center (its own
   copy of the generator, cheap: one climate lookup per grid cell; kept per column, dropped with the far ones). Once a
-  second, while there are fewer than `Settings.entities.sheep.count` sheep, it picks a random spot within
+  second, while there are fewer than `Settings.entities.count` animals, it picks a random spot within
   `spawnRadius` that has no herd alive and puts its herd there: `size` sheep on grass blocks with room above, within
   3 blocks of it (the spot's ground checked as it is now, edits included: no grass there, nothing spawns). A spot's
   herd is alive while any of its sheep is; one farther than `despawnRadius` is removed, so a spot left behind gets its

@@ -201,11 +201,19 @@ export const Settings = {
         // bumping into each other)
         lean: 0.15,
         shoveSpeed: 1,
-        // the sheep: this many kept within spawnRadius blocks of the load center (a new one on a grass block there),
-        // removed farther than despawnRadius; the body (as the player's: width, height, eyeHeight; walking speed, blocks
-        // per second); eating: the chance of starting to when it stops on grass, seconds head down; the chance it takes
-        // a step a block up or down it meets (else it turns away; never a wall or a bigger drop)
-        sheep: { count: 6, spawnRadius: 40, despawnRadius: 96, width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2, stepChance: 0.25 }
+        // the animals: up to this many kept around the load center (a herd at a time at a herd spot within spawnRadius
+        // blocks: gen/herds.js), removed farther than despawnRadius
+        count: 10,
+        spawnRadius: 40,
+        despawnRadius: 96,
+        // each kind (entities/kinds.js): the body (as the player's: width, height, eyeHeight; walking speed, blocks per
+        // second); grazing: the chance of starting to when it stops on grass, seconds head down; the chance it takes a
+        // step a block up or down it meets (else it turns away; never a wall or a bigger drop)
+        sheep: { width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2, stepChance: 0.25 },
+        // a lamb: as near as this (blocks) to a grown sheep, walking to one when farther; grows into a sheep after growUp
+        // seconds
+        lamb: { width: 0.6, height: 0.95, eyeHeight: 0.8, speed: 1.3, stepChance: 0.25, near: 4, growUp: 600 },
+        cow: { width: 0.9, height: 1.4, eyeHeight: 1.25, speed: 1.0, eatChance: 0.35, eatTime: 3, stepChance: 0.2 }
     },
 
     controls: {

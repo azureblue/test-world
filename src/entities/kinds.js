@@ -1,18 +1,35 @@
-import { getOutOfWater, graze, idle, wander } from "./behaviours.js";
-import { SHEEP_BOXES } from "./sheepModel.js";
+import { getOutOfWater, graze, idle, stayNear, wander } from "./behaviours.js";
+import { COW_BLACK, COW_BOXES, COW_BROWN, cowTexture } from "./cowModel.js";
+import { LAMB_BOXES, lambTexture } from "./lambModel.js";
+import { SHEEP_BOXES, sheepTexture } from "./sheepModel.js";
 
-/** the kinds of entities, as sent to the clients (EntityUpdate: an index into it) */
-export const ENTITY_KINDS = ["sheep"];
+/**
+ * How an animal looks, as sent to the clients (EntityUpdate: an index into ENTITY_LOOKS): its kind (its body's sizes:
+ * Settings.entities.<kind>), its model's boxes, its texture (painted once on the main thread; the textures side by
+ * side in one: entityRenderer.js). A kind can have several (a cow black and white, or brown and white).
+ * @type {Array<{kind: string, model: Array<import("./entityTexture.js").EntityBox>, texture: () => Uint8Array}>}
+ */
+export const ENTITY_LOOKS = [
+    { kind: "sheep", model: SHEEP_BOXES, texture: sheepTexture },
+    { kind: "lamb", model: LAMB_BOXES, texture: lambTexture },
+    { kind: "cow", model: COW_BOXES, texture: () => cowTexture(COW_BLACK) },
+    { kind: "cow", model: COW_BOXES, texture: () => cowTexture(COW_BROWN) }
+];
 /** what an entity is doing, as sent to the clients (the main thread animates by it: Behaviour.state) */
 export const ENTITY_STATES = ["idle", "wander", "eat"];
 
 /**
  * An animal's kind (docs/proposals/entities.md, the library): its name (its settings: Settings.entities.<name>), its
- * model's boxes (the head's points for the senses), its behaviours (the brain's, by priority: behaviours.js).
- * @typedef {{name: string, model: Array<import("./sheepModel.js").EntityBox>, behaviours: Array<import("./behaviours.js").Behaviour>}} AnimalKind
+ * model's boxes (the head's points for the senses), its looks (indices into ENTITY_LOOKS: a herd takes one), its
+ * behaviours (the brain's, by priority: behaviours.js); the kind its young are (a herd's young: a lamb), the kind it
+ * grows into (after its settings' growUp seconds).
+ * @typedef {{name: string, model: Array<import("./entityTexture.js").EntityBox>, looks: number[],
+ *     behaviours: Array<import("./behaviours.js").Behaviour>, young?: string, growsInto?: string}} AnimalKind
  */
 
 /** @type {Record<string, AnimalKind>} */
 export const KINDS = {
-    sheep: { name: "sheep", model: SHEEP_BOXES, behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] }
+    sheep: { name: "sheep", model: SHEEP_BOXES, looks: [0], young: "lamb", behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] },
+    lamb: { name: "lamb", model: LAMB_BOXES, looks: [1], growsInto: "sheep", behaviours: [getOutOfWater, stayNear("sheep"), wander, idle] },
+    cow: { name: "cow", model: COW_BOXES, looks: [2, 3], behaviours: [getOutOfWater, wander, graze({ eats: false }), idle] }
 };

@@ -11,9 +11,10 @@ A scenario module (`scenarios/<name>.js`) exports:
 - `description`: what it is, for the list.
 - `world(seed)`: the scene, built in the world worker as the world's generator (with the world's seed): a `SceneGenerator`
   (`src/gen/sceneGenerator.js`) with `fill(x0, y0, z0, x1, y1, z1, block)` and `set(x, y, z, block)` in the game's
-  coordinates (x, y on the ground, z up), blocks as values or `BLOCK_IDS` names, and `herd(x, y, size)`: sheep spawn
-  there (docs/proposals/entities.md; only where the scene says). `new SceneGenerator()` starts from an empty world,
-  `await SceneGenerator.over("flat", seed)` from a generator of the registry. The scene is there before the chunks load,
+  coordinates (x, y on the ground, z up), blocks as values or `BLOCK_IDS` names, and `herd(x, y, size, kind, young)`:
+  animals spawn there (`"sheep"` with `young` lambs, `"cow"`; docs/proposals/entities.md; only where the scene says).
+  `new SceneGenerator()` starts from an empty world, `await SceneGenerator.over("flat", seed)` from a generator of the
+  registry. The scene is there before the chunks load,
   and like any generator it's the same every time.
 - `settings` (optional): setting paths and values for this scenario, e.g. `{ "world.renderDistance": 4,
   "water.flow.enabled": false }`.
@@ -26,7 +27,7 @@ The page keeps the `TestGame` in `window.testGame`, for the console.
 
 | Scenario | What |
 |---|---|
-| `sheep` | herds of sheep on flat grass: in the open, in a fenced pen, on a platform a block high next to one two high; a trench with a dead end, a wall; walk into them |
+| `sheep` | herds of sheep with lambs on flat grass: in the open, in a fenced pen, on a platform a block high next to one two high; a herd of cows; a trench with a dead end, a wall; walk into them |
 | `pool` | a pool dug in flat ground, a rock slab over one end, plants in the water |
 | `waterfall` | a rock pillar on flat ground, a water source placed on top once loaded |
 | `landscape` | the default terrain from above, towards the horizon (fog, sky) |

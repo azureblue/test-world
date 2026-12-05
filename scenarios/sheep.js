@@ -1,12 +1,12 @@
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
 
 /** what it is: in the list of scenarios (index.html) */
-export const description = "Sheep on flat grass, their herds where the scene puts them: one in the open, one in a " +
-    "fenced pen, one on a platform a block high next to one two high (they take the step down by chance, never the " +
-    "drop); a trench a block wide with a dead end and a wall, to get cornered by. Walk into them: they're pushed " +
-    "away, slide along each other.";
+export const description = "Sheep with their lambs on flat grass, their herds where the scene puts them: one in the open, " +
+    "one in a fenced pen, one on a platform a block high next to one two high (they take the step down by chance, " +
+    "never the drop); a herd of cows; a trench a block wide with a dead end and a wall, to get cornered by. Walk into " +
+    "them: they're pushed away, slide along each other.";
 
-export const settings = { "world.renderDistance": 3, "entities.sheep.count": 10 };
+export const settings = { "world.renderDistance": 3, "entities.count": 25 };
 
 /** the scene, built in the world worker */
 export async function world(seed) {
@@ -24,10 +24,11 @@ export async function world(seed) {
         .fill(-14, -8, 0, -4, -8, 0, "EMPTY")
         // a wall
         .fill(-4, 20, 1, 4, 20, 2, "ROCK")
-        .herd(0, 10, 4)
-        .herd(12, -2, 7)
-        
-        .herd(-10, 7, 3)
+        .herd(0, 10, 4, "sheep", 2)
+        .herd(12, -2, 5, "sheep", 2)
+        // cows in the open
+        .herd(14, 14, 4, "cow")
+        .herd(-10, 7, 3, "sheep", 1)
         // .fillBorder(-20, -20, 1, 20, 20, 1, "ROCK");
 
 }
