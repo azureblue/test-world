@@ -218,8 +218,9 @@ Not done yet:
 3. ~~Move the chunk loader logic and its scheduler into a world worker that keeps the main thread API the same
    (camera position in, meshes out), still single threaded inside.~~ Done: `worldWorker.js`, which also owns edits
    and the simulation.
-4. Use generator workers (N) and mesher workers (M) behind the scheduler, with a limit on requests in progress per
-   worker; switch the pending scan to the binary heap. Measure chunk loading time and order compared with step 3.
+4. ~~Use generator workers (N) behind the scheduler, with a limit on requests in progress per worker.~~ Done: the
+   [generator pool](#generator-pool-done). Next: the light and the meshing in workers too (see
+   [Next: light and meshing in workers](#next-light-and-meshing-in-workers)); the pending scan as a binary heap.
 5. ~~Edits and the remesh queue.~~ Done: edits applied in the world worker, changed chunks sent as updates, the main
    thread predicts its own edits.
 6. Network endpoint for multiplayer; disconnect detection.
@@ -251,4 +252,34 @@ worker it held up everything else there: the simulation, the animals (jerking), 
   sky top deep down), and everything until a generator worker is connected.
 
 The light and the meshes stay in the world worker: meshing is cheap, and the light needs the world worker's state.
+
+## Next: light and meshing in workers
+
+With generating in the pool, what's left of a chunk in the world worker is its border (0.2 ms), its light (1.5 ms)
+and its mesh (0.2 ms, the models' with it), ~2 ms a chunk: the world worker keeps up with several generator workers,
+but it's still the one thread every chunk passes through, and its simulation (the water, the animals) waits for it.
+Moving them out:
+
+- **One kind of worker for both** (a "chunk builder": light, then mesh): the mesh needs the light (the vertices carry
+  it), so doing both in one worker moves no light between workers; several of them, like the generators.
+- **What it gets:** the light works on a region around the chunk (its 26 neighbours' blocks; the sky tops of the 9
+  columns around, the emitters near it, the water), the mesh on the chunk with a 1 block border. The world worker
+  owns all of it (edits, sky tops), so it sends a snapshot: the 27 chunks' blocks (27 × 128 KB, ~3.5 MB, a copy per
+  chunk: too much to send as it is) - better what the light pass gathers from them (`gather_cells`: a byte per cell of
+  the region, its octants, water, emitters; the region is the chunk and LIGHT_MARGIN = 15 around it, 62³ ≈ 240 KB),
+  the sky tops it reads (9 × 32 × 32), and the mesher's input (34³ cells, 157 KB). Transferred, not copied (built for
+  the request).
+- **What it sends back:** the mesh (and the light, for the main thread's particles and entities: `World.lightAt`),
+  to the world worker, which sends the chunk on as now; or straight to the client (a port to it), the world worker
+  only told it's done (less copying; the order of a chunk's updates then kept by its version).
+- **The order:** a chunk's light depends on its neighbours' edits; an edit while a chunk is being built makes it
+  stale: the world worker builds it again (a version per chunk, the stale result dropped), as it already sends a
+  chunk again after an edit.
+- **What stays in the world worker:** the blocks, the edits, the sky tops (they follow the edits), the simulation,
+  gathering a chunk's snapshot (copying bytes: cheap next to the light pass), the scheduling.
+- **Shared memory instead** (`SharedArrayBuffer`: the chunk cache read by the builders directly, no snapshot) needs
+  the page cross-origin isolated (COOP/COEP headers) and locking around edits: possible later, not needed first.
+
+Measure first (the world worker's time per chunk, with the stats overlay or the profiler) whether the light pass is
+what it spends its time on once generating is out.
 

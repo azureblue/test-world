@@ -7,7 +7,7 @@ Each file describes the problem, the proposed design and a suggested order of wo
 |---|---|
 | [Tree placement and world features](tree-placement.md) | proposed, tree builder and climate placement done |
 | [Rendering performance](rendering-performance.md) | partly done |
-| [Worker pipeline: world worker as coordinator](worker-pipeline.md) | partly done: protocol, scheduler, world worker owning edits and simulation |
+| [Worker pipeline: world worker as coordinator](worker-pipeline.md) | partly done: protocol, scheduler, world worker owning edits and simulation, generator pool; next: light and meshing in workers |
 | [Water flow](water-flow.md) | done: levels, source and flowing water; slopes and cost later |
 | [Block models and orientations](block-models.md) | turned cubes (trunks along x, y), models of boxes in sixteenths with their own mesh and pass, light from models: the torch, fences (connecting parts, every wood, half-block collision) done |
 | [Block state: properties in the block value](block-state.md) | done: the value's bits rearranged (one state field), properties (`state` in blocks.json), the fence gate |
