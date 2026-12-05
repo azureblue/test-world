@@ -43,7 +43,7 @@ export const Settings = {
     render: {
         // MSAA, samples per pixel (the GPU's highest count up to it; 0 or 1: off): smoother edges; it costs memory
         // bandwidth, on integrated GPUs a lot, most over leaves (their many edges); 2 costs about half of 4
-        antialias: 4,
+        antialias: 2,
         // temporary, to compare: the browser's own MSAA (its sample count, 4 in Chrome) instead of the renderer's
         // multisampled framebuffer; antialias is then ignored
         browserMsaa: false,
