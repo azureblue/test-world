@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isOpen, modelConnections } from "./blocks.js";
+import { BLOCK_HEIGHT_FULL, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, modelState, modelConnections } from "./blocks.js";
 import { Settings } from "./settings.js";
 
 /**
@@ -448,7 +448,7 @@ export class Player {
                     if (!model)
                         continue;
                     const connections = model.connects === null ? 0 : modelConnections(block, (dx, dy) => world.blockAt(ix + dx, iy + dy, iz)) & 15;
-                    for (const b of model.collisionBoxes(blockFacing(block), connections, isOpen(block))) {
+                    for (const b of model.collisionBoxes(blockFacing(block), connections, modelState(block))) {
                         out[n * 6] = ix + b[0];
                         out[n * 6 + 1] = iy + b[1];
                         out[n * 6 + 2] = iz + b[2];

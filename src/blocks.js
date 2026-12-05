@@ -276,6 +276,9 @@ function loadBlocks() {
         }
         if (shape?.toggles && !properties.has("open"))
             throw new Error(`blocks.json: block ${def.name}: its model ${def.model} opens and closes: "state": { "open": 2 }`);
+        for (const name of shape?.reads ?? [])
+            if (properties.get(name)?.values !== 2)
+                throw new Error(`blocks.json: block ${def.name}: its model ${def.model} reads ${name}: "state": { "${name}": 2 }`);
         const wet = def.model === "x_quads" || shape?.waterlogs === true;
         const budget = wet ? HEIGHT_SHIFT - STATE_SHIFT : 8;
         if (next - STATE_SHIFT > budget)
@@ -394,11 +397,17 @@ export function modelConnections(block, neighbour) {
 }
 
 /**
- * A model block's state: 1 open (a gate, Model.toggles: its "open" property), else 0.
+ * A model block's state (Model.reads: the properties its parts and collision are for, a bit each: a gate's open, a
+ * door's open, half and hinge); 0 for any other block.
  * @param {number} block
  */
-export function isOpen(block) {
-    return getBlockById(block)?.shape?.toggles ? blockProperty(block, "open") : 0;
+export function modelState(block) {
+    const reads = getBlockById(block)?.shape?.reads;
+    let state = 0;
+    if (reads !== undefined)
+        for (let i = 0; i < reads.length; i++)
+            state |= blockProperty(block, reads[i]) << i;
+    return state;
 }
 
 /** modelConnections' sides as steps on the ground */
@@ -411,7 +420,7 @@ export const SIDE_STEPS = [[0, -1], [-1, 0], [0, 1], [1, 0]];
  */
 export function collisionOctants(block) {
     const model = getBlockById(block)?.shape;
-    return model ? model.collisionAt(blockFacing(block), isOpen(block)).octants : blockOctants(block);
+    return model ? model.collisionAt(blockFacing(block), modelState(block)).octants : blockOctants(block);
 }
 
 /**
@@ -426,7 +435,7 @@ export function modelCollisionBoxes(block, neighbour) {
     if (!model)
         return [];
     const connections = model.connects === null ? 0 : modelConnections(block, neighbour) & 15;
-    return model.collisionBoxes(blockFacing(block), connections, isOpen(block));
+    return model.collisionBoxes(blockFacing(block), connections, modelState(block));
 }
 
 /**
@@ -457,7 +466,7 @@ function inModelBox(world, block, ix, iy, iz, px, py, pz) {
 /** @param {number} block */
 export function collisionAbove(block) {
     const model = getBlockById(block)?.shape;
-    return model ? model.collisionAt(blockFacing(block), isOpen(block)).above : 0;
+    return model ? model.collisionAt(blockFacing(block), modelState(block)).above : 0;
 }
 
 export function isSolidInt(block) {

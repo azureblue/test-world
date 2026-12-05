@@ -1,6 +1,6 @@
 import {
     axisFacing, BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, blockProperty, faceFacing, FULL_OCTANTS, flooded, getBlockById,
-    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, octantsBox, removed, SHAPES, SIDE_STEPS, standsInWater, WATER_SURFACE_LEVEL,
+    HALF_SHAPES, isFlowing, isLiquid, isShaped, isSolid, isXQuads, modelState, octantsBox, removed, SHAPES, SIDE_STEPS, standsInWater, WATER_SURFACE_LEVEL,
     withFacing, withHeight, withProperty, withShape
 } from "./blocks.js";
 import { ItemBar } from "./itemBar.js";
@@ -75,11 +75,14 @@ export class BlockInteraction {
         }
     }
 
-    /** removes a block, throwing out its fragments; whether it changed anything */
+    /** removes a block, throwing out its fragments, and a door's other half with it; whether it changed anything */
     #remove(x, y, z, block) {
         if (!this.#world.setBlock(x, y, z, removed(block)))
             return false;
         this.#particles?.spawnBlockBreak(x, y, z, block, this.#world);
+        const other = otherHalf(this.#world, x, y, z, block);
+        if (other !== null)
+            this.#remove(x, y, other.z, other.block);
         return true;
     }
 
@@ -90,7 +93,15 @@ export class BlockInteraction {
             return; // nothing looked at, or the camera is inside the block (no face was hit)
         const world = this.#world;
         if (getBlockById(t.block)?.shape?.toggles) {
-            world.setBlock(t.x, t.y, t.z, this.#toggled(t));
+            if (isTall(t.block)) {
+                // a door: both halves, turned as they are (it opens to its hinge's side)
+                const open = 1 - blockProperty(t.block, "open"), other = otherHalf(world, t.x, t.y, t.z, t.block);
+                world.setBlock(t.x, t.y, t.z, withProperty(t.block, "open", open));
+                if (other !== null)
+                    world.setBlock(t.x, t.y, other.z, withProperty(other.block, "open", open));
+            } else {
+                world.setBlock(t.x, t.y, t.z, this.#toggled(t));
+            }
             return;
         }
         const placed = this.#itemBar.block;
@@ -127,6 +138,10 @@ export class BlockInteraction {
                 world.setBlock(px, py, pz, withFacing(placed, facing));
             return;
         }
+        if (isTall(placed)) {
+            this.#placeDoor(px, py, pz, placed);
+            return;
+        }
         if (!this.#fitsPlayer(px, py, pz))
             return;
         let block = placed;
@@ -147,6 +162,31 @@ export class BlockInteraction {
             block = flooded(block, blockHeight(cell), isFlowing(cell));
         }
         world.setBlock(px, py, pz, block);
+    }
+
+    /**
+     * A door placed with its lower half at a cell: on solid ground, both cells free (or a plant there, replaced), not
+     * into the player; across the way the player looks, hinged (its hinge property) on the side with a solid block
+     * beside it, else the left one (the side it opens to: where the open door stands, its open collision box).
+     */
+    #placeDoor(px, py, pz, placed) {
+        const world = this.#world;
+        const free = (b) => b === BLOCK_IDS.EMPTY || (isXQuads(b) && !isLiquid(b));
+        if (!isSolid(world.blockAt(px, py, pz - 1)) || !free(world.blockAt(px, py, pz)) || !free(world.blockAt(px, py, pz + 1)))
+            return;
+        if (!this.#fitsPlayer(px, py, pz) || !this.#fitsPlayer(px, py, pz + 1))
+            return;
+        const d = this.#direction;
+        const facing = Math.abs(d.x) > Math.abs(d.y) ? (d.x > 0 ? 4 : 2) : (d.y > 0 ? 3 : 1);
+        const turned = withFacing(placed, facing), model = getBlockById(placed).shape;
+        const hingeWall = (hinge) => {
+            const open = withProperty(withProperty(turned, "open", 1), "hinge", hinge);
+            const [x0, y0, , x1, y1] = model.collisionBoxes(facing, 0, modelState(open))[0];
+            return isSolid(world.blockAt(px + Math.sign(x0 + x1 - 1), py + Math.sign(y0 + y1 - 1), pz));
+        };
+        const hinged = withProperty(turned, "hinge", !hingeWall(0) && hingeWall(1) ? 1 : 0);
+        world.setBlock(px, py, pz, withProperty(hinged, "half", 0));
+        world.setBlock(px, py, pz + 1, withProperty(hinged, "half", 1));
     }
 
     /**
@@ -287,13 +327,28 @@ const NEIGHBOURS = [[0, 0, 1], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]];
 /** where an orient "face" block's support is, by its facing (blocks.js, faceFacing): the floor, the wall's side */
 const SUPPORT = [[0, 0, -1], [0, -1, 0], [-1, 0, 0], [0, 1, 0], [1, 0, 0]];
 
+/** a block two cells high (a door): its state has a half, 0 the lower, 1 the upper */
+function isTall(block) {
+    return getBlockById(block)?.properties.includes("half") ?? false;
+}
+
+/** a door's other half (the same kind, the other half, above or below it), null if it isn't one or it's not there */
+function otherHalf(world, x, y, z, block) {
+    if (!isTall(block))
+        return null;
+    const half = blockProperty(block, "half"), oz = z + (half === 0 ? 1 : -1), other = world.blockAt(x, y, oz);
+    return getBlockById(other) === getBlockById(block) && blockProperty(other, "half") !== half ? { z: oz, block: other } : null;
+}
+
 /**
  * Whether a block stands on its neighbour in the direction (dx, dy, dz), going when that's broken: a plant on the block
- * below it, a torch on the floor or the wall it's on.
+ * below it, a torch on the floor or the wall it's on, a door's lower half on the ground (its upper one goes with it).
  */
 function supportedFrom(block, dx, dy, dz) {
     if (isXQuads(block))
         return dx === 0 && dy === 0 && dz === -1;
+    if (isTall(block))
+        return dx === 0 && dy === 0 && dz === -1 && blockProperty(block, "half") === 0;
     if (getBlockById(block)?.orient !== "face")
         return false;
     const support = SUPPORT[blockFacing(block)];

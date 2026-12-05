@@ -2,7 +2,7 @@
 
 Status: done: cubes turned (trunks along x and y), the torch (a model of plain boxes: definitions, its own mesh and
 pass, light, placing; see "Done: the torch"), fences (parts by connection, exact collision boxes with arms, one model
-for every wood; see "Done: fences").
+for every wood; see "Done: fences"), doors (two cells high, opening to a hinge; see "Done: doors").
 
 ## The problem
 
@@ -80,13 +80,18 @@ it to use; z is up, as in the world. Defined in `blocks.json`:
 - **`parts`** with **`when`:** a part is drawn only when the block connects that way (`front`, `left`, `back`,
   `right`, and `up`, `down` if ever needed). **`turnParts`:** the part given for one side is turned for the other
   three, so the fence above is the post and one arm, and all 16 combinations follow.
+- **`parts`** with **`if`:** a part drawn only in some states, by its block's properties (`{"open": 1, "half": 0}`;
+  `"state": "open"` / `"closed"` is short for `{"open": 1}` / `{"open": 0}`). The model's state is the properties it
+  reads (`reads`: open first, if it toggles, then those named in `if`s; two values each, 3 at most): a bit each,
+  `modelState` in `blocks.js`, what the meshers, the ray cast and the collision go by.
 - **`connects`:** a group name: the block connects to blocks of the same group and to solid cubes (a fence to fences
   and walls). The connections come from the neighbours when meshing; nothing is stored.
 - **`box`:** the outline and what the ray cast hits (the cell if left out); turned and connected like the parts
   (later: a box per part).
 - **`collision`:** what bodies bump into (the boxes if left out; `"solid": false`: nothing, the torch): boxes, and
   boxes there only when connected (`{"when": "front", "box": [...]}`: an arm, turned to each side it connects to as a
-  part with `turnParts`).
+  part with `turnParts`), or in some states (`{"if": {"hinge": 1}, "box": [...]}`); `openCollision` the open ones
+  (a model that toggles: `collision` is closed).
 - **`wall`:** where an `orient: face` model sits on a wall, in sixteenths (the torch upright, moved to touch it).
 
 A model block isn't a solid cube: it doesn't hide its neighbours' faces (a model's own box face lying on the cell's
@@ -182,6 +187,23 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
 - **Icon:** `icon: "model"` (the default) draws the model's boxes isometric (a fence connected front and back), `"flat"`
   its main texture (the torch).
 - **Not yet:** fences don't connect up or down, nor to other groups (walls, gates).
+
+## Done: doors
+
+- **The model** (`door` in blocks.json, its parts generated: a closed and an open leaf for each half and hinge): the
+  leaf 3 thick, a pixel in from the cell's side (room for the handle); open, along the side of its hinge, the whole
+  cell deep. The upper half a frame of stiles and rails round 4 windows (2 x 2, 4 x 4 pixels: holes, the ray goes
+  through them); the lower half a handle each side at the end away from the hinge, near its top. The block's own
+  texture (`#`: the planks), as is.
+- **One block, two cells high** (`DOOR`, `BIRCH_DOOR`, `SPRUCE_DOOR`: the planks of each wood): its state's `half`
+  (0 the lower, 1 the upper), `hinge` (0 left, 1 right: the side it opens to), `open`, the facing; the model's parts
+  and collision by them (`if`); the inventory has it once.
+- **Placing** (interaction.js): on solid ground, both cells free (or a plant there, replaced), not into the player;
+  across the way the player looks, hinged on the side with a solid block beside it, else the left one.
+- **Using, breaking:** either half opens or closes both, the facing kept (unlike a gate it doesn't turn to swing away:
+  that would move its hinge); either half broken takes the other, as does the ground under it (it stands on it).
+- **Bumping into it:** its collision boxes exactly (closed across the cell, open at its hinge's side; the windows
+  don't count); not in water (water stops at it), light goes through.
 
 ## Order of work
 

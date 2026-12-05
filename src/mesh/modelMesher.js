@@ -47,7 +47,8 @@ const ARMS = Uint8Array.from(MODELS, m => m?.parts.some(p => p.when !== null) ? 
 const HORIZONTAL = Uint8Array.from(KINDS, k => k?.orient === "horizontal" ? 1 : 0);
 /** by id: whether it turns (its facing in bits 20..22), where its open bit is (0: none) */
 const TURNS = Uint8Array.from(KINDS, k => k !== undefined && k.orient !== "none" ? 1 : 0);
-const OPEN_SHIFT = Uint8Array.from(KINDS, k => k?.shape?.toggles ? k.property("open").shift : 0);
+/** per kind: where in its value each property its model's state reads is (Model.reads, blocks.js modelState) */
+const STATE_SHIFTS = KINDS.map(k => k?.shape ? Uint8Array.from(k.shape.reads, name => k.property(name).shift) : null);
 
 /**
  * A shape encoded: its vertices relative to the cell (2 words each, no light), per quad the direction to test for
@@ -65,17 +66,17 @@ const ENCODED = new Map();
  * @param {number} facing
  * @param {number} connections
  * @param {number} bridges
- * @param {number} open
+ * @param {number} state the model's (blocks.js modelState)
  * @returns {Encoded}
  */
-function encoded(model, facing, connections, bridges, open) {
+function encoded(model, facing, connections, bridges, state) {
     let byKey = ENCODED.get(model);
     if (byKey === undefined)
         ENCODED.set(model, byKey = new Map());
-    const key = open << 11 | facing << 8 | bridges << 4 | connections;
+    const key = state << 11 | facing << 8 | bridges << 4 | connections;
     let e = byKey.get(key);
     if (e === undefined)
-        byKey.set(key, e = encode(model.quads(facing, connections, bridges, open)));
+        byKey.set(key, e = encode(model.quads(facing, connections, bridges, state)));
     return e;
 }
 
@@ -163,8 +164,11 @@ function meshBlock(cells, light, i) {
         return false;
     const x = i % SIZE_E, y = (i / SIZE_E | 0) % SIZE_E, h = i / (SIZE_E * SIZE_E) | 0;
     const links = GROUP[id] === 0 ? 0 : connectionsAt(cells, i, id);
-    const facing = TURNS[id] === 1 ? block >>> 20 & 7 : 0, open = OPEN_SHIFT[id] === 0 ? 0 : block >>> OPEN_SHIFT[id] & 1;
-    const e = encoded(MODELS[id], facing, links & 15, links >> 4, open);
+    const facing = TURNS[id] === 1 ? block >>> 20 & 7 : 0, shifts = STATE_SHIFTS[id];
+    let state = 0;
+    for (let i = 0; i < shifts.length; i++)
+        state |= (block >>> shifts[i] & 1) << i;
+    const e = encoded(MODELS[id], facing, links & 15, links >> 4, state);
     if (out.length < o + e.words.length) {
         const bigger = new Uint32Array(Math.max(out.length * 2, o + e.words.length));
         bigger.set(out.subarray(0, o));

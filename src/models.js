@@ -75,17 +75,22 @@ function covers(other, element, dir) {
 }
 
 /**
- * A model from blocks.json, checked: its parts (boxes, some drawn only when it connects that way, or in one state: a
- * gate open or closed) with their faces' textures (as layers). Turned by its block's facing: on a wall (offset, a torch)
- * or, without a wall, a quarter turn per side (as given for facing 1, front: a gate).
+ * A model from blocks.json, checked: its parts (boxes, some drawn only when it connects that way, or in some states: a
+ * gate open or closed, a door's upper half, its hinge) with their faces' textures (as layers). Turned by its block's
+ * facing: on a wall (offset, a torch) or, without a wall, a quarter turn per side (as given for facing 1, front: a gate).
+ * Its state: the properties of its block it reads (reads: open first, if it toggles; then the ones its parts and
+ * collision boxes are for, "if"), each of two values, a bit each in that order (blocks.js modelState).
  */
 export class Model {
     /** @type {string} */
     name;
     /** its parts: elements, the part's boxes (the ray cast's, the outline's: its box, or each element's), the side
-     * it's for (null: always), the state it's for (open 1, closed 0; null: both) */
-    /** @type {{elements: ModelElement[], boxes: number[][], when: number | null, open: number | null}[]} */
+     * it's for (null: always), the states it's for (its state's bits that must be set, mask: the bits it's for) */
+    /** @type {{elements: ModelElement[], boxes: number[][], when: number | null, mask: number, bits: number}[]} */
     parts;
+    /** the properties of its block its state is made of (a bit each, in this order) */
+    /** @type {string[]} */
+    reads;
     /** whether using it (the right button) opens and closes it (a gate): its block's "open" property */
     toggles;
     /** a part given for one side is turned for the other three (a fence's arm) */
@@ -103,13 +108,14 @@ export class Model {
     waterlogs;
     /** whether a torch can stand on its top (a fence post), as on a solid block */
     supports;
-    /** the collision boxes, closed and open: each its box (sixteenths, z up to 32: into the cell above), the side it's
-     * there for when connected (as a part's when; null: always)
-     * @type {Array<Array<{box: number[], when: number | null}>>} */
+    /** the collision boxes: each its box (sixteenths, z up to 32: into the cell above), the side it's there for when
+     * connected (as a part's when; null: always), the states it's for (as a part's: mask, bits; open or closed: from
+     * collision, openCollision)
+     * @type {Array<{box: number[], when: number | null, mask: number, bits: number}>} */
     #collision;
-    /** collisionBoxes' by open << 8 | facing << 4 | connections, made on first use */
+    /** collisionBoxes' by state << 8 | facing << 4 | connections, made on first use */
     #collisionBoxes = new Map();
-    /** collisionAt's half blocks by open << 3 | facing, made on first use */
+    /** collisionAt's half blocks by state << 3 | facing, made on first use */
     #collisionAt = [];
     /** quads and boxes by facing, connections (and bridges) and state, built on first use */
     #quads = new Map();
@@ -161,6 +167,29 @@ export class Model {
         if ((def.elements === undefined) === (def.parts === undefined))
             fail("elements or parts, one of them");
         const partDefs = def.parts ?? [{ elements: def.elements, box: def.box }];
+        // the state: the properties read, open first (it toggles), then those the parts and collision boxes are for
+        this.toggles = def.toggles ?? false;
+        const conditions = (p) => ({ ...(p.state === undefined ? {} : { open: ["closed", "open"].indexOf(p.state) }), ...(p.if ?? {}) });
+        const named = new Set([...partDefs, ...(def.collision ?? []), ...(def.openCollision ?? [])]
+            .flatMap(p => Array.isArray(p) ? [] : Object.keys(conditions(p))));
+        named.delete("open");
+        if (named.size + (this.toggles ? 1 : 0) > 3)
+            fail(`a state of ${[...named].join(", ")}${this.toggles ? ", open" : ""}: 3 properties at most`);
+        this.reads = [...(this.toggles ? ["open"] : []), ...[...named].sort()];
+        // a part's or a collision box's states: the bits of those it's for (each value 0 or 1)
+        const states = (p, where) => {
+            let mask = 0, bits = 0;
+            for (const [name, value] of Object.entries(conditions(p))) {
+                const i = this.reads.indexOf(name);
+                if (i < 0)
+                    fail(`${where}: for ${name} ${value}: a model that opens and closes (toggles) reads open`);
+                if (value !== 0 && value !== 1)
+                    fail(`${where}: for ${name} ${JSON.stringify(value)}: 0 or 1 (a state ${p.state !== undefined ? `"${p.state}": "open" or "closed"` : ""})`);
+                mask |= 1 << i;
+                bits |= value << i;
+            }
+            return { mask, bits };
+        };
         this.parts = partDefs.map((p, k) => {
             const where = def.parts === undefined ? "" : `part ${k}`;
             if (!Array.isArray(p.elements) || p.elements.length === 0)
@@ -168,12 +197,9 @@ export class Model {
             const when = p.when === undefined ? null : SIDES.indexOf(p.when);
             if (when === -1)
                 fail(`${where}: when "${p.when}", one of ${SIDES.join(", ")}`);
-            const open = p.state === undefined ? null : ["closed", "open"].indexOf(p.state);
-            if (open === -1)
-                fail(`${where}: state "${p.state}", "open" or "closed"`);
             const elements = p.elements.map((e, i) => element(e, i, where));
             const boxes = p.box === undefined ? elements.map(e => [...e.from, ...e.to]) : [box(p.box, `${where} box`.trim())];
-            return { elements, boxes, when, open };
+            return { elements, boxes, when, ...states(p, `${where} state`.trim()) };
         });
         if (def.box !== undefined && def.parts !== undefined)
             fail("box: give each part its own");
@@ -183,9 +209,6 @@ export class Model {
             fail(`connects ${JSON.stringify(this.connects)}: a group's name`);
         if (this.parts.some(p => p.when !== null) && this.connects === null)
             fail("parts by connection (when) without connects");
-        this.toggles = def.toggles ?? false;
-        if (this.parts.some(p => p.open !== null) && !this.toggles)
-            fail("parts by state (open, closed) without toggles");
 
         this.wall = def.wall ?? null;
         if (this.wall !== null)
@@ -198,8 +221,9 @@ export class Model {
         if (this.icon !== "model" && this.icon !== "flat")
             fail(`icon "${this.icon}": "model" or "flat"`);
         // what bodies bump into: closed (collision), open (openCollision: none by default); a box, or one there only
-        // when connected to a side ({when, box}: an arm, turned to each side it connects to with turnParts)
-        const collision = (list, what) => (list ?? []).map((entry, i) => {
+        // when connected to a side ({when, box}: an arm, turned to each side it connects to with turnParts), or in
+        // some states ({if, box}: a door's open leaf by its hinge)
+        const collision = (list, what, open) => (list ?? []).map((entry, i) => {
             const c = Array.isArray(entry) ? entry : entry?.box;
             if (!Array.isArray(c) || c.length !== 6 || c.some((v, a) => !Number.isInteger(v) || v < 0 || v > (a % 3 === 2 ? 32 : 16)) || c[0] >= c[3] || c[1] >= c[4] || c[2] >= c[5])
                 fail(`${what} box ${i} ${JSON.stringify(c)}: [x0, y0, z0, x1, y1, z1] in whole sixteenths, z up to 32`);
@@ -208,9 +232,10 @@ export class Model {
                 fail(`${what} box ${i}: when "${entry.when}", one of ${SIDES.join(", ")}`);
             if (when !== null && this.connects === null)
                 fail(`${what} box ${i}: by connection (when) without connects`);
-            return { box: c, when };
+            const { mask, bits } = states({ ...(this.toggles ? { if: { open, ...(entry.if ?? {}) } } : { if: entry.if ?? {} }) }, `${what} box ${i}`);
+            return { box: c, when, mask, bits };
         });
-        this.#collision = [collision(def.collision, "collision"), collision(def.openCollision, "openCollision")];
+        this.#collision = [...collision(def.collision, "collision", 0), ...collision(def.openCollision, "openCollision", 1)];
         if (def.openCollision !== undefined && !this.toggles)
             fail("openCollision without toggles");
         const first = this.parts.flatMap(p => p.elements).find(e => e.faces.length > 0);
@@ -230,16 +255,16 @@ export class Model {
      * collision boxes, turned with it, reaches into, ox | oy << 1 | oz << 2): of its own cell, of the cell above (up to
      * 32 sixteenths high).
      * @param {number} facing
-     * @param {number} open its state (1 open: openCollision)
+     * @param {number} state (blocks.js modelState)
      * @returns {{octants: number, above: number}}
      */
-    collisionAt(facing, open) {
-        const key = open << 3 | facing;
+    collisionAt(facing, state) {
+        const key = state << 3 | facing;
         let c = this.#collisionAt[key];
         if (c === undefined) {
             c = { octants: 0, above: 0 };
-            for (const { box: b, when } of this.#collision[open]) {
-                if (when !== null)
+            for (const { box: b, when, mask, bits } of this.#collision) {
+                if (when !== null || (state & mask) !== bits)
                     continue;
                 const turned = this.#turned({ from: b.slice(0, 3), to: b.slice(3), faces: [] }, facing);
                 for (let o = 0; o < 16; o++) {
@@ -259,16 +284,18 @@ export class Model {
      * [x0, y0, z0, x1, y1, z1] each. Don't change them.
      * @param {number} facing
      * @param {number} connections bits by side (SIDES)
-     * @param {number} open its state (1 open: openCollision)
+     * @param {number} state (blocks.js modelState)
      * @returns {number[][]}
      */
-    collisionBoxes(facing, connections, open) {
-        const key = open << 8 | facing << 4 | connections;
+    collisionBoxes(facing, connections, state) {
+        const key = state << 8 | facing << 4 | connections;
         let boxes = this.#collisionBoxes.get(key);
         if (boxes === undefined) {
             boxes = [];
             const asElement = b => ({ from: b.slice(0, 3), to: b.slice(3), faces: [] });
-            for (const { box, when } of this.#collision[open]) {
+            for (const { box, when, mask, bits } of this.#collision) {
+                if ((state & mask) !== bits)
+                    continue;
                 if (when === null) {
                     const t = this.#turned(asElement(box), facing);
                     boxes.push([...t.from, ...t.to]);
@@ -319,14 +346,14 @@ export class Model {
      *   neighbour's matching part, its end left out); for the other two sides by the neighbour, so not here. Only for
      *   the mesh: the ray cast's boxes stay each block's own.
      * @param {number} [facing] the parts that aren't by connection turned by it (#turned)
-     * @param {number} [open] its state: the parts for the other one left out
+     * @param {number} [state] its state (blocks.js modelState): the parts for other states left out
      * @returns {{elements: ModelElement[], boxes: number[][]}[]}
      */
-    #partsFor(connections, bridges = 0, facing = 0, open = 0) {
+    #partsFor(connections, bridges = 0, facing = 0, state = 0) {
         const parts = [];
         const asElement = b => ({ from: b.slice(0, 3), to: b.slice(3), faces: [] });
         for (const part of this.parts) {
-            if (part.open !== null && part.open !== open)
+            if ((state & part.mask) !== part.bits)
                 continue;
             if (part.when === null) {
                 parts.push({
@@ -364,15 +391,15 @@ export class Model {
      * in the cell, cut to it): [x0, y0, z0, x1, y1, z1] each.
      * @param {number} facing
      * @param {number} [connections]
-     * @param {number} [open]
+     * @param {number} [state] (blocks.js modelState)
      * @returns {number[][]}
      */
-    boxesAt(facing, connections = 0, open = 0) {
-        const key = open << 8 | facing << 4 | connections;
+    boxesAt(facing, connections = 0, state = 0) {
+        const key = state << 8 | facing << 4 | connections;
         let boxes = this.#boxes.get(key);
         if (boxes === undefined) {
             const o = this.offset(facing);
-            boxes = this.#partsFor(connections, 0, facing, open).flatMap(p => p.boxes)
+            boxes = this.#partsFor(connections, 0, facing, state).flatMap(p => p.boxes)
                 .map(b => b.map((c, i) => Math.min(Math.max(c + o[i % 3], 0), 16) / 16));
             this.#boxes.set(key, boxes);
         }
@@ -380,7 +407,7 @@ export class Model {
     }
 
     /**
-     * Its elements for connections, unturned, closed (the icon draws them).
+     * Its elements for connections, unturned, in state 0 (closed; a door's lower half: the icon draws them).
      * @param {number} connections
      * @returns {ModelElement[]}
      */
@@ -394,20 +421,20 @@ export class Model {
      * @param {number} facing
      * @param {number} [connections]
      * @param {number} [bridges]
-     * @param {number} [open]
+     * @param {number} [state] (blocks.js modelState)
      * @returns {ModelQuad[]}
      */
-    quads(facing, connections = 0, bridges = 0, open = 0) {
-        const key = open << 11 | facing << 8 | bridges << 4 | connections;
+    quads(facing, connections = 0, bridges = 0, state = 0) {
+        const key = state << 11 | facing << 8 | bridges << 4 | connections;
         let quads = this.#quads.get(key);
         if (quads === undefined)
-            this.#quads.set(key, quads = this.#build(facing, connections, bridges, open));
+            this.#quads.set(key, quads = this.#build(facing, connections, bridges, state));
         return quads;
     }
 
-    #build(facing, connections, bridges, open) {
+    #build(facing, connections, bridges, state) {
         const offset = this.offset(facing), quads = [];
-        const elements = this.#partsFor(connections, bridges, facing, open).flatMap(p => p.elements);
+        const elements = this.#partsFor(connections, bridges, facing, state).flatMap(p => p.elements);
         for (const element of elements) {
             const { from, to, faces } = element;
             const size = from.map((c, a) => to[a] - c);
