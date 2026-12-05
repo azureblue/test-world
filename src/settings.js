@@ -197,8 +197,9 @@ export const Settings = {
         enabled: true,
         // the sheep: this many kept within spawnRadius blocks of the load center (a new one on a grass block there),
         // removed farther than despawnRadius; the body (as the player's: width, height, eyeHeight; walking speed, blocks
-        // per second); eating: the chance of starting to when it stops on grass, seconds head down
-        sheep: { count: 6, spawnRadius: 40, despawnRadius: 96, width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2 }
+        // per second); eating: the chance of starting to when it stops on grass, seconds head down; the chance it takes
+        // a step a block up or down it meets (else it turns away; never a wall or a bigger drop)
+        sheep: { count: 6, spawnRadius: 40, despawnRadius: 96, width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2, stepChance: 0.25 }
     },
 
     controls: {

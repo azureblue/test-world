@@ -316,8 +316,10 @@ export class DrawStats {
     opaqueCutoutTris = 0;
     /** particles drawn (one instanced draw) */
     particles = 0;
-    /** the animals' boxes drawn (one instanced draw) */
+    /** the animals drawn, and their draw calls (one instanced) and triangles (12 a box, before culling) */
     entities = 0;
+    entityDraws = 0;
+    entityTris = 0;
 
     reset() {
         this.solidDraws = 0;
@@ -334,6 +336,8 @@ export class DrawStats {
         this.opaqueCutoutTris = 0;
         this.particles = 0;
         this.entities = 0;
+        this.entityDraws = 0;
+        this.entityTris = 0;
     }
 }
 

@@ -44,13 +44,32 @@ on a step it jumps onto (with the player's jump, ~1.27 blocks: out of a hole a b
 
 ## The brain
 
-A few states, each lasting a random while:
+What a sheep does is one state (`#doing` in `sheep.js`: its name, the seconds it has left, its own data); a walk's
+data (its target, progress, turning) lives in the walk, so a new one starts afresh; climb and back keep the walk they
+came from and return to it.
 
-- **idle:** stands, sometimes turns its head;
-- **wander:** picks a spot a few blocks away and walks there (turning towards it, jumping onto 1-block steps; gives up
-  when stuck, or before a drop of more than 2 blocks or deep water);
-- **eat:** on a grass block, head down for 2 seconds, then the grass block turns to dirt (a short grass plant in its
-  cell goes first: eaten to air).
+| state | it | ends |
+|---|---|---|
+| idle | stands | time up: a walk (or idle a little more: nowhere to go) |
+| walk | to a spot (below), turning towards its way, a step up climbed | arrived or time up: eat (on grass, by chance) or idle |
+| climb | jumped onto a step: on forward till it lands | on top: the walk again; short: back, then the walk (2 tries) |
+| back | backs up a moment (cornered; for speed before trying a step again) | the walk again |
+| eat | head down | the grass eaten (a plant in its cell first, else the block to dirt), idle |
+
+- **The spot:** 2..7 blocks away, the ground on the straight way there looked at (every half block): no wall (2 up or
+  more), drop of 2 or more or water on it; a step a block up or down on it only now and then
+  (`Settings.entities.sheep.stepChance`, 0.25: that walk takes its steps).
+- **The way:** straight at the spot if that's walkable (the ground just past its head flat, up or down a slab at most,
+  or a step on a walk that takes them; its head clear of blocks), else along a wall (an axis direction within 90° of
+  the spot, the nearer first: it slides along the wall as the player does), else a new spot away from where it was
+  heading; walking, not 0.3 nearer for 1.5 s, the same.
+- **Climbing a step:** walking on at full speed, it jumps when its head is about to touch the step's face: the feet
+  clear its top before the body reaches it and it lands on top, the head going up with it.
+- **Turning:** its head kept out of blocks (grazing a wall by 2/16 at most): the short way round, kept till it faces
+  its way (past half a turn the short way swaps sides); blocked, the other way (once a turn); blocked that way too for
+  0.3 s (cornered), it backs up once for room, then turns anyway, through the wall (a dead end too narrow to turn in:
+  the head in it for a moment, no other way).
+- Fleeing (later) would take bigger drops.
 
 ## Grass growing back: random ticks
 

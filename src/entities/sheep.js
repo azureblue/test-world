@@ -27,11 +27,26 @@ function sheepBody() {
 const HEAD = SHEEP_BOXES.find(b => b.turn === "head");
 const HEAD_POINTS = [HEAD.from[0], HEAD.from[0] + HEAD.size[0]].flatMap(side =>
     [HEAD.from[2] + 0.5, HEAD.from[2] + HEAD.size[2] - 0.5].map(up => [side, HEAD.from[1] + HEAD.size[1], up].map(c => c / 16)));
+/** how far its head reaches forward (from its middle); how far ahead it looks at the ground walking (#walk): past its
+ * head (which would meet a step first) */
+const HEAD_REACH = (HEAD.from[1] + HEAD.size[1]) / 16;
+const AHEAD = HEAD_REACH + 0.15;
+/** how far its head may graze a wall turning (blocks): pixel exact, it'd be cornered next to every wall */
+const TURN_GRAZE = 2 / 16;
 
 /**
- * A sheep (docs/proposals/entities.md), in the world worker: a body moved by a brain. It stands (idle), walks to a spot
- * a few blocks away (wander: turning towards it, jumping onto a step it's stuck at, not to a drop or into deep water),
- * or eats (head down on a grass block, which then turns to dirt; a short grass plant in its cell is eaten first).
+ * A sheep (docs/proposals/entities.md), in the world worker: a body (the player's physics) moved by a brain. What it's
+ * doing is one state (#doing: its name, the seconds it has left, its own data):
+ *
+ * - **idle:** stands; time up: a walk (#newWalk), or idle a little more;
+ * - **walk:** to a spot it picked (#pickTarget: its way there checked), straight or along a wall (#wayTo), turning with
+ *   its head out of blocks (#turn); at a step it takes it climbs; arrived or time up: eats (on grass, by chance) or idles;
+ * - **climb:** jumped onto a step: on forward till it lands; on top: the walk again; short: backs off (2 tries a walk);
+ * - **back:** backs up a moment (cornered, or for speed before trying a step again); then the walk again;
+ * - **eat:** head down; time up: the grass eaten (#ate), idle.
+ *
+ * A walk's own data (its target, its progress, its turning) lives in it, so a new walk starts afresh; climb and back
+ * keep the walk they come from and go back to it.
  */
 export class Sheep {
     kind = 0;
@@ -41,15 +56,8 @@ export class Sheep {
     headPitch = 0;
     #world;
     #body;
-    /** @type {"idle" | "wander" | "eat"} */
-    #state = "idle";
-    /** seconds left in the state */
-    #left = 1;
-    /** where it walks to */
-    #target = { x: 0, y: 0 };
-    /** stuck walking: seconds without getting closer, the distance then */
-    #stuck = 0;
-    #lastDistance = Infinity;
+    /** @type {{state: "idle" | "walk" | "climb" | "back" | "eat", left: number, [data: string]: any}} */
+    #doing = { state: "idle", left: 1 };
     #input = { forward: 0, right: 0, jump: false, down: false, sprint: false };
     #lookXY = { x: 1, y: 0 };
     #look = { x: 1, y: 0, z: 0 };
@@ -69,8 +77,12 @@ export class Sheep {
         this.#body = new Player(world, [x, y, z + body.eyeHeight], body);
     }
 
-    /** what it's doing: an index into ENTITY_STATES */
-    get state() { return ENTITY_STATES.indexOf(this.#state); }
+    /** what it's doing, for the clients: an index into ENTITY_STATES (walking, climbing, backing: wandering) */
+    get state() {
+        const s = this.#doing.state;
+        return s === "idle" ? 0 : s === "eat" ? 2 : 1;
+    }
+
     /** how fast its body moves on the ground, blocks per second */
     get speed() { return Math.hypot(this.#body.vx, this.#body.vy); }
 
@@ -80,18 +92,22 @@ export class Sheep {
 
     /** @param {number} tickTime seconds */
     tick(tickTime) {
-        this.#left -= tickTime;
-        const input = this.#input;
+        const input = this.#input, d = this.#doing;
         input.forward = 0;
         input.jump = this.#body.inWater;  // swims up, floats
-        if (this.#state === "wander")
-            this.#walk(tickTime);
-        else if (this.#state === "eat")
-            this.#eat();
-        if (this.#left <= 0)
+        d.left -= tickTime;
+        if (d.left <= 0)
             this.#next();
+        else if (d.state === "walk")
+            this.#walk(d, tickTime);
+        else if (d.state === "climb")
+            this.#climb(d);
+        else if (d.state === "back")
+            input.forward = -1;
+        else if (d.state === "eat" && !this.#canEat())
+            d.left = 0;  // pushed off its grass
         // the head: down eating, up otherwise
-        const pitch = this.#state === "eat" && this.#left > 0.2 ? -1.1 : 0;
+        const pitch = this.#doing.state === "eat" && this.#doing.left > 0.2 ? -1.1 : 0;
         this.headPitch += Math.max(-4 * tickTime, Math.min(4 * tickTime, pitch - this.headPitch));
         const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
         this.#lookXY.x = this.#look.x = c;
@@ -101,104 +117,250 @@ export class Sheep {
         this.#body.tick(tickTime, input, this.#lookXY, this.#look, this.#right);
     }
 
-    /** the next state, when this one's time is up */
+    /** a state's time is up: what's next */
     #next() {
-        const s = Settings.entities.sheep;
-        if (this.#state === "eat")
+        const d = this.#doing, s = Settings.entities.sheep;
+        if (d.state === "climb" || d.state === "back") {
+            this.#doing = d.walk;
+        } else if (d.state === "walk") {
+            this.#doing = this.#canEat() && Math.random() < s.eatChance ? { state: "eat", left: s.eatTime } : idle();
+        } else if (d.state === "eat") {
             this.#ate();
-        if (this.#state === "wander" && this.#canEat() && Math.random() < s.eatChance) {
-            this.#state = "eat";
-            this.#left = s.eatTime;
-        } else if (this.#state !== "idle") {
-            this.#state = "idle";
-            this.#left = 1 + Math.random() * 4;
-        } else if (this.#pickTarget()) {
-            this.#state = "wander";
-            this.#left = 10;
-            this.#stuck = 0;
-            this.#lastDistance = Infinity;
+            this.#doing = idle();
         } else {
-            this.#left = 1 + Math.random() * 2;
+            this.#doing = this.#newWalk() ?? { state: "idle", left: 1 + Math.random() * 2 };
         }
     }
 
-    /** turns towards the target and walks; arrived or stuck: the state ends */
-    #walk(tickTime) {
-        const dx = this.#target.x - this.x, dy = this.#target.y - this.y, distance = Math.hypot(dx, dy);
-        if (distance < 0.4) {
-            this.#left = 0;
-            return;
-        }
-        let turn = Math.atan2(dy, dx) - this.yaw;
-        turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-        // turning: not with the head into a block (then it gives up after a while: stuck)
-        const yaw = this.yaw + Math.max(-3 * tickTime, Math.min(3 * tickTime, turn));
-        if (this.#headClear(yaw, this.x, this.y, this.z))
-            this.yaw = yaw;
+    /** a walk to a spot it can get to (#pickTarget), null if there's none */
+    #newWalk() {
+        const route = this.#pickTarget();
+        return route === null ? null : {
+            state: "walk", left: 10, ...route,
+            // its progress: the nearest it's been to the target, seconds since it got nearer
+            best: Infinity, since: 0,
+            // turning: the way round (-1, 1; 0: to be chosen), turned the other way already, seconds blocked, through walls
+            // (cornered), backed up already
+            turnDir: 0, flipped: false, blocked: 0, forced: false, backedUp: false,
+            // the climbs onto steps that failed
+            fails: 0
+        };
+    }
+
+    /** the walk somewhere else (something in the way): a spot away from where it was heading, or the walk ends */
+    #reroute(w) {
+        const route = this.#pickTarget(this.yaw);
+        if (route === null)
+            w.left = 0;
         else
-            this.#stuck += tickTime;
-        if (Math.abs(turn) > 0.8) {
-            if (this.#stuck > 2)
-                this.#left = 0;
-            return;
-        }
-        // walking: not with the head into a block, unless it's a step it climbs: clear with its feet on top of the step
-        // (the next block up; on the ground it jumps, in the air it keeps going onto it)
-        const c = Math.cos(this.yaw) * 0.1, s = Math.sin(this.yaw) * 0.1;
-        if (!this.#headClear(this.yaw, this.x + c, this.y + s, this.z)) {
-            if (!this.#headClear(this.yaw, this.x + c, this.y + s, Math.floor(this.z + 0.01) + 1.01)) {
-                this.#left = 0;
-                return;
-            }
-            if (this.#body.onGround)
-                this.#input.jump = true;
-        }
-        this.#input.forward = 1;
-        // not getting closer: jump (a step up); still stuck after a while: give up
-        if (distance > this.#lastDistance - 0.5 * tickTime) {
-            this.#stuck += tickTime;
-            if (this.#stuck > 0.3 && this.#body.onGround)
-                this.#input.jump = true;
-            if (this.#stuck > 2)
-                this.#left = 0;
-        } else {
-            this.#stuck = 0;
-        }
-        this.#lastDistance = Math.min(this.#lastDistance, distance);
+            Object.assign(w, route, { best: Infinity, since: 0, turnDir: 0, flipped: false, blocked: 0, forced: false });
     }
 
     /**
-     * A spot 2..7 blocks away with ground under it (not more than 2 blocks below its feet, no deep water).
-     * @returns {boolean} whether one was found
+     * Walks to the target: the way (#wayTo) straight at it or along a wall, else elsewhere (#reroute); walking, not 0.3
+     * nearer for 1.5 s (pushed against something, sliding the wrong way): elsewhere too. Facing its way (#turn) it walks; at a
+     * step up it climbs (jumping when its head is about to touch the step's face: at walking speed the feet clear the
+     * top before the body reaches it, and it lands on top; the head goes up with it).
      */
-    #pickTarget() {
-        for (let tries = 0; tries < 4; tries++) {
-            const angle = Math.random() * Math.PI * 2, d = 2 + Math.random() * 5;
-            const tx = this.x + Math.cos(angle) * d, ty = this.y + Math.sin(angle) * d;
-            const ix = Math.floor(tx), iy = Math.floor(ty), feet = Math.floor(this.z + 0.01);
-            if (!this.#world.isLoaded(ix, iy, feet))
-                continue;
-            // the ground: the first cell that stops it, from a step up down to a drop of 2
-            let ground = null;
-            for (let z = feet + 1; z >= feet - 3 && ground === null; z--)
-                if (collisionOctants(this.#world.blockAt(ix, iy, z)) !== 0 || isLiquid(this.#world.blockAt(ix, iy, z)))
-                    ground = z;
-            if (ground === null || isLiquid(this.#world.blockAt(ix, iy, ground)))
-                continue;
-            this.#target.x = tx;
-            this.#target.y = ty;
+    #walk(w, tickTime) {
+        const dx = w.target.x - this.x, dy = w.target.y - this.y, distance = Math.hypot(dx, dy);
+        if (distance < 0.4) {
+            w.left = 0;
+            return;
+        }
+        const way = this.#wayTo(Math.atan2(dy, dx), w.steps);
+        if (way === null)
+            return this.#reroute(w);
+        if (!this.#turn(w, way, tickTime))
+            return;
+        // walking (not turning: that takes its time): not 0.3 nearer for 1.5 s, elsewhere
+        if (distance < w.best - 0.3) {
+            w.best = distance;
+            w.since = 0;
+        } else if ((w.since += tickTime) > 1.5) {
+            return this.#reroute(w);
+        }
+        this.#input.forward = 1;
+        const top = this.#body.onGround && !this.#body.inWater ? this.#stepUp() : null;
+        if (top !== null) {
+            this.#input.jump = true;
+            this.#doing = { state: "climb", left: 1.5, to: top, walk: w };
+        }
+    }
+
+    /** jumped onto a step: on forward till it lands; short of the top: backs off for speed and tries again (twice) */
+    #climb(c) {
+        if (!this.#body.onGround && !this.#body.inWater) {
+            this.#input.forward = 1;
+            return;
+        }
+        this.#doing = c.walk;
+        if (this.z < c.to - 0.1) {
+            if (++c.walk.fails >= 2)
+                this.#reroute(c.walk);
+            else
+                this.#doing = { state: "back", left: 0.4, walk: c.walk };
+        }
+    }
+
+    /**
+     * Turns towards a way, its head out of blocks (grazing a wall by TURN_GRAZE at most): the short way round, kept
+     * till it faces the way (past half a turn the short way swaps sides); blocked, the other way round (once a turn:
+     * else it'd sweep to and fro between two walls). Blocked that way too a while (0.3 s: cornered), it backs up once
+     * for room (a corner), then turns anyway, through the wall (a dead end too narrow to turn in: no other way).
+     * @returns {boolean} whether it faces the way closely enough to walk
+     */
+    #turn(w, way, tickTime) {
+        const turn = angleTo(this.yaw, way), step = 3 * tickTime;
+        if (Math.abs(turn) < 0.2) {
+            w.turnDir = 0;
+            w.flipped = false;
+            w.blocked = 0;
+            w.forced = false;
+        }
+        if (Math.abs(turn) <= step) {
+            this.yaw = way;
             return true;
         }
-        return false;
+        const clear = (dir) => w.forced || this.#headClear(this.yaw + dir * step, this.x, this.y, this.z, TURN_GRAZE);
+        if (w.turnDir === 0)
+            w.turnDir = Math.sign(turn);
+        if (!clear(w.turnDir) && !w.flipped && clear(-w.turnDir)) {
+            w.turnDir = -w.turnDir;
+            w.flipped = true;
+        }
+        if (!clear(w.turnDir)) {
+            if ((w.blocked += tickTime) > 0.3) {
+                if (!w.backedUp) {
+                    w.backedUp = true;
+                    w.blocked = 0;
+                    this.#doing = { state: "back", left: 0.8, walk: w };
+                } else {
+                    w.forced = true;
+                }
+            }
+            return false;
+        }
+        this.yaw += w.turnDir * step;
+        return Math.abs(angleTo(this.yaw, way)) <= 0.8;
+    }
+
+    /**
+     * Which way it walks to a target in that direction: straight if it's walkable; else along a wall (one of the
+     * axes' directions within 90° of it, the nearer first: it slides along the wall as the player does); null: neither.
+     * @param {number} towards the target's direction, yaw
+     * @param {boolean} steps whether the walk takes steps
+     * @returns {number | null} a yaw
+     */
+    #wayTo(towards, steps) {
+        if (this.#walkable(towards, steps))
+            return towards;
+        const along = [0, Math.PI / 2, Math.PI, -Math.PI / 2]
+            .map(a => ({ a, off: Math.abs(angleTo(towards, a)) }))
+            .filter(d => d.off < Math.PI / 2 - 0.05).sort((p, q) => p.off - q.off);
+        for (const { a } of along)
+            if (this.#walkable(a, steps))
+                return a;
+        return null;
+    }
+
+    /**
+     * Whether it can walk on facing yaw: the ground just past its head flat (up or down a slab at most), or a step (a
+     * block up or down) on a walk that takes them; its head clear of blocks (but at a step up: it jumps before).
+     */
+    #walkable(yaw, steps) {
+        if (this.#body.inWater)
+            return true;
+        const c = Math.cos(yaw), s = Math.sin(yaw);
+        const top = this.#ground(this.x + c * AHEAD, this.y + s * AHEAD, Math.floor(this.z + 0.01));
+        if (top === null)
+            return false;
+        const rise = top - this.z;
+        if (Math.abs(rise) > 1.05 || (Math.abs(rise) > 0.55 && !steps))
+            return false;
+        return rise > 0.55 || this.#headClear(yaw, this.x + c * 0.1, this.y + s * 0.1, this.z);
+    }
+
+    /**
+     * A step up it's at, ready to jump onto: the ground ahead a block up and its face within its head's reach (the
+     * head just about to touch it); its top, else null.
+     */
+    #stepUp() {
+        const c = Math.cos(this.yaw), s = Math.sin(this.yaw), feet = Math.floor(this.z + 0.01);
+        const top = this.#ground(this.x + c * AHEAD, this.y + s * AHEAD, feet);
+        if (top === null || top - this.z <= 0.55)
+            return null;
+        // the face: where the ground first rises, from the body's front out
+        for (let d = 0.45; d <= HEAD_REACH + 0.05; d += 0.05) {
+            const t = this.#ground(this.x + c * d, this.y + s * d, feet);
+            if (t !== null && t - this.z > 0.55)
+                return top;
+        }
+        return null;
+    }
+
+    /**
+     * The top of the ground at a point (in half blocks: a slab's counts), from a block above the feet down to 3 below;
+     * null: none that close (a drop), or water there.
+     * @param {number} px
+     * @param {number} py
+     * @param {number} feet the cell its feet are in
+     * @returns {number | null}
+     */
+    #ground(px, py, feet) {
+        const ix = Math.floor(px), iy = Math.floor(py), quarter = (Math.floor(px * 2) & 1) | (Math.floor(py * 2) & 1) << 1;
+        if (!this.#world.isLoaded(ix, iy, feet))
+            return null;
+        for (let z = feet + 1; z >= feet - 3; z--) {
+            const block = this.#world.blockAt(ix, iy, z), octants = collisionOctants(block);
+            if (octants >> (quarter | 4) & 1)
+                return z + 1;
+            if (octants >> quarter & 1)
+                return z + 0.5;
+            if (isLiquid(block))
+                return null;
+        }
+        return null;
+    }
+
+    /**
+     * A spot 2..7 blocks away it can walk to, the ground on the straight way there (every half block) looked at: no
+     * wall, drop of 2 or more or water on it; a step a block up or down on it only now and then
+     * (Settings.entities.sheep.stepChance: then the walk takes its steps). Away from a direction (more than 60° off
+     * it), if given.
+     * @param {number} [avoid] the yaw not to go towards
+     * @returns {{target: {x: number, y: number}, steps: boolean} | null}
+     */
+    #pickTarget(avoid = null) {
+        for (let tries = 0; tries < 8; tries++) {
+            const angle = avoid === null ? Math.random() * Math.PI * 2 : avoid + Math.PI / 3 + Math.random() * Math.PI * 4 / 3;
+            const d = 2 + Math.random() * 5, c = Math.cos(angle), s = Math.sin(angle);
+            let height = this.z, steps = false, ok = true;
+            for (let t = 0.5; t <= d && ok; t += 0.5) {
+                const top = this.#ground(this.x + c * t, this.y + s * t, Math.floor(height + 0.01));
+                if (top === null || Math.abs(top - height) > 1.05)
+                    ok = false;
+                else {
+                    steps ||= Math.abs(top - height) > 0.55;
+                    height = top;
+                }
+            }
+            if (ok && (!steps || Math.random() < Settings.entities.sheep.stepChance))
+                return { target: { x: this.x + c * d, y: this.y + s * d }, steps };
+        }
+        return null;
     }
 
     /**
      * Whether its head would be out of blocks facing yaw with its feet at x, y, z (HEAD_POINTS: the half blocks the
-     * player's physics collides with).
+     * player's physics collides with); inset: the points that much inside its corners (blocks).
      */
-    #headClear(yaw, x, y, z) {
+    #headClear(yaw, x, y, z, inset = 0) {
         const c = Math.cos(yaw), s = Math.sin(yaw);
-        for (const [side, forward, up] of HEAD_POINTS) {
+        for (let [side, forward, up] of HEAD_POINTS) {
+            // a little inside the head's corners (turning: grazing a wall is fine)
+            forward -= inset;
+            side -= Math.sign(side) * inset;
             // the sheep's frame: forward along the yaw, its right side (side > 0) clockwise from it
             const px = x + c * forward + s * side, py = y + s * forward - c * side, pz = z + up;
             const block = this.#world.blockAt(Math.floor(px), Math.floor(py), Math.floor(pz));
@@ -216,12 +378,6 @@ export class Sheep {
         return this.#body.onGround && ((isXQuads(cell) && !isLiquid(cell)) || this.#world.blockAt(ix, iy, iz - 1) === GRASS);
     }
 
-    #eat() {
-        // pushed off its grass: stops
-        if (!this.#canEat())
-            this.#left = Math.min(this.#left, 0);
-    }
-
     /** done eating: the plant in its cell, else the grass block under it (to dirt) */
     #ate() {
         const ix = Math.floor(this.x), iy = Math.floor(this.y), iz = Math.floor(this.z + 0.01);
@@ -232,4 +388,15 @@ export class Sheep {
             // resting: it grows grass again only after a while (world/randomTicks.js)
             this.#world.setBlock(ix, iy, iz - 1, withProperty(DIRT, "rest", getBlockById(DIRT).property("rest").values - 1));
     }
+}
+
+/** a short while standing */
+function idle() {
+    return { state: "idle", left: 1 + Math.random() * 4 };
+}
+
+/** the turn from one yaw to another, -π..π */
+function angleTo(from, to) {
+    const d = to - from;
+    return Math.atan2(Math.sin(d), Math.cos(d));
 }

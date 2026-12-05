@@ -547,7 +547,9 @@ export class WorldRenderer {
         gl.enable(gl.CULL_FACE);
         this.#entities.draw(world.entities, (x, y, z) => world.lightAt(x, y, z));
         gl.disable(gl.CULL_FACE);
-        meshDrawer.stats.entities = this.#entities.boxes;
+        meshDrawer.stats.entities = world.entities.all.size;
+        meshDrawer.stats.entityDraws = this.#entities.boxes > 0 ? 1 : 0;
+        meshDrawer.stats.entityTris = this.#entities.boxes * 12;
 
         // the depth of what's behind the water, for its shader (copied before the water's own depth is drawn)
         if (this.#waterDepth && !inWater) {
