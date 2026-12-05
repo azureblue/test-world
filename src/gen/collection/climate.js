@@ -70,13 +70,19 @@ Object.freeze(BIOME_LOOKS);
 /**
  * Stones in the rock, in layers: a band of each every `period` blocks of height, from `thin` to `thick` blocks thick
  * (by noise over the land), its height waving by up to `wave` blocks; each band there in patches (where a noise, a
- * different one for each band, is over `threshold`: granite in about a third of the land, red granite a fifth). They
- * take the rock's place anywhere: deep down, in cliffs, on mountains and outcrops; red granite over granite.
+ * different one for each band, is over `threshold`: granite in about a third of the land, red granite a fifth, slate
+ * half). They take the rock's place anywhere: deep down, in cliffs, on mountains and outcrops; red granite over
+ * granite over slate. Slate's bands thin and close together: rock faces striped.
  */
 const STONES = [
     { block: B.RED_GRANITE, period: 37, thin: 2, thick: 4, wave: 24, threshold: 0.28, k: 211 },
-    { block: B.GRANITE, period: 23, thin: 2, thick: 6, wave: 18, threshold: 0.13, k: 201 }
+    { block: B.GRANITE, period: 23, thin: 2, thick: 6, wave: 18, threshold: 0.13, k: 201 },
+    { block: B.SLATE, period: 11, thin: 1, thick: 3, wave: 6, threshold: 0, k: 221 }
 ];
+/** sandstone under the sand of sandy ground (a desert, a beach, a sandy floor of the sea or a lake): this many blocks
+ * of it under the filler, the fewest and the most (a desert's more); its cliffs bare sandstone, not rock */
+const SANDSTONE_DEPTH = [3, 6];
+const DESERT_SANDSTONE_DEPTH = [6, 12];
 
 /** land where the soil is below this is a rock outcrop, raised a little (the height layer) */
 const OUTCROP_SOIL = -0.9;
@@ -587,6 +593,8 @@ export class ClimateGenerator extends ChunkGenerator {
         const column = {
             heights: new Int32Array(size), tops: new Uint32Array(size), fillers: new Uint32Array(size),
             depths: new Uint8Array(size), plants: new Uint32Array(size), waters, trees: this.#trees(startX, startY),
+            // the sandstone under the filler (SANDSTONE_DEPTH), blocks
+            sandstone: new Uint8Array(size),
             // per stone (STONES), per block column: its bands' height offset, their thickness
             stones: this.#stones.map(stone => {
                 const waves = new Float32Array(size), thicks = new Float32Array(size);
@@ -637,14 +645,19 @@ export class ClimateGenerator extends ChunkGenerator {
                 }
                 // cliffs: in grass dirt under it, as high as the soil allows (up to 10 where high, else 4); else bare rock
                 // (sand and snow slide off too), also under water
+                const sandy = look.filler === B.SAND;
                 if (slope >= CLIFF_SLOPE) {
                     if (top === B.DIRT_GRASS && h > SEA_LEVEL && slope < (soil > 0 ? 11 : 5)) {
                         filler = B.DIRT;
                         depth = Math.max(depth, slope + 1);
                     } else {
-                        top = filler = B.ROCK;
+                        top = filler = sandy ? B.SANDSTONE : B.ROCK;
                         depth = 1;
                     }
+                }
+                if (sandy) {
+                    const [least, most] = biome === BIOMES.DESERT ? DESERT_SANDSTONE_DEPTH : SANDSTONE_DEPTH;
+                    column.sandstone[i] = least + Math.floor(hash01(this.seed ^ 0x5a2d, wx, wy) * (most - least + 1));
                 }
                 column.heights[i] = h;
                 column.tops[i] = top;
@@ -757,10 +770,11 @@ export class ClimateGenerator extends ChunkGenerator {
             for (let x = 0; x < CHUNK_SIZE; x++) {
                 const i = y * CHUNK_SIZE + x;
                 const ground = heights[i];
-                // ground: rock (or a stone in it), the filler, the top (at ground - 1); a bare top or filler of rock too
-                const fillerFrom = ground - 1 - depths[i];
+                // ground: rock (or a stone in it), sandstone (under sand), the filler, the top (at ground - 1); a bare top
+                // or filler of rock too
+                const fillerFrom = ground - 1 - depths[i], sandstoneFrom = fillerFrom - column.sandstone[i];
                 for (let h = startH; h < Math.min(ground, endH); h++) {
-                    const block = h === ground - 1 ? tops[i] : h >= fillerFrom ? fillers[i] : B.ROCK;
+                    const block = h === ground - 1 ? tops[i] : h >= fillerFrom ? fillers[i] : h >= sandstoneFrom ? B.SANDSTONE : B.ROCK;
                     chunk.setHXY(h - startH, x, y, block === B.ROCK ? rockAt(i, h) : block);
                 }
                 // a plant on the ground

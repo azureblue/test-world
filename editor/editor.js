@@ -819,43 +819,56 @@ function toggleTiled() {
     renderPixels();
 }
 
+/** the axes seamless works along (the seam axes choice): x, y, or both */
+function seamAxes() {
+    const v = $("seamAxes").value;
+    return { x: v !== "y", y: v !== "x" };
+}
+
 /**
- * The edited pixels (the image, or its mask while it's painted) shifted by half their size both ways, wrapping round:
- * the edges, where the image meets its neighbours when tiled, come to the middle (a cross) to be painted over; again,
- * and it's back. Undoable.
+ * The edited pixels (the image, or its mask while it's painted) shifted by half their size along the seam axes (both:
+ * both ways), wrapping round: the edges, where the image meets its neighbours when tiled, come to the middle (a cross,
+ * or a line) to be painted over; again, and it's back. Undoable.
  */
 function offsetHalf() {
     const t = target(), { image } = t, w = image.width, h = image.height, d = image.data, from = d.slice();
+    const axes = seamAxes(), dx = axes.x ? w >> 1 : 0, dy = axes.y ? h >> 1 : 0;
     snapshot(t);
     for (let y = 0; y < h; y++)
-        for (let x = 0; x < w; x++)
-            d.set(from.subarray(((y + (h >> 1)) % h * w + (x + (w >> 1)) % w) * 4, ((y + (h >> 1)) % h * w + (x + (w >> 1)) % w) * 4 + 4), (y * w + x) * 4);
+        for (let x = 0; x < w; x++) {
+            const j = ((y + dy) % h * w + (x + dx) % w) * 4;
+            d.set(from.subarray(j, j + 4), (y * w + x) * 4);
+        }
     afterPaint();
     status("offset by half: the edges are in the middle now (again: back)");
 }
 
 /**
- * The edited pixels made to tile without seams: each blended with the pixel half the size away (wrapping), by how near
- * it is to the edges: at the edges mostly the shifted one (whose edges are the image's middle: they meet when tiled),
- * from the seam's width in (the seam input, pixels) all its own, smoothly between. Colours in between near the edges (touch them up
- * with the offset); transparency stays all or nothing (a texture's holes). Undoable.
+ * The edited pixels made to tile without seams along the seam axes (both, or only x: left and right edges, a texture
+ * tiling sideways, its top and bottom kept; or only y): each blended with the pixel half the size away along them
+ * (wrapping), by how near it is to their edges: at the edges mostly the shifted one (whose edges are the image's middle:
+ * they meet when tiled), from the seam's width in (the seam input, pixels) all its own, smoothly between. Colours in
+ * between near the edges (touch them up with the offset); transparency stays all or nothing (a texture's holes).
+ * Undoable.
  */
 function makeSeamless() {
     const t = target(), { image } = t, w = image.width, h = image.height, d = image.data, from = d.slice();
+    const axes = seamAxes(), dx = axes.x ? w >> 1 : 0, dy = axes.y ? h >> 1 : 0;
     snapshot(t);
-    const band = Math.max(1, Math.min(Number($("seamBand").value) || 2, Math.min(w, h) / 2));
+    const band = Math.max(1, Math.min(Number($("seamBand").value) || 2, Math.min(axes.x ? w : h, axes.y ? h : w) / 2));
     for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
-            // how far in from the nearest edge (pixel centres), 0..1 over the band, smoothed
-            const edge = Math.min(x + 0.5, w - x - 0.5, y + 0.5, h - y - 0.5);
+            // how far in from the nearest edge along the axes (pixel centres), 0..1 over the band, smoothed
+            const edge = Math.min(axes.x ? Math.min(x + 0.5, w - x - 0.5) : Infinity, axes.y ? Math.min(y + 0.5, h - y - 0.5) : Infinity);
             const s = Math.min(1, edge / band), own = s * s * (3 - 2 * s);
-            const i = (y * w + x) * 4, j = ((y + (h >> 1)) % h * w + (x + (w >> 1)) % w) * 4;
+            const i = (y * w + x) * 4, j = ((y + dy) % h * w + (x + dx) % w) * 4;
             for (let k = 0; k < 3; k++)
                 d[i + k] = Math.round(from[i + k] * own + from[j + k] * (1 - own));
             d[i + 3] = from[i + 3] * own + from[j + 3] * (1 - own) >= 128 ? 255 : 0;
         }
     afterPaint();
-    status("made seamless: the edges blended with the middle (offset to touch them up)");
+    const along = axes.x && axes.y ? "" : axes.x ? " (along x)" : " (along y)";
+    status(`made seamless${along}: the edges blended with the middle (offset to touch them up)`);
 }
 
 function initPixelInput() {
