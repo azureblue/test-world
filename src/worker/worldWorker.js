@@ -8,7 +8,7 @@ import { Settings } from "../settings.js";
 import { Ticker } from "../ticker.js";
 import { perfDiff } from "../utils.js";
 import { BLOCK_HEIGHT_FULL, BLOCK_LIGHT, blockHeight, blockOctants, isLiquid, MAX_BLOCK_ID } from "../blocks.js";
-import { Entities } from "../entities/entities.js";
+import { Entities, ENTITY_GONE_AFTER, ENTITY_GROUPS } from "../entities/entities.js";
 import { RandomTicks } from "../world/randomTicks.js";
 import { pos3ToKey } from "../world/chunkEntry.js";
 import { BLOCK_LIGHT_MARGIN, LIGHT_MARGIN, Lighting } from "../world/lighting.js";
@@ -474,7 +474,9 @@ if (saver !== null && Settings.world.saveInterval > 0)
 // slow changes at the surface (grass spreading) and the animals (docs/proposals/entities.md)
 const randomTicks = Settings.world.randomTicks.enabled ? new RandomTicks(world, skyTops, Settings.world.randomTicks) : null;
 const entities = Settings.entities.enabled ? new Entities(world, skyTops, generator) : null;
+/** the entity updates sent (the group's turn), the ones since there were none (sendEntities) */
 let entitiesSent = 0;
+let entitiesQuiet = Infinity;
 /** the clients' players' boxes, for the entities (gathered every tick) */
 const players = [];
 
@@ -494,13 +496,17 @@ function tick() {
     entities.tick(ticker.tickTime, center, players);
 }
 
-/** the entities' state to every client (an empty update once after the last one is gone) */
+/** a group of the entities' state to every client (ENTITY_GROUPS: the groups in turn, an update a tick); none left,
+ * empty updates for a while (ENTITY_GONE_AFTER: the clients drop the last ones) */
 function sendEntities() {
-    if (entities === null || (entities.size === 0 && entitiesSent === 0))
+    if (entities === null)
         return;
-    entitiesSent = entities.size;
+    entitiesQuiet = entities.size > 0 ? 0 : entitiesQuiet + 1;
+    if (entitiesQuiet > ENTITY_GONE_AFTER)
+        return;
+    const group = entitiesSent++ % ENTITY_GROUPS;
     for (const client of world.clients.values())
-        EntityUpdate.toMessage(new EntityUpdate(entities.snapshot(), ticker.tick)).post(client.connection.port);
+        EntityUpdate.toMessage(new EntityUpdate(entities.snapshot(group), ticker.tick)).post(client.connection.port);
 }
 
 // the simulation clock, like the main thread's: ticks of a fixed length, the changed chunks and the entities sent after

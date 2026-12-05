@@ -14,13 +14,16 @@ The world worker owns the world (`worker/worldWorker.js`): the blocks with every
 ticker. Entities run there too, on the same ticks: they read the authoritative blocks, change them (eating grass) like
 any edit, and later, with other players, every client sees the same animals. The main thread only draws them.
 
-- **Updates:** after each tick the worker sends the entities' state (`EntityUpdate`: per entity its id, kind,
-  position, yaw, head pitch, what it's doing, its speed on the ground) with the tick. The worker runs the simulation on
+- **Updates:** after each tick the worker sends a group of the entities' state (`EntityUpdate`: per entity its id,
+  kind, position, yaw, head pitch, what it's doing, its speed on the ground) with the tick; the groups (by id:
+  `ENTITY_GROUPS`, 2) in turn, so each entity is in every other update, the messages half as big. A client takes one
+  missing from `ENTITY_GONE_AFTER` (4) updates in a row as gone. The worker runs the simulation on
   a timer and before each chunk it loads (its loading steps would otherwise keep the timer waiting), but a chunk takes
   up to ~100 ms (generating a climate chunk, its light), so updates still come irregularly. A client keeps the states
   per entity by tick and draws them a delay behind the worker's newest tick (estimated from its clock: the earliest an
   update has come for its tick), between the two states around that time; the delay follows how late updates have come
-  lately (2 ticks when on time, up to 24 while the worker stalls), changed gradually (the animals slow down or speed up
+  lately (twice the groups, 4 ticks, when on time: an entity's states are 2 ticks apart; up to 24 while the worker
+  stalls), changed gradually (the animals slow down or speed up
   a little, never jump); an update later than that: on along the last move for up to 4 ticks (`entityView.js`).
 - **The range:** entities live within the simulated range (the client's load center); outside it they're dropped.
   Not saved yet (later: with their chunk).

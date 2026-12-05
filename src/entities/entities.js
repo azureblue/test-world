@@ -9,6 +9,11 @@ const GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
 /** floats per entity in an update (EntityUpdate): id, kind, x, y, z (its feet), yaw, head pitch, state (sheep.js
  * ENTITY_STATES), speed on the ground (blocks per second) */
 export const ENTITY_FLOATS = 9;
+/** an update (one a tick) carries one group of the entities (by id: id % ENTITY_GROUPS), the groups in turn: each
+ * entity in every ENTITY_GROUPS-th update, the messages smaller; a client takes one missing from ENTITY_GONE_AFTER
+ * updates in a row as gone (entityView.js) */
+export const ENTITY_GROUPS = 2;
+export const ENTITY_GONE_AFTER = 2 * ENTITY_GROUPS;
 
 /** a player's box in the grid: it pushes, it isn't pushed (the player is the client's) */
 function NOT_PUSHED() {
@@ -202,13 +207,20 @@ export class Entities {
     }
 
     /**
-     * Their state for the clients: ENTITY_FLOATS each (doubles: positions far from the origin keep their precision).
+     * The state of a group of them (ENTITY_GROUPS: the ones with id % ENTITY_GROUPS === group) for the clients:
+     * ENTITY_FLOATS each (doubles: positions far from the origin keep their precision).
+     * @param {number} [group] none: all of them
      * @returns {Float64Array}
      */
-    snapshot() {
-        const out = new Float64Array(this.#all.size * ENTITY_FLOATS);
+    snapshot(group = -1) {
+        let count = 0;
+        for (const id of this.#all.keys())
+            count += group < 0 || id % ENTITY_GROUPS === group ? 1 : 0;
+        const out = new Float64Array(count * ENTITY_FLOATS);
         let o = 0;
         for (const e of this.#all.values()) {
+            if (group >= 0 && e.id % ENTITY_GROUPS !== group)
+                continue;
             out[o++] = e.id;
             out[o++] = e.kind;
             out[o++] = e.x;

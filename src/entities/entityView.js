@@ -1,13 +1,13 @@
 import { Settings } from "../settings.js";
-import { ENTITY_FLOATS } from "./entities.js";
+import { ENTITY_FLOATS, ENTITY_GONE_AFTER, ENTITY_GROUPS } from "./entities.js";
 import { ENTITY_KINDS } from "./sheep.js";
 
 /** states kept per entity: enough for the longest delay */
 const HISTORY = 32;
-/** how far behind the worker's newest tick the entities are drawn, ticks: at least this; more while updates come late
- * (the worker busy loading chunks: a stall of up to ~100 ms), so a late one doesn't stop them (there's a state after
- * the time drawn to move towards) */
-const MIN_DELAY_TICKS = 2;
+/** how far behind the worker's newest tick the entities are drawn, ticks: at least this (an entity has a state every
+ * ENTITY_GROUPS ticks: two of its gaps, so with an update late there's still a state after the time drawn to move
+ * towards); more while updates come late (the worker busy loading chunks: a stall of up to ~100 ms) */
+const MIN_DELAY_TICKS = 2 * ENTITY_GROUPS;
 const MAX_DELAY_TICKS = 24;
 /** updates later than that: it goes on along its last move for at most this many ticks more (then it waits) */
 const EXTRAPOLATE_TICKS = 4;
@@ -59,7 +59,8 @@ export class EntityView {
     #lastFrame = null;
 
     /**
-     * An update from the world worker: the entities in it get its state, the ones missing are gone.
+     * An update from the world worker: the entities in it get its state. It carries a group of them (entities.js
+     * ENTITY_GROUPS, in turn): one missing from ENTITY_GONE_AFTER updates in a row is gone.
      * @param {Float64Array} data ENTITY_FLOATS each
      * @param {number} tick the worker's tick it's from
      * @param {number} now performance.now()
@@ -91,7 +92,7 @@ export class EntityView {
             e.seen = seen;
         }
         for (const [id, e] of this.all)
-            if (e.seen !== seen)
+            if (seen - e.seen >= ENTITY_GONE_AFTER)
                 this.all.delete(id);
     }
 
