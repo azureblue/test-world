@@ -31,6 +31,14 @@ itself.
 - **Tools** (left strip): pencil (B), fill (G, the connected pixels of one colour), fill all (A, the whole image), pick a colour (I, or Ctrl+click with any tool); the left button paints, the right one erases
   (transparent; the tip under the image says so). Undo and redo (Ctrl+Z, Ctrl+Y), a stroke at a time, per image; the grid; save the edited image as a PNG (`name.png`, as it
   looks: a masked one composed; while its mask is painted, the mask: `name_mask.png`).
+- **Tiled** (T): the edited image shown 3 × 3 (smaller), the middle copy outlined; any copy can be painted (the pixel
+  wraps round to the image's), so a seam is seen and painted across.
+- **Seamless:** offset (O) shifts the edited pixels (the image, or its mask while it's painted) by half its size both
+  ways, wrapping round: the edges, where it meets its neighbours when tiled, come to the middle as a cross, to paint
+  over; again, and it's back (no colour changes). Make seamless (S) blends each pixel with the one half the size away,
+  by how near it is to the edges: at them mostly the shifted one (it tiles without seams), from the seam's width in
+  (seam, under the colours: pixels, 2 by default) all its own, smoothly between; it makes in-between colours near the
+  edges (touch them up with the offset), transparency stays all or nothing. Both undoable.
 - **Colours:** the current one (click it for the system picker); the main colour's variations, lighter and darker
   (rows) with the hue a little turned (columns); under them the image's own colours, most used first. Choosing a
   variation keeps them where they are; the system picker, the image's colours and the picker choose a main colour,

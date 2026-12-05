@@ -40,6 +40,8 @@ let selection = { kind: "image", name: "", set: "textures", part: "sides", layer
 const history = new Map();
 let tool = "pencil";
 let grid = true;
+/** the image shown 3 × 3 (tiled, smaller): the seams seen, painted across (a pixel anywhere is the image's, wrapping) */
+let tiled = false;
 let color = [0x5a, 0x8a, 0x3c];
 /** the main colour: the variations are around it (choosing one of them doesn't move them) */
 let mainColor = color;
@@ -578,38 +580,52 @@ function maskDetails(name) {
     return [maskRow];
 }
 
-function renderPixels() {
+/** the pixels' size on screen: ZOOM, smaller tiled (3 × 3 in about the same room) */
+function zoom() {
     const { image } = target();
-    pixels.width = image.width * ZOOM;
-    pixels.height = image.height * ZOOM;
+    return tiled ? Math.max(4, Math.floor(ZOOM * 16 / (3 * Math.max(image.width, image.height, 16)))) : ZOOM;
+}
+
+function renderPixels() {
+    const { image } = target(), z = zoom(), copies = tiled ? 3 : 1;
+    const w = image.width, h = image.height;
+    pixels.width = w * z * copies;
+    pixels.height = h * z * copies;
     const ctx = pixels.getContext("2d");
     // a checkerboard under the erased pixels
-    for (let y = 0; y < image.height * 2; y++)
-        for (let x = 0; x < image.width * 2; x++) {
+    for (let y = 0; y < h * 2 * copies; y++)
+        for (let x = 0; x < w * 2 * copies; x++) {
             ctx.fillStyle = (x + y) % 2 ? "#3a3a3a" : "#2a2a2a";
-            ctx.fillRect(x * ZOOM / 2, y * ZOOM / 2, ZOOM / 2, ZOOM / 2);
+            ctx.fillRect(x * z / 2, y * z / 2, z / 2, z / 2);
         }
     const d = image.data;
-    for (let y = 0; y < image.height; y++)
-        for (let x = 0; x < image.width; x++) {
-            const i = (y * image.width + x) * 4;
-            if (d[i + 3] === 0)
-                continue;
-            ctx.fillStyle = `rgb(${d[i]},${d[i + 1]},${d[i + 2]})`;
-            ctx.fillRect(x * ZOOM, y * ZOOM, ZOOM, ZOOM);
-        }
+    for (let ty = 0; ty < copies; ty++)
+        for (let tx = 0; tx < copies; tx++)
+            for (let y = 0; y < h; y++)
+                for (let x = 0; x < w; x++) {
+                    const i = (y * w + x) * 4;
+                    if (d[i + 3] === 0)
+                        continue;
+                    ctx.fillStyle = `rgb(${d[i]},${d[i + 1]},${d[i + 2]})`;
+                    ctx.fillRect((tx * w + x) * z, (ty * h + y) * z, z, z);
+                }
     if (grid) {
         ctx.strokeStyle = "rgba(0,0,0,0.25)";
         ctx.beginPath();
-        for (let x = 1; x < image.width; x++) {
-            ctx.moveTo(x * ZOOM + 0.5, 0);
-            ctx.lineTo(x * ZOOM + 0.5, pixels.height);
+        for (let x = 1; x < w * copies; x++) {
+            ctx.moveTo(x * z + 0.5, 0);
+            ctx.lineTo(x * z + 0.5, pixels.height);
         }
-        for (let y = 1; y < image.height; y++) {
-            ctx.moveTo(0, y * ZOOM + 0.5);
-            ctx.lineTo(pixels.width, y * ZOOM + 0.5);
+        for (let y = 1; y < h * copies; y++) {
+            ctx.moveTo(0, y * z + 0.5);
+            ctx.lineTo(pixels.width, y * z + 0.5);
         }
         ctx.stroke();
+    }
+    if (tiled) {
+        // the middle copy outlined: the image itself (the others are it again)
+        ctx.strokeStyle = "rgba(255,255,255,0.5)";
+        ctx.strokeRect(w * z + 0.5, h * z + 0.5, w * z - 1, h * z - 1);
     }
 }
 
@@ -796,10 +812,61 @@ function apply(x, y, toolName, erase) {
     return true;
 }
 
+/** the image shown 3 × 3 or once */
+function toggleTiled() {
+    tiled = !tiled;
+    $("tiled").classList.toggle("active", tiled);
+    renderPixels();
+}
+
+/**
+ * The edited pixels (the image, or its mask while it's painted) shifted by half their size both ways, wrapping round:
+ * the edges, where the image meets its neighbours when tiled, come to the middle (a cross) to be painted over; again,
+ * and it's back. Undoable.
+ */
+function offsetHalf() {
+    const t = target(), { image } = t, w = image.width, h = image.height, d = image.data, from = d.slice();
+    snapshot(t);
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++)
+            d.set(from.subarray(((y + (h >> 1)) % h * w + (x + (w >> 1)) % w) * 4, ((y + (h >> 1)) % h * w + (x + (w >> 1)) % w) * 4 + 4), (y * w + x) * 4);
+    afterPaint();
+    status("offset by half: the edges are in the middle now (again: back)");
+}
+
+/**
+ * The edited pixels made to tile without seams: each blended with the pixel half the size away (wrapping), by how near
+ * it is to the edges: at the edges mostly the shifted one (whose edges are the image's middle: they meet when tiled),
+ * from the seam's width in (the seam input, pixels) all its own, smoothly between. Colours in between near the edges (touch them up
+ * with the offset); transparency stays all or nothing (a texture's holes). Undoable.
+ */
+function makeSeamless() {
+    const t = target(), { image } = t, w = image.width, h = image.height, d = image.data, from = d.slice();
+    snapshot(t);
+    const band = Math.max(1, Math.min(Number($("seamBand").value) || 2, Math.min(w, h) / 2));
+    for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) {
+            // how far in from the nearest edge (pixel centres), 0..1 over the band, smoothed
+            const edge = Math.min(x + 0.5, w - x - 0.5, y + 0.5, h - y - 0.5);
+            const s = Math.min(1, edge / band), own = s * s * (3 - 2 * s);
+            const i = (y * w + x) * 4, j = ((y + (h >> 1)) % h * w + (x + (w >> 1)) % w) * 4;
+            for (let k = 0; k < 3; k++)
+                d[i + k] = Math.round(from[i + k] * own + from[j + k] * (1 - own));
+            d[i + 3] = from[i + 3] * own + from[j + 3] * (1 - own) >= 128 ? 255 : 0;
+        }
+    afterPaint();
+    status("made seamless: the edges blended with the middle (offset to touch them up)");
+}
+
 function initPixelInput() {
     /** the pencil's stroke: erasing or painting, one undo step; the pixel it's on (a new one is painted, once) */
     let stroke = null;
-    const at = (e) => [Math.floor(e.offsetX / ZOOM), Math.floor(e.offsetY / ZOOM)];
+    // the image's pixel under the pointer (tiled: any copy's, wrapping round to the image)
+    const at = (e) => {
+        const { image } = target(), z = zoom();
+        const x = Math.floor(e.offsetX / z), y = Math.floor(e.offsetY / z);
+        return tiled ? [x % image.width, y % image.height] : [x, y];
+    };
     pixels.addEventListener("contextmenu", (e) => e.preventDefault());
     pixels.addEventListener("pointerdown", (e) => {
         const erase = e.button === 2;
@@ -948,7 +1015,7 @@ function initControls() {
         setColor([n >> 16, n >> 8 & 255, n & 255]);
     };
     $("patch").onchange = updatePreview;
-    for (const id of ["rows", "cols", "hueStep", "lightStep"]) {
+    for (const id of ["rows", "cols", "hueStep", "lightStep", "seamBand"]) {
         const input = /** @type {HTMLInputElement} */ ($(id));
         input.oninput = renderColors;        
         input.addEventListener("wheel", (e) => {
@@ -960,6 +1027,9 @@ function initControls() {
             renderColors();
         }, { passive: false });
     }
+    $("tiled").onclick = toggleTiled;
+    $("offset").onclick = offsetHalf;
+    $("seamless").onclick = makeSeamless;
     $("savePng").onclick = () => savePng();
     $("saveImage").onclick = () => savePng(false);
     $("loadImages").onclick = () => $("imageFiles").click();
@@ -1003,6 +1073,12 @@ function initControls() {
             const keys = { b: "pencil", g: "fill", a: "fillAll", i: "picker" };
             if (keys[e.key])
                 setTool(keys[e.key]);
+            else if (e.key === "o")
+                offsetHalf();
+            else if (e.key === "t")
+                toggleTiled();
+            else if (e.key === "s")
+                makeSeamless();
         }
     });
     window.addEventListener("beforeunload", (e) => {
