@@ -373,24 +373,33 @@ class ChunkLoadScheduler {
         let asked = false;
         for (let i = 0; i < Math.min(waiting.length, SCAN_WAITING); i++) {
             const { entry } = waiting[i], p = entry.request.chunkPos;
-            // ready: its neighbourhood's chunks at hand, and their columns' tops (the sky tops, its light; given with a
-            // chunk the pool generates: a saved one's column is asked for once for them)
+            // ready: its 27 chunks at hand (its border, its light), and the tops of the 9 columns around (the sky tops,
+            // its light); what's missing asked for
             let ready = true;
+            const ask = (key, cx, cy, request) => {
+                ready = false;
+                if (pool.isPending(key)) {
+                    asked = true;
+                } else if (pool.hasRoom(cx, cy)) {
+                    request();
+                    asked = true;
+                }
+            };
             for (let dz = -1; dz <= 1; dz++)
                 for (let dy = -1; dy <= 1; dy++)
                     for (let dx = -1; dx <= 1; dx++) {
                         const n = new Vec3(p.x + dx, p.y + dy, p.z + dz);
-                        if (chunkDataLoader.isReady(n) && (dz !== 0 || skyTops.hasSolidTops(n.x, n.y)))
-                            continue;
-                        ready = false;
-                        const key = posToKey3(n.x, n.y, n.z);
-                        if (pool.isPending(key))
-                            asked = true;
-                        else if (pool.hasRoom(n)) {
-                            pool.request(n, key);
-                            asked = true;
+                        if (!chunkDataLoader.isReady(n)) {
+                            const key = posToKey3(n.x, n.y, n.z);
+                            ask(key, n.x, n.y, () => pool.requestChunk(n, key));
                         }
                     }
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const cx = p.x + dx, cy = p.y + dy;
+                    if (!skyTops.hasSolidTops(cx, cy))
+                        ask(`${cx},${cy}`, cx, cy, () => pool.requestColumn(cx, cy));
+                }
             if (ready) {
                 this.#pending.delete(entry.request.requestId);
                 return entry;
@@ -419,9 +428,11 @@ const pool = generatorWorkers === 0 ? null : (() => {
     const params = new URL(self.location.href).searchParams;
     params.set("gen", worldInfo?.generator ?? Settings.world.generator);
     params.set("seed", String(worldInfo?.seed ?? Settings.world.seed));
-    return new GeneratorPool(generatorWorkers, params, (chunkPos, blockData, solidTops) => {
+    return new GeneratorPool(generatorWorkers, params, (chunkPos, blockData) => {
         chunkDataLoader.addGenerated(chunkPos, blockData);
-        skyTops.giveSolidTops(chunkPos.x, chunkPos.y, solidTops);
+        scheduler.wake();
+    }, (cx, cy, solidTops) => {
+        skyTops.giveSolidTops(cx, cy, solidTops);
         scheduler.wake();
     });
 })();

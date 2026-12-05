@@ -237,12 +237,13 @@ worker it held up everything else there: the simulation, the animals (jerking), 
   a chunk of a known column ~3 ms); spread over the workers by load, each worked the same column out again and more
   workers barely helped. Each worker holds 2 requests and has 2 more waiting for it; the scheduler asks only where
   there's room (`hasRoom`).
-- **The column's tops sent back:** with each chunk the worker sends its column's `solidTops` (4 KB, from its cache);
-  the world worker's sky tops start from them (`SkyTops.giveSolidTops`) instead of working the column out again on
-  its own thread (it did, for every column the light reached).
+- **Columns' tops asked for too:** the world worker's sky tops start from each block column's `solidTops`; it asks
+  the pool for them (`ColumnTopsRequest`, to the column's worker: cheap there once the column's known) and the sky
+  tops take them (`SkyTops.giveSolidTops`) instead of working the column out again on its own thread (it did, for
+  every column the light reached).
 - **The scheduler** (`ChunkLoadScheduler` in `worldWorker.js`): a chunk is loaded once it and its 26 neighbours (its
-  border, its light) are at hand (`ChunkDataLoader.isReady`: cached or saved) and the 9 columns' tops around it (a
-  saved chunk's column is asked for once, for its tops). Each step loads the nearest ready one
+  border, its light) are at hand (`ChunkDataLoader.isReady`: cached or saved) and the tops of the 9 columns around it
+  (`SkyTops.hasSolidTops`); what's missing of either is asked for (`requestChunk`, `requestColumn`). Each step loads the nearest ready one
   and asks the pool for what the 16 nearest waiting ones miss, where it has room (nearest first); with none
   ready it stops until the pool delivers (`wake`). Generated chunks go into the loader's cache with their edits
   (`addGenerated`).

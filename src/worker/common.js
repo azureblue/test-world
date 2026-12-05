@@ -414,21 +414,18 @@ export class GenerateChunkResponse extends WorkerMessage {
     /**
      * @param {Vec3} chunkPos - The position of the generated chunk.
      * @param {ChunkBlockData} chunkBlockData - Generated blocks, transferred.
-     * @param {Int32Array} solidTops - Its column's (ChunkGenerator.solidTops: the world worker's sky tops start there;
-     *   the generator has the column at hand), transferred.
      */
-    constructor(chunkPos, chunkBlockData, solidTops) {
+    constructor(chunkPos, chunkBlockData) {
         super();
         this.chunkPos = chunkPos;
         this.chunkBlockData = chunkBlockData;
-        this.solidTops = solidTops;
     }
 
     static toMessage(generateChunkResponse) {
-        const buffer = generateChunkResponse.chunkBlockData.data.buffer, tops = generateChunkResponse.solidTops;
+        const buffer = generateChunkResponse.chunkBlockData.data.buffer;
         return MessageTransportData.create(GenerateChunkResponse.type,
-            { chunkPos: generateChunkResponse.chunkPos, chunkBlockData: buffer, solidTops: tops },
-            [buffer, tops.buffer]);
+            { chunkPos: generateChunkResponse.chunkPos, chunkBlockData: buffer },
+            [buffer]);
     }
 
     /**
@@ -438,7 +435,74 @@ export class GenerateChunkResponse extends WorkerMessage {
     static from(message) {
         checkType(this, message);
         const data = message.data;
-        return new GenerateChunkResponse(toVec3(data.chunkPos), new ChunkBlockData(new Uint32Array(data.chunkBlockData)), data.solidTops);
+        return new GenerateChunkResponse(toVec3(data.chunkPos), new ChunkBlockData(new Uint32Array(data.chunkBlockData)));
+    }
+}
+
+/**
+ * World worker -> generator worker: a block column's tops (ChunkGenerator.solidTops: where its terrain and trees top
+ * out; the world worker's sky tops start there).
+ */
+export class ColumnTopsRequest extends WorkerMessage {
+
+    static get type() {
+        return "column_tops_request";
+    }
+
+    /**
+     * @param {number} cx - The chunk column.
+     * @param {number} cy
+     */
+    constructor(cx, cy) {
+        super();
+        this.cx = cx;
+        this.cy = cy;
+    }
+
+    static toMessage(request) {
+        return MessageTransportData.create(ColumnTopsRequest.type, { cx: request.cx, cy: request.cy });
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {ColumnTopsRequest}
+     */
+    static from(message) {
+        checkType(this, message);
+        return new ColumnTopsRequest(message.data.cx, message.data.cy);
+    }
+}
+
+export class ColumnTopsResponse extends WorkerMessage {
+
+    static get type() {
+        return "column_tops_response";
+    }
+
+    /**
+     * @param {number} cx - The chunk column.
+     * @param {number} cy
+     * @param {Int32Array} solidTops - Its tops (index y * 32 + x), transferred.
+     */
+    constructor(cx, cy, solidTops) {
+        super();
+        this.cx = cx;
+        this.cy = cy;
+        this.solidTops = solidTops;
+    }
+
+    static toMessage(response) {
+        return MessageTransportData.create(ColumnTopsResponse.type, { cx: response.cx, cy: response.cy, solidTops: response.solidTops },
+            [response.solidTops.buffer]);
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {ColumnTopsResponse}
+     */
+    static from(message) {
+        checkType(this, message);
+        return new ColumnTopsResponse(message.data.cx, message.data.cy, message.data.solidTops);
     }
 }
 
