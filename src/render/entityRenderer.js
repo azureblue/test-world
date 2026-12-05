@@ -1,8 +1,9 @@
 import { SHEEP_BOXES, SHEEP_TEXTURE_SIZE, sheepTexture } from "../entities/sheepModel.js";
 import { Program } from "../gl.js";
 
-/** floats per instance (a box): its transform's 3 rows, its size and the light, its texture corner */
-const INSTANCE_FLOATS = 18;
+/** floats per instance (a box): its transform's 3 rows, its size and the sky darkness, its texture corner and the
+ * block light */
+const INSTANCE_FLOATS = 19;
 /** the entity texture's unit (0: the blocks, 1: the scene's depth, 2: the stars) */
 const TEXTURE_UNIT = 3;
 
@@ -21,6 +22,8 @@ export class EntityRenderer {
     #data = new Float32Array(INSTANCE_FLOATS * 64);
     /** the last frame's boxes drawn */
     boxes = 0;
+    /** an animal's light (draw) */
+    #light = { sky: 0, block: 0 };
 
     /**
      * @param {WebGL2RenderingContext} gl
@@ -39,7 +42,7 @@ export class EntityRenderer {
         gl.bindBuffer(gl.ARRAY_BUFFER, this.#vb);
         gl.bufferData(gl.ARRAY_BUFFER, this.#data.byteLength, gl.DYNAMIC_DRAW);
         const stride = INSTANCE_FLOATS * 4;
-        [[0, 4, 0], [1, 4, 4], [2, 4, 8], [3, 4, 12], [4, 2, 16]].forEach(([location, size, offset]) => {
+        [[0, 4, 0], [1, 4, 4], [2, 4, 8], [3, 4, 12], [4, 3, 16]].forEach(([location, size, offset]) => {
             gl.enableVertexAttribArray(location);
             gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, offset * 4);
             gl.vertexAttribDivisor(location, 1);
@@ -60,9 +63,10 @@ export class EntityRenderer {
 
     /**
      * @param {import("../entities/entityView.js").EntityView} entities
-     * @param {(ix: number, iy: number, iz: number) => number} lightAt the world's light at a cell (World.lightAt)
+     * @param {{smoothLightAt: (x: number, y: number, z: number, out: {sky: number, block: number}) => void}} world the
+     *   light at the animal's middle (World.smoothLightAt: blended between cells, no steps as it moves)
      */
-    draw(entities, lightAt) {
+    draw(entities, world) {
         const count = entities.all.size * SHEEP_BOXES.length;
         this.boxes = count;
         if (count === 0)
@@ -72,7 +76,8 @@ export class EntityRenderer {
         const data = this.#data;
         let o = 0;
         for (const e of entities.all.values()) {
-            const light = lightAt(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z + 0.5));
+            const light = this.#light;
+            world.smoothLightAt(e.x, e.y, e.z + 0.5, light);
             // the sheep's frame: its y (forward) along the yaw
             const c = Math.cos(e.yaw - Math.PI / 2), s = Math.sin(e.yaw - Math.PI / 2);
             const swing = Math.sin(e.walkPhase) * 0.6 * e.walkAmount;
@@ -97,9 +102,10 @@ export class EntityRenderer {
                 data[o + 12] = w;
                 data[o + 13] = l;
                 data[o + 14] = h;
-                data[o + 15] = light;
+                data[o + 15] = light.sky;
                 data[o + 16] = box.uv[0];
                 data[o + 17] = box.uv[1];
+                data[o + 18] = light.block;
                 o += INSTANCE_FLOATS;
             }
         }

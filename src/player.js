@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, blockHeight, collisionAbove, collisionOctants, isLiquid } from "./blocks.js";
+import { BLOCK_HEIGHT_FULL, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, isOpen, modelConnections } from "./blocks.js";
 import { Settings } from "./settings.js";
 
 /**
@@ -409,14 +409,73 @@ export class Player {
     }
 
     /**
-     * Whether a half-block cell is filled: a solid block's, a shaped block's octant, a model's collision (half cells hx,
-     * hy, hz: the coordinates times 2, floored); or the collision of a model below reaching up into it (a fence, 1.5
-     * blocks high).
+     * Whether a half-block cell is filled: a solid block's, a shaped block's octant (half cells hx, hy, hz: the
+     * coordinates times 2, floored). Models (a fence, a gate) aren't on this grid: their boxes are exact (#models).
      */
     #fills(hx, hy, hz) {
-        const x = hx >> 1, y = hy >> 1, z = hz >> 1, octant = (hx & 1) | (hy & 1) << 1 | (hz & 1) << 2;
-        return (collisionOctants(this.#world.blockAt(x, y, z)) >> octant & 1) !== 0
-            || (collisionAbove(this.#world.blockAt(x, y, z - 1)) >> octant & 1) !== 0;
+        const octant = (hx & 1) | (hy & 1) << 1 | (hz & 1) << 2;
+        return (blockOctants(this.#world.blockAt(hx >> 1, hy >> 1, hz >> 1)) >> octant & 1) !== 0;
+    }
+
+    /** the model boxes #models found: 6 numbers each (x0, y0, z0, x1, y1, z1, in the world) */
+    #modelBoxes = [];
+
+    /**
+     * The collision boxes of the model blocks (Model.collisionBoxes: a fence's post and its arms to what it connects
+     * to, a closed gate) in the cells a region reaches into, and the cells below it (a box up to 2 high reaches up
+     * into the next): into #modelBoxes. They're exact, not half blocks: a fence's post is 4/16 wide, a path between
+     * two fences nearly 2 wide.
+     * @returns {number} how many
+     */
+    #models(x0, y0, z0, x1, y1, z1) {
+        const world = this.#world, out = this.#modelBoxes;
+        let n = 0;
+        for (let iz = Math.floor(z0) - 1; iz <= Math.floor(z1); iz++)
+            for (let iy = Math.floor(y0); iy <= Math.floor(y1); iy++)
+                for (let ix = Math.floor(x0); ix <= Math.floor(x1); ix++) {
+                    const block = world.blockAt(ix, iy, iz), model = getBlockById(block)?.shape;
+                    if (!model)
+                        continue;
+                    const connections = model.connects === null ? 0 : modelConnections(block, (dx, dy) => world.blockAt(ix + dx, iy + dy, iz)) & 15;
+                    for (const b of model.collisionBoxes(blockFacing(block), connections, isOpen(block))) {
+                        out[n * 6] = ix + b[0];
+                        out[n * 6 + 1] = iy + b[1];
+                        out[n * 6 + 2] = iz + b[2];
+                        out[n * 6 + 3] = ix + b[3];
+                        out[n * 6 + 4] = iy + b[4];
+                        out[n * 6 + 5] = iz + b[5];
+                        n++;
+                    }
+                }
+        return n;
+    }
+
+    /**
+     * How far the box can move along an axis (at most move) before it comes skin close to a model box ahead of it
+     * (#models; one it's already in doesn't stop it, as a half block it's in doesn't).
+     */
+    #modelLimit(axis, move) {
+        const min = [this.#boxMin(0), this.#boxMin(1), this.#boxMin(2)], max = [this.#boxMax(0), this.#boxMax(1), this.#boxMax(2)];
+        const skin = this.#settings.skin, lo = [...min], hi = [...max];
+        if (move > 0)
+            hi[axis] += move + skin;
+        else
+            lo[axis] += move - skin;
+        const n = this.#models(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2]), boxes = this.#modelBoxes;
+        for (let i = 0; i < n; i++) {
+            const o = i * 6;
+            let across = true;
+            for (let a = 0; a < 3 && across; a++)
+                if (a !== axis)
+                    across = boxes[o + a] < max[a] && boxes[o + 3 + a] > min[a];
+            if (!across)
+                continue;
+            if (move > 0 && boxes[o + axis] >= max[axis] - 1e-9)
+                move = Math.min(move, boxes[o + axis] - skin - max[axis]);
+            else if (move < 0 && boxes[o + 3 + axis] <= min[axis] + 1e-9)
+                move = Math.max(move, boxes[o + 3 + axis] + skin - min[axis]);
+        }
+        return move;
     }
 
     /**
@@ -450,35 +509,38 @@ export class Player {
     }
 
     /**
-     * Moves the box along an axis, stopping skin before the first blocking layer it would enter.
+     * Moves the box along an axis, stopping skin before the first blocking layer it would enter, or a model's box.
      * @returns {boolean} whether it was stopped
      */
     #moveAxis(axis, delta) {
         if (delta === 0)
             return false;
         const skin = this.#settings.skin;
+        let move = delta, stopped = false;
         // layers (half blocks) the move gets closer than skin to count as entered, so the box never ends up nearer
         // than skin
         if (delta > 0) {
             const max = this.#boxMax(axis);
             // layers the box overlaps end at ceil(2 max) - 1, the ones entered are up to ceil(2 (max + delta + skin)) - 1
-            for (let layer = Math.ceil(max * 2), last = Math.ceil((max + delta + skin) * 2) - 1; layer <= last; layer++) {
+            for (let layer = Math.ceil(max * 2), last = Math.ceil((max + delta + skin) * 2) - 1; layer <= last && !stopped; layer++) {
                 if (this.#layerBlocks(axis, layer)) {
-                    this.#shift(axis, Math.min(delta, layer / 2 - skin - max));
-                    return true;
+                    move = Math.min(delta, layer / 2 - skin - max);
+                    stopped = true;
                 }
             }
         } else {
             const min = this.#boxMin(axis);
-            for (let layer = Math.floor(min * 2) - 1, last = Math.floor((min + delta - skin) * 2); layer >= last; layer--) {
+            for (let layer = Math.floor(min * 2) - 1, last = Math.floor((min + delta - skin) * 2); layer >= last && !stopped; layer--) {
                 if (this.#layerBlocks(axis, layer)) {
-                    this.#shift(axis, Math.max(delta, (layer + 1) / 2 + skin - min));
-                    return true;
+                    move = Math.max(delta, (layer + 1) / 2 + skin - min);
+                    stopped = true;
                 }
             }
         }
-        this.#shift(axis, delta);
-        return false;
+        // and the models' exact boxes, nearer than that
+        const limited = this.#modelLimit(axis, move);
+        this.#shift(axis, limited);
+        return stopped || limited !== move;
     }
 
     /**
@@ -575,6 +637,12 @@ export class Player {
                 for (let hz = lo[2]; hz <= hi[2]; hz++)
                     if (this.#fills(hx, hy, hz))
                         return true;
+        // a model's box (#models)
+        const min = [this.#boxMin(0), this.#boxMin(1), this.#boxMin(2)], max = [this.#boxMax(0), this.#boxMax(1), this.#boxMax(2)];
+        const n = this.#models(min[0], min[1], min[2], max[0], max[1], max[2]), boxes = this.#modelBoxes;
+        for (let i = 0; i < n; i++)
+            if ([0, 1, 2].every(a => boxes[i * 6 + a] < max[a] && boxes[i * 6 + 3 + a] > min[a]))
+                return true;
         return false;
     }
 

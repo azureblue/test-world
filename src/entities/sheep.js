@@ -1,11 +1,9 @@
-import { BLOCK_IDS, collisionOctants, getBlockById, isLiquid, isSolid, isXQuads, removed, withProperty } from "../blocks.js";
+import { BLOCK_IDS, blockOctants, collidesAt, getBlockById, isLiquid, isSolid, isXQuads, modelCollisionBoxes, removed, withProperty } from "../blocks.js";
 import { Player } from "../player.js";
 import { Settings } from "../settings.js";
 import { SHEEP_BOXES } from "./sheepModel.js";
 
 const DIRT = BLOCK_IDS.DIRT >>> 0, GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
-/** the models it never climbs (#ground) */
-const FENCES = new Set(["fence", "fence_gate"]);
 
 /** the kinds of entities, as sent to the clients (EntityUpdate) */
 export const ENTITY_KINDS = ["sheep"];
@@ -23,15 +21,16 @@ function sheepBody() {
 
 /**
  * The head sticks out of the body's box (a square, the player's physics: it turns with the sheep, the box doesn't), so
- * the brain keeps it out of blocks: points around it (its front corners, low and high; in blocks from the feet, in the
- * sheep's frame: sideways, forward, up) mustn't be in a block before it turns or walks.
+ * the brain keeps it out of blocks: points around it (its boxes' front corners, low and high: the wool's and the
+ * face's; in blocks from the feet, in the sheep's frame: sideways, forward, up) mustn't be in a block before it turns
+ * or walks.
  */
-const HEAD = SHEEP_BOXES.find(b => b.turn === "head");
-const HEAD_POINTS = [HEAD.from[0], HEAD.from[0] + HEAD.size[0]].flatMap(side =>
-    [HEAD.from[2] + 0.5, HEAD.from[2] + HEAD.size[2] - 0.5].map(up => [side, HEAD.from[1] + HEAD.size[1], up].map(c => c / 16)));
+const HEAD = SHEEP_BOXES.filter(b => b.turn === "head");
+const HEAD_POINTS = HEAD.flatMap(box => [box.from[0], box.from[0] + box.size[0]].flatMap(side =>
+    [box.from[2] + 0.5, box.from[2] + box.size[2] - 0.5].map(up => [side, box.from[1] + box.size[1], up].map(c => c / 16))));
 /** how far its head reaches forward (from its middle); how far ahead it looks at the ground walking (#walk): past its
  * head (which would meet a step first) */
-const HEAD_REACH = (HEAD.from[1] + HEAD.size[1]) / 16;
+const HEAD_REACH = Math.max(...HEAD.map(box => box.from[1] + box.size[1])) / 16;
 const AHEAD = HEAD_REACH + 0.15;
 /** how far its head may graze a wall turning (blocks): pixel exact, it'd be cornered next to every wall */
 const TURN_GRAZE = 2 / 16;
@@ -373,9 +372,12 @@ export class Sheep {
         if (!this.#world.isLoaded(ix, iy, feet))
             return null;
         for (let z = feet + 1; z >= feet - 3; z--) {
-            const block = this.#world.blockAt(ix, iy, z), octants = collisionOctants(block);
-            // a fence (a closed gate) counts as a block and a half: never a step (the player can jump onto one)
-            if (octants !== 0 && FENCES.has(getBlockById(block).model))
+            const block = this.#world.blockAt(ix, iy, z), octants = blockOctants(block);
+            // a model's box (a fence's post or arm, a closed gate; exactly: beside it, the ground under it) counts as a
+            // block and a half: never a step (the player can jump onto one)
+            const fx = px - ix, fy = py - iy;
+            if (modelCollisionBoxes(block, (dx, dy) => this.#world.blockAt(ix + dx, iy + dy, z))
+                .some(b => fx >= b[0] && fx < b[3] && fy >= b[1] && fy < b[4]))
                 return z + 1.5;
             if (octants >> (quarter | 4) & 1)
                 return z + 1;
@@ -417,8 +419,9 @@ export class Sheep {
     }
 
     /**
-     * Whether its head would be out of blocks facing yaw with its feet at x, y, z (HEAD_POINTS: the half blocks the
-     * player's physics collides with); inset: the points that much inside its corners (blocks).
+     * Whether its head would be out of blocks facing yaw with its feet at x, y, z (HEAD_POINTS, against what the
+     * player's physics collides with: collidesAt, a fence's post exactly); inset: the points that much inside its
+     * corners (blocks).
      */
     #headClear(yaw, x, y, z, inset = 0) {
         const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -428,9 +431,7 @@ export class Sheep {
             side -= Math.sign(side) * inset;
             // the sheep's frame: forward along the yaw, its right side (side > 0) clockwise from it
             const px = x + c * forward + s * side, py = y + s * forward - c * side, pz = z + up;
-            const block = this.#world.blockAt(Math.floor(px), Math.floor(py), Math.floor(pz));
-            const octant = (Math.floor(px * 2) & 1) | (Math.floor(py * 2) & 1) << 1 | (Math.floor(pz * 2) & 1) << 2;
-            if ((collisionOctants(block) >> octant & 1) !== 0)
+            if (collidesAt(this.#world, px, py, pz))
                 return false;
         }
         return true;

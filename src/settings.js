@@ -135,9 +135,10 @@ export const Settings = {
             // blocks per second
             speed: 4.3,
             sprintMultiplier: 1.3,
-            // how fast the speed changes, blocks per second², on the ground and in the air
+            // how fast the speed changes, blocks per second², on the ground and in the air (in the air enough to steer a
+            // jump: a stop from walking in ~0.3 s, a jump lasting ~0.65 s; landing on a fence's post, a block up)
             groundAcceleration: 50,
-            airAcceleration: 3,
+            airAcceleration: 15,
             // blocks per second²; with jumpSpeed 8.1 a jump reaches ~1.27 blocks and lasts ~0.65 s (at physicsRate 120)
             gravity: 25,
             jumpSpeed: 8.1,

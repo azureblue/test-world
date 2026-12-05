@@ -8,23 +8,27 @@
 export const SHEEP_TEXTURE_SIZE = 64;
 
 /**
- * A box of a model: from, size in sixteenths (x width, y length, z height), its unwrapped faces' corner in the texture,
- * the point it turns about (sixteenths), which way it turns: "head" (pitched down eating), "leg" (swinging, in phase
- * 0 or 1: diagonal pairs together), or none.
- * @typedef {{from: number[], size: number[], uv: number[], pivot?: number[], turn?: "head" | "leg", phase?: number}} EntityBox
+ * A box of a model: what part it is (its painting), from, size in sixteenths (x width, y length, z height), its
+ * unwrapped faces' corner in the texture, the point it turns about (sixteenths), which way it turns: "head" (pitched
+ * down eating), "leg" (swinging, in phase 0 or 1: diagonal pairs together), or none.
+ * @typedef {{part: string, from: number[], size: number[], uv: number[], pivot?: number[], turn?: "head" | "leg", phase?: number}} EntityBox
  */
 
 /** @type {EntityBox[]} */
 export const SHEEP_BOXES = [
-    { from: [-6, -9, 7], size: [12, 18, 11], uv: [0, 0] },
-    // the head: in front, its top above the body's
-    { from: [-3.5, 7, 13], size: [7, 7, 7], uv: [0, 30], pivot: [0, 8, 15], turn: "head" },
+    { part: "body", from: [-6, -9, 7], size: [12, 18, 11], uv: [0, 0] },
+    // the head: a bush of wool in front, its top above the body's, and the face sticking out of it by 2 (narrower by a
+    // pixel each side, lower: wool beside it and above it); both turn together
+    { part: "headWool", from: [-4, 6, 13], size: [8, 6, 8], uv: [0, 30], pivot: [0, 8, 15], turn: "head" },
+    { part: "face", from: [-3, 12, 13.5], size: [6, 2, 6], uv: [0, 46], pivot: [0, 8, 15], turn: "head" },
+    // a short tail of wool at the back, under the body's top
+    { part: "tail", from: [-1.5, -11, 11], size: [3, 2, 5], uv: [20, 46] },
     // the legs: a gap of 2 between the left and the right ones; the back ones a quarter narrower on each side, so a front
     // and a back leg crossing (swinging past each other) never have their sides in one plane (no fight for depth)
-    { from: [-5, 3, 0], size: [4, 4, 8], uv: [32, 30], pivot: [-3, 5, 8], turn: "leg", phase: 0 },
-    { from: [1, 3, 0], size: [4, 4, 8], uv: [32, 30], pivot: [3, 5, 8], turn: "leg", phase: 1 },
-    { from: [-4.75, -7, 0], size: [3.5, 4, 8], uv: [32, 30], pivot: [-3, -5, 8], turn: "leg", phase: 1 },
-    { from: [1.25, -7, 0], size: [3.5, 4, 8], uv: [32, 30], pivot: [3, -5, 8], turn: "leg", phase: 0 }
+    { part: "leg", from: [-5, 3, 0], size: [4, 4, 8], uv: [32, 30], pivot: [-3, 5, 8], turn: "leg", phase: 0 },
+    { part: "leg", from: [1, 3, 0], size: [4, 4, 8], uv: [32, 30], pivot: [3, 5, 8], turn: "leg", phase: 1 },
+    { part: "leg", from: [-4.75, -7, 0], size: [3.5, 4, 8], uv: [32, 30], pivot: [-3, -5, 8], turn: "leg", phase: 1 },
+    { part: "leg", from: [1.25, -7, 0], size: [3.5, 4, 8], uv: [32, 30], pivot: [3, -5, 8], turn: "leg", phase: 0 }
 ];
 
 /**
@@ -38,8 +42,8 @@ export function boxFaces([w, l, h]) {
 }
 
 /**
- * The sheep's texture: wool (off-white, a little uneven) on the body, the head's top, back and sides; its face in front
- * (beige, dark eyes, a pink nose); the legs beige with wool at the top and dark hooves.
+ * The sheep's texture: wool (off-white, a little uneven) on the body, the head's bush and the tail; the face beige
+ * (wool on its top, eyes dark and white and a pink nose in front); the legs beige with wool at the top and dark hooves.
  * @returns {Uint8Array} RGBA, SHEEP_TEXTURE_SIZE², rows from the top
  */
 export function sheepTexture() {
@@ -61,20 +65,29 @@ export function sheepTexture() {
                 set(tu, tv, painter(face, (u + 0.5) / fw, (v + 0.5) / fh, tu, tv));
             }
     });
-    const [body, head, leg] = [SHEEP_BOXES[0], SHEEP_BOXES[1], SHEEP_BOXES[2]];
-    paint(body, (face, s, t, u, v) => wool(u, v));
-    paint(head, (face, s, t, u, v) => {
-        if (face !== 3)
-            return face === 1 || ((face === 2 || face === 4) && t > 0.5) ? skin(u, v) : wool(u, v);
-        // the face: eyes at a third of the height, the nose low in the middle, wool on the top row
-        if (t < 0.17)
+    const part = (name) => SHEEP_BOXES.find(b => b.part === name);
+    for (const name of ["body", "headWool", "tail"])
+        paint(part(name), (face, s, t, u, v) => wool(u, v));
+    const faceBox = part("face"), [faceWidth, , faceHeight] = faceBox.size;
+    paint(faceBox, (face, s, t, u, v) => {
+        // wool on top, as a fringe of the bush
+        if (face === 0)
             return wool(u, v);
-        if (t > 0.33 && t < 0.5 && (Math.abs(s - 0.25) < 0.09 || Math.abs(s - 0.75) < 0.09))
+        if (face !== 3)
+            return skin(u, v);
+        // in front, by texel (column from the left, row from the top): a row of wool on top; the eyes in the third row,
+        // at the sides, dark outside and white towards the middle; the nose low in the middle
+        const column = Math.floor(s * faceWidth), row = Math.floor(t * faceHeight);
+        if (row === 0)
+            return wool(u, v);
+        if (row === 2 && (column === 0 || column === faceWidth - 1))
             return [30, 26, 24];
-        if (t > 0.75 && Math.abs(s - 0.5) < 0.17)
+        if (row === 2 && (column === 1 || column === faceWidth - 2))
+            return [236, 234, 228];
+        if (row >= faceHeight - 2 && Math.abs(column - (faceWidth - 1) / 2) <= 1)
             return [214, 150, 150];
         return skin(u, v);
     });
-    paint(leg, (face, s, t, u, v) => face === 1 || t > 0.85 ? [70, 58, 48] : face === 0 || t < 0.3 ? wool(u, v) : skin(u, v));
+    paint(part("leg"), (face, s, t, u, v) => face === 1 || t > 0.85 ? [70, 58, 48] : face === 0 || t < 0.3 ? wool(u, v) : skin(u, v));
     return data;
 }

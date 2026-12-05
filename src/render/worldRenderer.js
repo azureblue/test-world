@@ -545,7 +545,7 @@ export class WorldRenderer {
         this.#texArray.unbindClamped(gl);
         // the animals: closed boxes, their back faces culled
         gl.enable(gl.CULL_FACE);
-        this.#entities.draw(world.entities, (x, y, z) => world.lightAt(x, y, z));
+        this.#entities.draw(world.entities, world);
         gl.disable(gl.CULL_FACE);
         meshDrawer.stats.entities = world.entities.all.size;
         meshDrawer.stats.entityDraws = this.#entities.boxes > 0 ? 1 : 0;

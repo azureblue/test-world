@@ -244,11 +244,44 @@ export class World {
      * (ChunkResponse.dark) none (15).
      */
     lightAt(ix, iy, iz) {
-        const entry = this.#chunks.getLoaded(ix >> CHUNK_SIZE_BIT_LEN, iy >> CHUNK_SIZE_BIT_LEN, iz >> CHUNK_SIZE_BIT_LEN);
-        // the cell in the light, the chunk with a 1 block border
-        const size = CHUNK_SIZE + 2;
-        return entry?.light == null ? (entry?.dark ? 15 : 0)
-            : entry.light[(((iz & CHUNK_SIZE_MASK) + 1) * size + (iy & CHUNK_SIZE_MASK) + 1) * size + (ix & CHUNK_SIZE_MASK) + 1];
+        return lightIn(this.#chunks.getLoaded(ix >> CHUNK_SIZE_BIT_LEN, iy >> CHUNK_SIZE_BIT_LEN, iz >> CHUNK_SIZE_BIT_LEN), ix, iy, iz);
+    }
+
+    /**
+     * The light at a point, smooth: the 8 cells around it blended by how near it is to their middles (the solid ones
+     * left out: they hold no light), so something moving through the cells (an animal) changes its light gradually.
+     * The 8 cells are mostly in one chunk: then it's looked up once (else each cell's).
+     * @param {{sky: number, block: number}} out sky darkness and block light, 0..15 (fractions between)
+     */
+    smoothLightAt(x, y, z, out) {
+        const fx = x - 0.5, fy = y - 0.5, fz = z - 0.5;
+        const x0 = Math.floor(fx), y0 = Math.floor(fy), z0 = Math.floor(fz), tx = fx - x0, ty = fy - y0, tz = fz - z0;
+        const b = CHUNK_SIZE_BIT_LEN, cx = x0 >> b, cy = y0 >> b, cz = z0 >> b;
+        const oneChunk = (x0 + 1) >> b === cx && (y0 + 1) >> b === cy && (z0 + 1) >> b === cz;
+        const chunk = oneChunk ? this.#chunks.getLoaded(cx, cy, cz) : undefined;
+        let weights = 0, sky = 0, block = 0;
+        for (let k = 0; k < 8; k++) {
+            const dx = k & 1, dy = k >> 1 & 1, dz = k >> 2, ix = x0 + dx, iy = y0 + dy, iz = z0 + dz;
+            const weight = (dx ? tx : 1 - tx) * (dy ? ty : 1 - ty) * (dz ? tz : 1 - tz);
+            if (weight === 0)
+                continue;
+            const entry = oneChunk ? chunk : this.#chunks.getLoaded(ix >> b, iy >> b, iz >> b);
+            if (entry !== undefined && isSolid(entry.chunk.data.getVoxelXYZ(ix & CHUNK_SIZE_MASK, iy & CHUNK_SIZE_MASK, iz & CHUNK_SIZE_MASK)))
+                continue;
+            const l = lightIn(entry, ix, iy, iz);
+            sky += weight * (l & 15);
+            block += weight * (l >> 4 & 15);
+            weights += weight;
+        }
+        if (weights === 0) {
+            // all solid round it (inside a wall): its own cell's
+            const l = this.lightAt(Math.floor(x), Math.floor(y), Math.floor(z));
+            out.sky = l & 15;
+            out.block = l >> 4 & 15;
+        } else {
+            out.sky = sky / weights;
+            out.block = block / weights;
+        }
     }
 
     /**
@@ -263,6 +296,16 @@ export class World {
         const dark = Math.pow(falloff, 7), r = 1 - (l >> 4) / 15;
         return Math.max(Math.pow(falloff, (15 - (15 - (l & 15)) * sun) * 7 / 15), dark + (1 - dark) * (1 - r) / (r * 3 + 1));
     }
+}
+
+/**
+ * A cell's light in its chunk's entry (World.lightAt): the cell in the light, the chunk with a 1 block border; none
+ * (not loaded, no light) full sky light, a dark one's none.
+ */
+function lightIn(entry, ix, iy, iz) {
+    const size = CHUNK_SIZE + 2;
+    return entry?.light == null ? (entry?.dark ? 15 : 0)
+        : entry.light[(((iz & CHUNK_SIZE_MASK) + 1) * size + (iy & CHUNK_SIZE_MASK) + 1) * size + (ix & CHUNK_SIZE_MASK) + 1];
 }
 
 /**

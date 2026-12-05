@@ -38,8 +38,8 @@ world is `WorldState` (with `isInWater`).
 The body is the player's box: a square on the ground that doesn't turn, 0.9 wide (`Settings.entities.sheep`); the sheep
 is longer, its head sticking out in front. A box round all of it at any yaw would be 1.35 wide (no 1-wide gaps), so the
 brain keeps the head out of blocks instead: before turning or stepping forward it checks points around the head (its
-front corners, low and high: `HEAD_POINTS` in `sheep.js`, from the model) against the half blocks the physics collides
-with; blocked, it doesn't turn that way or walk on (it gives up the walk), unless the head would be clear a block higher
+front corners, low and high: `HEAD_POINTS` in `sheep.js`, from the model) against what the physics collides with
+(`collidesAt`: half blocks, a fence's post and arms exactly); blocked, it doesn't turn that way or walk on (it gives up the walk), unless the head would be clear a block higher
 on a step it jumps onto (with the player's jump, ~1.27 blocks: out of a hole a block deep).
 
 ## The brain
@@ -59,7 +59,8 @@ came from and return to it.
 - **The spot:** 2..7 blocks away, the ground on the straight way there looked at (every half block): no wall (2 up or
   more), drop of 2 or more or water on it; a step a block up or down on it only now and then
   (`Settings.entities.sheep.stepChance`, 0.25: that walk takes its steps); a fence or a closed gate is never a step
-  (a block and a half to it, as Minecraft's: the player can jump onto one, a sheep can't, so a pen keeps them).
+  (where its post or arm is, exactly: a block and a half to it, as Minecraft's: the player can jump onto one, a sheep
+  can't, so a pen keeps them).
 - **The way:** straight at the spot if that's walkable (the ground just past its head flat, up or down a slab at most,
   or a step on a walk that takes them; its head clear of blocks), else along a wall (an axis direction within 90° of
   the spot, the nearer first: it slides along the wall as the player does), else a new spot away from where it was
@@ -123,8 +124,9 @@ Daylight is the sky seen straight up (the worker doesn't follow the time of day;
 ## Drawing
 
 - **The model:** boxes in sixteenths with pivots, like the block models but each part can turn: the sheep's body,
-  head (turned down eating), four legs (swinging walking). In JS (`entities/sheepModel.js`), with a texture made
-  once (`entities/sheepTexture.js`: drawn on a canvas, no image file yet).
+  head (a bush of wool and the face sticking out of it in front, turned down together eating), a short tail, four
+  legs (swinging walking). In JS (`entities/sheepModel.js`), with its texture painted once there (no image file
+  yet): each part's faces by what it is (wool, the face's eyes and nose, the legs' hooves).
 - **The pass:** `entity.vert` / `entity.frag`, an instance per box part (its transform, size, texture coordinates,
   light), the box's 36 corners from `gl_VertexID`; drawn after the opaque blocks.
 - **Light:** the world's light at the entity's feet (`World.brightnessAt`, as the particles), each face shaded by its
@@ -158,3 +160,11 @@ evenly over the grass.
 - Saving them with their chunk; more kinds (a shared brain with parameters); hitting them (knockback, a red flash),
   drops when there are items; shearing (wool regrowing when it eats).
 - Many entities: the worker sends only the ones near each client, and less often far away.
+- Spreading out: in a closed space (a pen) the sheep crowd in the middle. A spot (#pickTarget) is kept only with
+  the whole straight way there clear, so from near a wall most spots are thrown away and the ones kept lie towards
+  the middle (random waypoints' bias); and nothing keeps them apart but bumping. So: a blocked way stops short (the
+  last clear point, at least 2 blocks off) instead of being thrown away, so spots along a wall are reached (grazing
+  along the fence); and of 3..4 candidate spots the one with the most room (farthest from the nearest other sheep
+  within ~4 blocks, the grid asked: it's rebuilt every tick for bumping), with some chance: they spread evenly, not
+  held apart. Maybe a herd's weak pull (within ~8 blocks of its middle) in the open. Checked by how evenly sheep in a
+  pen spread over time (in the middle against near the walls, like the pen's areas).

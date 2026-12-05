@@ -1,8 +1,8 @@
 # Block models and orientations: torches, fences, rotated trunks
 
 Status: done: cubes turned (trunks along x and y), the torch (a model of plain boxes: definitions, its own mesh and
-pass, light, placing; see "Done: the torch"), fences (parts by connection, collision as half blocks, one model for
-every wood; see "Done: fences").
+pass, light, placing; see "Done: the torch"), fences (parts by connection, exact collision boxes with arms, one model
+for every wood; see "Done: fences").
 
 ## The problem
 
@@ -84,8 +84,9 @@ it to use; z is up, as in the world. Defined in `blocks.json`:
   and walls). The connections come from the neighbours when meshing; nothing is stored.
 - **`box`:** the outline and what the ray cast hits (the cell if left out); turned and connected like the parts
   (later: a box per part).
-- **`collision`:** what the player bumps into (the boxes if left out; `"solid": false`: nothing, the torch). A fence
-  is 1.5 blocks high to collide with, as in Minecraft, so it can't be jumped over.
+- **`collision`:** what bodies bump into (the boxes if left out; `"solid": false`: nothing, the torch): boxes, and
+  boxes there only when connected (`{"when": "front", "box": [...]}`: an arm, turned to each side it connects to as a
+  part with `turnParts`).
 - **`wall`:** where an `orient: face` model sits on a wall, in sixteenths (the torch upright, moved to touch it).
 
 A model block isn't a solid cube: it doesn't hide its neighbours' faces (a model's own box face lying on the cell's
@@ -165,10 +166,12 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
   on its post). Two fences: 2 posts × 5 quads + 2 rails × 4 = 18 quads, 36 triangles.
 - **Ray cast, outline:** each part's box (`box`, or round its elements), the nearest hit; the outline round all of
   them (the hit's `box`).
-- **Collision, as half blocks:** the player collides with half-block cells (octants), so a model's `collision` boxes
-  (sixteenths, up to 32 high: into the cell above) count as the half blocks they reach into: the fence's post,
-  `[6, 6, 0, 10, 10, 16]`, its whole cell, a block high (it can be jumped onto; Minecraft's 1.5 can't). The player
-  stops 6/16 short of the post and can't squeeze past it; exact boxes would mean reworking the player's collision.
+- **Collision, exact:** bodies (the player, the animals) collide with blocks by half-block cells (octants), but with a
+  model's `collision` boxes exactly (`Model.collisionBoxes`, by facing, connections and state; player.js: a move stops
+  skin short of the nearest box ahead too): the fence's post `[6, 6, 0, 10, 10, 16]`, a block high (it can be stood
+  on; Minecraft's 1.5 can't), and an arm `[6, 0, 0, 10, 6, 16]` to each side it connects to, so a fence line is closed
+  but a path a block wide between two fence rows is nearly 2 wide. A post is narrow: a jump lands on it with the
+  forward speed let go above it (the air's control, `walk.airAcceleration`), held on it carries over. `collidesAt` (blocks.js) answers the same for a point (the sheep's brain looks with it).
 - **In water:** `waterlogs: true`: water flows through a fence's cell as through a plant's, the fence kept (its id
   with the water's bits: `standsInWater`, `flooded`, `drained`, `removed` in `blocks.js`); placed into water it stands
   in it, water placed on it fills it, broken it leaves the water. The meshers draw the water as for a plant in water.

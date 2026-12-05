@@ -103,8 +103,12 @@ export class Model {
     waterlogs;
     /** whether a torch can stand on its top (a fence post), as on a solid block */
     supports;
-    /** the collision boxes, closed and open (sixteenths, z up to 32: into the cell above) */
+    /** the collision boxes, closed and open: each its box (sixteenths, z up to 32: into the cell above), the side it's
+     * there for when connected (as a part's when; null: always)
+     * @type {Array<Array<{box: number[], when: number | null}>>} */
     #collision;
+    /** collisionBoxes' by open << 8 | facing << 4 | connections, made on first use */
+    #collisionBoxes = new Map();
     /** collisionAt's half blocks by open << 3 | facing, made on first use */
     #collisionAt = [];
     /** quads and boxes by facing, connections (and bridges) and state, built on first use */
@@ -191,11 +195,18 @@ export class Model {
         this.icon = def.icon ?? "model";
         if (this.icon !== "model" && this.icon !== "flat")
             fail(`icon "${this.icon}": "model" or "flat"`);
-        // what the player bumps into: closed (collision), open (openCollision: none by default)
-        const collision = (list, what) => (list ?? []).map((c, i) => {
+        // what bodies bump into: closed (collision), open (openCollision: none by default); a box, or one there only
+        // when connected to a side ({when, box}: an arm, turned to each side it connects to with turnParts)
+        const collision = (list, what) => (list ?? []).map((entry, i) => {
+            const c = Array.isArray(entry) ? entry : entry?.box;
             if (!Array.isArray(c) || c.length !== 6 || c.some((v, a) => !Number.isInteger(v) || v < 0 || v > (a % 3 === 2 ? 32 : 16)) || c[0] >= c[3] || c[1] >= c[4] || c[2] >= c[5])
                 fail(`${what} box ${i} ${JSON.stringify(c)}: [x0, y0, z0, x1, y1, z1] in whole sixteenths, z up to 32`);
-            return c;
+            const when = Array.isArray(entry) || entry.when === undefined ? null : SIDES.indexOf(entry.when);
+            if (when === -1)
+                fail(`${what} box ${i}: when "${entry.when}", one of ${SIDES.join(", ")}`);
+            if (when !== null && this.connects === null)
+                fail(`${what} box ${i}: by connection (when) without connects`);
+            return { box: c, when };
         });
         this.#collision = [collision(def.collision, "collision"), collision(def.openCollision, "openCollision")];
         if (def.openCollision !== undefined && !this.toggles)
@@ -225,7 +236,9 @@ export class Model {
         let c = this.#collisionAt[key];
         if (c === undefined) {
             c = { octants: 0, above: 0 };
-            for (const b of this.#collision[open]) {
+            for (const { box: b, when } of this.#collision[open]) {
+                if (when !== null)
+                    continue;
                 const turned = this.#turned({ from: b.slice(0, 3), to: b.slice(3), faces: [] }, facing);
                 for (let o = 0; o < 16; o++) {
                     const lo = [o & 1, o >> 1 & 1, o >> 2].map(h => h * 8);
@@ -236,6 +249,43 @@ export class Model {
             this.#collisionAt[key] = c;
         }
         return c;
+    }
+
+    /**
+     * What bodies bump into (player.js: exactly, not by half blocks): the collision boxes for a facing, connections
+     * (the arms for the sides it connects to) and state, in blocks (0..1 in the cell, z up to 2: into the cell above):
+     * [x0, y0, z0, x1, y1, z1] each. Don't change them.
+     * @param {number} facing
+     * @param {number} connections bits by side (SIDES)
+     * @param {number} open its state (1 open: openCollision)
+     * @returns {number[][]}
+     */
+    collisionBoxes(facing, connections, open) {
+        const key = open << 8 | facing << 4 | connections;
+        let boxes = this.#collisionBoxes.get(key);
+        if (boxes === undefined) {
+            boxes = [];
+            const asElement = b => ({ from: b.slice(0, 3), to: b.slice(3), faces: [] });
+            for (const { box, when } of this.#collision[open]) {
+                if (when === null) {
+                    const t = this.#turned(asElement(box), facing);
+                    boxes.push([...t.from, ...t.to]);
+                    continue;
+                }
+                for (let side = 0; side < 4; side++) {
+                    if (!(connections >> side & 1) || (!this.turnParts && side !== when))
+                        continue;
+                    // quarter turns from the side it's given for to this one, as a part's (#partsFor)
+                    let t = asElement(box);
+                    for (let k = (side - when + 4) % 4; k > 0; k--)
+                        t = turnElement(t);
+                    boxes.push([...t.from, ...t.to]);
+                }
+            }
+            boxes = boxes.map(b => b.map(c => c / 16));
+            this.#collisionBoxes.set(key, boxes);
+        }
+        return boxes;
     }
 
     /** a box turned by a facing: a quarter turn per side from front (1) for a model without a wall, else as it is */

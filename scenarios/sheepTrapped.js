@@ -10,7 +10,7 @@ export async function world(seed) {
     return (await SceneGenerator.over("flat", seed))
         // the pen: a ring of fence
         .fillBorder(-5, -5, 1, 5, 5, 1, "FENCE")
-        .herd(0, 0, 5)
+        .herd(0, 0, 20)
         
         // .fillBorder(-20, -20, 1, 20, 20, 1, "ROCK");
 

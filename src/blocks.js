@@ -414,6 +414,41 @@ export function collisionOctants(block) {
     return model ? model.collisionAt(blockFacing(block), isOpen(block)).octants : blockOctants(block);
 }
 
+/**
+ * A model block's collision boxes (Model.collisionBoxes: exact, with its connections and state), in blocks in its cell;
+ * none for any other block.
+ * @param {number} block
+ * @param {(dx: number, dy: number) => number} neighbour the block beside it, by step on the ground
+ * @returns {number[][]}
+ */
+export function modelCollisionBoxes(block, neighbour) {
+    const model = getBlockById(block)?.shape;
+    if (!model)
+        return [];
+    const connections = model.connects === null ? 0 : modelConnections(block, neighbour) & 15;
+    return model.collisionBoxes(blockFacing(block), connections, isOpen(block));
+}
+
+/**
+ * Whether a body bumps into something at a point of the world (blocks): a model's collision boxes, exactly (its own
+ * cell's, the one below's reaching up into it; player.js collides so), else the block's octants.
+ * @param {{blockAt: (x: number, y: number, z: number) => number}} world
+ */
+export function collidesAt(world, px, py, pz) {
+    const ix = Math.floor(px), iy = Math.floor(py), iz = Math.floor(pz);
+    const block = world.blockAt(ix, iy, iz);
+    const octant = (Math.floor(px * 2) & 1) | (Math.floor(py * 2) & 1) << 1 | (Math.floor(pz * 2) & 1) << 2;
+    if ((blockOctants(block) >> octant & 1) !== 0)
+        return true;
+    for (const [cz, b] of [[iz, block], [iz - 1, world.blockAt(ix, iy, iz - 1)]]) {
+        const fx = px - ix, fy = py - iy, fz = pz - cz;
+        for (const box of modelCollisionBoxes(b, (dx, dy) => world.blockAt(ix + dx, iy + dy, cz)))
+            if (fx >= box[0] && fx < box[3] && fy >= box[1] && fy < box[4] && fz >= box[2] && fz < box[5])
+                return true;
+    }
+    return false;
+}
+
 /** @param {number} block */
 export function collisionAbove(block) {
     const model = getBlockById(block)?.shape;

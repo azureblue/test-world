@@ -2,13 +2,14 @@
 
 // Entities (render/entityRenderer.js, docs/proposals/entities.md): an instance per box of an animal's model, its 36
 // corners from gl_VertexID (6 faces of 2 triangles, no vertex buffer). a_m0..a_m2: the rows of its transform (the unit
-// cube to the world: its size, turn, place); a_box: its size in texels (W, L, H), the light at the animal (as the
-// meshers': sky darkness in bits 0..3, block light in 4..7); a_uv: its unwrapped faces' corner in the texture (texels).
+// cube to the world: its size, turn, place); a_box: its size in texels (W, L, H), the sky darkness at the animal (0..15,
+// smooth: World.smoothLightAt); a_uv: its unwrapped faces' corner in the texture (texels), the block light at the
+// animal (0..15, smooth).
 layout (location = 0) in vec4 a_m0;
 layout (location = 1) in vec4 a_m1;
 layout (location = 2) in vec4 a_m2;
 layout (location = 3) in vec4 a_box;
-layout (location = 4) in vec2 a_uv;
+layout (location = 4) in vec3 a_uv;
 // Camera block: identical in every vertex shader, see README.md
 layout (std140) uniform Camera {
     highp mat4 cam_projection_view;
@@ -61,7 +62,7 @@ void main() {
     else if (face == 3) { p = vec3(1.0f - s, 1, 1.0f - t); rect = vec4(w.y, w.y, w.x, w.z); }
     else if (face == 4) { p = vec3(0, 1.0f - s, 1.0f - t); rect = vec4(w.y + w.x, w.y, w.y, w.z); }
     else { p = vec3(s, 0, 1.0f - t); rect = vec4(2.0f * w.y + w.x, w.y, w.x, w.z); }
-    v_uv = (a_uv + rect.xy + st * rect.zw) * u_texel;
+    v_uv = (a_uv.xy + rect.xy + st * rect.zw) * u_texel;
 
     vec4 local = vec4(p, 1.0f);
     vec3 pos = vec3(dot(a_m0, local), dot(a_m1, local), dot(a_m2, local));
@@ -77,9 +78,8 @@ void main() {
         + n2.x * (n.x > 0.0f ? norm_to_light_map[4] : norm_to_light_map[2])
         + n2.y * (n.y > 0.0f ? norm_to_light_map[3] : norm_to_light_map[1]);
     // as in model.vert: the sky light shaded by direction, block light only a little
-    uint light = uint(a_box.w);
     float ambient_face = 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f));
-    float sky = 15.0f - float(light & 15u), block = float(light >> 4 & 15u);
+    float sky = 15.0f - a_box.w, block = a_uv.z;
     float sky_light = pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f));
     v_light = max(sky_light * mix(ambient_face, sky_face, sky / 15.0f), block_brightness(block) * ambient_face);
 }

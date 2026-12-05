@@ -54,7 +54,7 @@
             "connects": "fence",
             "waterlogs": true,
             "supports": true,
-            "collision": [[6, 6, 0, 10, 10, 16]]
+            "collision": [[6, 6, 0, 10, 10, 16], { "when": "front", "box": [6, 0, 0, 10, 6, 16] }]
         },
         "fence_gate": {
             "parts": [

@@ -9,7 +9,7 @@ Each file describes the problem, the proposed design and a suggested order of wo
 | [Rendering performance](rendering-performance.md) | partly done |
 | [Worker pipeline: world worker as coordinator](worker-pipeline.md) | partly done: protocol, scheduler, world worker owning edits and simulation, generator pool; next: light and meshing in workers |
 | [Water flow](water-flow.md) | done: levels, source and flowing water; slopes and cost later |
-| [Block models and orientations](block-models.md) | turned cubes (trunks along x, y), models of boxes in sixteenths with their own mesh and pass, light from models: the torch, fences (connecting parts, every wood, half-block collision) done |
+| [Block models and orientations](block-models.md) | turned cubes (trunks along x, y), models of boxes in sixteenths with their own mesh and pass, light from models: the torch, fences (connecting parts, every wood, exact collision boxes) done |
 | [Block state: properties in the block value](block-state.md) | done: the value's bits rearranged (one state field), properties (`state` in blocks.json), the fence gate |
 | [Entities: animals, the sheep first](entities.md) | in progress: the sheep in the world worker (the player's body, a brain, eating grass), grass growing back (random ticks), drawing |
 | [Day and night: the sun, the moon, the stars](day-night.md) | done: the time of day (sky.dayLength), one twilight band, the light as three sources added up, the moon on the sun's path, stars, each sky part switchable |
