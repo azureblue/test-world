@@ -8,6 +8,7 @@ import { SimplexNoiseGenerator } from "../noise/opensimplex2.js";
 import { Array2D, ImagePixels } from "../utils.js";
 import { LinearCurve, point } from "./curve.js";
 import { testgen } from "./generators.js";
+import { herdGrid } from "./herds.js";
 import { CurveNode, GenericNode, GenNode } from "./node.js";
 import { SPECIES, TreeBuilder } from "./trees/treeBuilder.js";
 
@@ -489,6 +490,11 @@ export class NoiseChunkGenerator extends ChunkGenerator {
 
     static async create(seed, params = {}) {
         return new NoiseChunkGenerator(seed);
+    }
+
+    /** herds here and there (the spot's ground checked when they spawn: grass) */
+    herds(cx, cy) {
+        return herdGrid(this.seed, cx, cy, () => 0.4);
     }
 
     /**

@@ -195,6 +195,11 @@ export const Settings = {
     // animals (docs/proposals/entities.md), simulated in the world worker
     entities: {
         enabled: true,
+        // how far the player may be in an animal's box (blocks): pushed out past it; that lean pushes the animal away,
+        // at most shoveSpeed (blocks per second): the player pushing one is held back to it (docs/proposals/entities.md,
+        // bumping into each other)
+        lean: 0.15,
+        shoveSpeed: 1,
         // the sheep: this many kept within spawnRadius blocks of the load center (a new one on a grass block there),
         // removed farther than despawnRadius; the body (as the player's: width, height, eyeHeight; walking speed, blocks
         // per second); eating: the chance of starting to when it stops on grass, seconds head down; the chance it takes
@@ -306,7 +311,7 @@ export const Settings = {
         // the share of the day the sun is above the horizon, 0.5..0.95: its path a circle about the sky's pole, raised
         // towards it for longer days (as in summer: sun.js, sunPath); 0.5: as far below the horizon at midnight as up
         // at noon
-        dayShare: 0.6,
+        dayShare: 0.64,
         // the glow around the sun: strength (added to the sky) and how far it reaches, in degrees (where it's 10%)
         sunGlow: 0.35,
         sunGlowSize: 20,

@@ -1,6 +1,10 @@
 import { BLOCK_IDS } from "../../blocks.js";
 import { CHUNK_SIZE, ChunkBlockData, ChunkGenerator } from "../../chunk/chunk.js";
 import { Vec3 } from "../../geom.js";
+import { herdGrid } from "../herds.js";
+
+/** the chance of a herd on a grid cell (gen/herds.js): the grass is everywhere */
+const HERD_CHANCE = 0.5;
 
 export class FlatGenerator extends ChunkGenerator {
 
@@ -31,6 +35,11 @@ export class FlatGenerator extends ChunkGenerator {
     /** the grass at 0 */
     solidTops(cx, cy) {
         return new Int32Array(CHUNK_SIZE * CHUNK_SIZE);
+    }
+
+    /** herds on the grass, here and there */
+    herds(cx, cy) {
+        return herdGrid(this.seed, cx, cy, () => HERD_CHANCE);
     }
 
     static async create(seed, params = {}) {

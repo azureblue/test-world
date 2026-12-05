@@ -8,6 +8,37 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Test scenario</title>
+<style>
+    /* the list (no ?name=): scrolls, readable */
+    body.list {
+        overflow: auto;
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 16px;
+        font: 14px system-ui, sans-serif;
+        background: #1e2126;
+        color: #d8dde3;
+    }
+
+    body.list ul {
+        list-style: none;
+        padding: 0;
+    }
+
+    body.list li {
+        margin: 0 0 14px;
+    }
+
+    body.list a {
+        color: #5aa0f0;
+        font-weight: bold;
+    }
+
+    body.list p {
+        margin: 4px 0 0;
+        color: #8b949e;
+    }
+</style>
 
 <body>
     <div id="stats"></div>
@@ -21,13 +52,41 @@
 
     const name = new URLSearchParams(location.search).get("name");
     if (name === null || !/^[\w-]+$/.test(name)) {
-        document.body.textContent = "Add ?name=<scenario>, a module in scenarios/, e.g. ?name=pool";
+        showList();
     } else {
         const path = new URL(`./${name}.js`, import.meta.url).pathname;
         const scenario = await import(path);
         const game = await TestGame.start({ ...scenario.settings, "world.generator": path });
         window.testGame = game;
         await scenario.run?.(game);
+    }
+
+    /** the scenarios (list.json: their names), each a link to run it, with its description (the module's) */
+    async function showList() {
+        document.body.replaceChildren();
+        document.body.className = "list";
+        const h = document.createElement("h1");
+        h.textContent = "Scenarios";
+        const ul = document.createElement("ul");
+        document.body.append(h, ul);
+        const names = await (await fetch(new URL("./list.json", import.meta.url))).json();
+        const scenarios = await Promise.all(names.map(async name => {
+            try {
+                return { name, what: (await import(new URL(`./${name}.js`, import.meta.url).pathname)).description ?? "" };
+            } catch (err) {
+                return { name, what: `doesn't load: ${err}` };
+            }
+        }));
+        for (const { name, what } of scenarios) {
+            const li = document.createElement("li");
+            const a = document.createElement("a");
+            a.href = `?name=${encodeURIComponent(name)}`;
+            a.textContent = name;
+            const p = document.createElement("p");
+            p.textContent = what;
+            li.append(a, p);
+            ul.append(li);
+        }
     }
 </script>
 

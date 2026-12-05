@@ -4,6 +4,8 @@ import { Settings } from "../settings.js";
 import { SHEEP_BOXES } from "./sheepModel.js";
 
 const DIRT = BLOCK_IDS.DIRT >>> 0, GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
+/** the models it never climbs (#ground) */
+const FENCES = new Set(["fence", "fence_gate"]);
 
 /** the kinds of entities, as sent to the clients (EntityUpdate) */
 export const ENTITY_KINDS = ["sheep"];
@@ -33,6 +35,12 @@ const HEAD_REACH = (HEAD.from[1] + HEAD.size[1]) / 16;
 const AHEAD = HEAD_REACH + 0.15;
 /** how far its head may graze a wall turning (blocks): pixel exact, it'd be cornered next to every wall */
 const TURN_GRAZE = 2 / 16;
+/** ran into something (#bumped): ahead within this of its heading (radians); not again for this long (seconds); the
+ * chance it stops, it veers (else it goes on) */
+const BUMP_AHEAD = Math.PI * 7 / 18;
+const BUMP_CALM = 1.5;
+const BUMP_STOP = 0.35;
+const BUMP_VEER = 0.4;
 
 /**
  * A sheep (docs/proposals/entities.md), in the world worker: a body (the player's physics) moved by a brain. What it's
@@ -89,12 +97,38 @@ export class Sheep {
     get x() { return this.#body.x; }
     get y() { return this.#body.y; }
     get z() { return this.#body.z; }
+    /** its body's speed (blocks per second): who pushes whom bumping (entityGrid.js separate) */
+    get vx() { return this.#body.vx; }
+    get vy() { return this.#body.vy; }
+    get width() { return this.#body.width; }
+    get height() { return this.#body.height; }
+
+    /** pushed by a body it overlaps (entityGrid.js): see Player.push */
+    push(axis, delta) {
+        return this.#body.push(axis, delta);
+    }
+
+    /**
+     * Ran into another body (pushed apart from it: entityGrid.js), a sheep or a player's box; the brain reacts next
+     * tick (#bumped).
+     * @param {{x: number, y: number, yaw?: number, speed?: number}} other
+     */
+    bumped(other) {
+        this.#bumpedInto = other;
+    }
+
+    /** what it ran into since the last tick (bumped) */
+    #bumpedInto = null;
 
     /** @param {number} tickTime seconds */
     tick(tickTime) {
-        const input = this.#input, d = this.#doing;
+        const input = this.#input;
         input.forward = 0;
         input.jump = this.#body.inWater;  // swims up, floats
+        if (this.#bumpedInto !== null && this.#doing.state === "walk")
+            this.#bumped(this.#doing, this.#bumpedInto);
+        this.#bumpedInto = null;
+        const d = this.#doing;
         d.left -= tickTime;
         if (d.left <= 0)
             this.#next();
@@ -143,17 +177,44 @@ export class Sheep {
             // (cornered), backed up already
             turnDir: 0, flipped: false, blocked: 0, forced: false, backedUp: false,
             // the climbs onto steps that failed
-            fails: 0
+            fails: 0,
+            // the time left when it last reacted to a bump (#bumped), null: not yet
+            bumpedAt: null
         };
     }
 
     /** the walk somewhere else (something in the way): a spot away from where it was heading, or the walk ends */
     #reroute(w) {
-        const route = this.#pickTarget(this.yaw);
+        this.#newRoute(w, this.#pickTarget(this.yaw));
+    }
+
+    /** the walk on to a new spot (#pickTarget's), its progress and turning afresh; none: the walk ends */
+    #newRoute(w, route) {
         if (route === null)
             w.left = 0;
         else
             Object.assign(w, route, { best: Infinity, since: 0, turnDir: 0, flipped: false, blocked: 0, forced: false });
+    }
+
+    /**
+     * Walking, it ran into something ahead of it (within 70° of its heading; from behind or the side it's only pushed):
+     * once in a while (BUMP_CALM) it reacts, by chance: stops (lets it pass), veers (along the other sheep if that one
+     * walks, else away from it: #pickTarget), or goes on (sliding round it).
+     */
+    #bumped(w, other) {
+        const towards = Math.atan2(other.y - this.y, other.x - this.x);
+        if (Math.abs(angleTo(this.yaw, towards)) > BUMP_AHEAD || (w.bumpedAt !== null && w.bumpedAt - w.left < BUMP_CALM))
+            return;
+        w.bumpedAt = w.left;
+        const r = Math.random();
+        if (r < BUMP_STOP) {
+            this.#doing = idle();
+        } else if (r < BUMP_STOP + BUMP_VEER) {
+            // along the other's way (the one of its two nearer to its own), if it walks; else away
+            const along = other.yaw !== undefined && (other.speed ?? 0) > 0.2;
+            const parallel = along && Math.abs(angleTo(this.yaw, other.yaw)) > Math.PI / 2 ? other.yaw + Math.PI : other.yaw;
+            this.#newRoute(w, along ? this.#pickTarget(parallel, 0, Math.PI / 9) : this.#pickTarget(towards, Math.PI * 5 / 18, Math.PI * 11 / 18));
+        }
     }
 
     /**
@@ -288,7 +349,7 @@ export class Sheep {
     #stepUp() {
         const c = Math.cos(this.yaw), s = Math.sin(this.yaw), feet = Math.floor(this.z + 0.01);
         const top = this.#ground(this.x + c * AHEAD, this.y + s * AHEAD, feet);
-        if (top === null || top - this.z <= 0.55)
+        if (top === null || top - this.z <= 0.55 || top - this.z > 1.05)
             return null;
         // the face: where the ground first rises, from the body's front out
         for (let d = 0.45; d <= HEAD_REACH + 0.05; d += 0.05) {
@@ -313,6 +374,9 @@ export class Sheep {
             return null;
         for (let z = feet + 1; z >= feet - 3; z--) {
             const block = this.#world.blockAt(ix, iy, z), octants = collisionOctants(block);
+            // a fence (a closed gate) counts as a block and a half: never a step (the player can jump onto one)
+            if (octants !== 0 && FENCES.has(getBlockById(block).model))
+                return z + 1.5;
             if (octants >> (quarter | 4) & 1)
                 return z + 1;
             if (octants >> quarter & 1)
@@ -326,14 +390,15 @@ export class Sheep {
     /**
      * A spot 2..7 blocks away it can walk to, the ground on the straight way there (every half block) looked at: no
      * wall, drop of 2 or more or water on it; a step a block up or down on it only now and then
-     * (Settings.entities.sheep.stepChance: then the walk takes its steps). Away from a direction (more than 60° off
-     * it), if given.
-     * @param {number} [avoid] the yaw not to go towards
+     * (Settings.entities.sheep.stepChance: then the walk takes its steps). Any way, or off a direction by from..to
+     * either side (away from it: 60°..180°, the default).
+     * @param {number} [around] the yaw it's measured from
      * @returns {{target: {x: number, y: number}, steps: boolean} | null}
      */
-    #pickTarget(avoid = null) {
+    #pickTarget(around = null, from = Math.PI / 3, to = Math.PI) {
         for (let tries = 0; tries < 8; tries++) {
-            const angle = avoid === null ? Math.random() * Math.PI * 2 : avoid + Math.PI / 3 + Math.random() * Math.PI * 4 / 3;
+            const angle = around === null ? Math.random() * Math.PI * 2 :
+                around + (Math.random() < 0.5 ? -1 : 1) * (from + Math.random() * (to - from));
             const d = 2 + Math.random() * 5, c = Math.cos(angle), s = Math.sin(angle);
             let height = this.z, steps = false, ok = true;
             for (let t = 0.5; t <= d && ok; t += 0.5) {

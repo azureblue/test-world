@@ -2,7 +2,7 @@ import { Vec3 } from "../geom.js";
 import { Logger } from "../logging.js";
 import { settingsParams } from "../settings.js";
 import { Resources } from "../utils.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, WorldSave, WorldSaved } from "../worker/common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, PlayerBox, WorldSave, WorldSaved } from "../worker/common.js";
 import { WorkerClient } from "../worker/worker.js";
 import { ChunkEntry } from "./chunkEntry.js";
 
@@ -96,6 +96,14 @@ export class WorldClient {
      */
     setCenter(chunkPos, rangeSq) {
         this.#post(ChunkLoadCenter.toMessage(new ChunkLoadCenter(chunkPos, rangeSq)));
+    }
+
+    /**
+     * Its player's box, for the worker's entities to bump into (docs/proposals/entities.md).
+     * @param {PlayerBox} box
+     */
+    setPlayer(box) {
+        this.#post(PlayerBox.toMessage(box));
     }
 
     /**

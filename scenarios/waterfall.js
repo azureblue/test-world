@@ -1,6 +1,9 @@
-// A rock pillar on flat ground; once loaded, a water source appears on top: it falls down the sides and spreads.
 import { BLOCK_IDS, flooded, WATER_SURFACE_LEVEL } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "A rock pillar on flat ground; once loaded, a water source appears on top: it falls down " +
+    "the sides and spreads.";
 
 export const settings = { "world.renderDistance": 3 };
 

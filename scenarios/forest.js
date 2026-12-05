@@ -1,7 +1,4 @@
-// A benchmark: a dense forest everywhere on flat grass, to compare the frame rate across settings (the leaves:
-// render.cutoutLeaves, render.cutoutDistance; world.renderDistance, ...). Trees of the broadleaf and conifer species
-// alternate in patches, on a grid SPACING blocks apart, each moved a little off it, their canopies overlapping. The
-// camera flies above the trees looking over them towards the horizon: many chunks of leaves, near and far.
+// Run as (the leaves drawn without cutouts, for one):
 //
 //   scenarios/index.html?name=forest&render.cutoutDistance=0
 //
@@ -12,6 +9,13 @@ import { BLOCK_IDS } from "../src/blocks.js";
 import { CHUNK_SIZE, ChunkBlockData, ChunkGenerator } from "../src/chunk/chunk.js";
 import { mix32 } from "../src/noise/hash.js";
 import { SPECIES, TreeBuilder } from "../src/gen/trees/treeBuilder.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "A benchmark: a dense forest everywhere on flat grass, to compare the frame rate across " +
+    "settings (the leaves: render.cutoutLeaves, render.cutoutDistance; world.renderDistance, ...). Trees of the " +
+    "broadleaf and conifer species alternate in patches, on a grid 5 blocks apart, each moved a little off it, " +
+    "their canopies overlapping. The camera flies above the trees looking over them towards the horizon: many chunks " +
+    "of leaves, near and far.";
 
 const url = typeof location === "undefined" ? new URLSearchParams() : new URLSearchParams(location.search);
 export const settings = {

@@ -1,6 +1,8 @@
-// Every tree species (TreeBuilder) on flat grass: each column along x one species, each row along y another seed of
-// it (see TreeGalleryGenerator).
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "Every tree species (TreeBuilder) on flat grass: each column along x one species, each " +
+    "row along y another seed of it (see TreeGalleryGenerator).";
 
 export const settings = { "world.renderDistance": 5 };
 

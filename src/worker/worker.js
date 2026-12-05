@@ -27,6 +27,15 @@ export class WorkerClient {
         worker.onmessage = (event) => {
             this.#handleMessage(event.data);
         };
+        // its script failing to load (a module missing an export, a syntax error) or throwing before it's ready (a
+        // scenario's world()): otherwise it's only gone, nothing waiting for it hears
+        worker.onerror = (event) => {
+            const where = event.filename ? ` (${event.filename}:${event.lineno})` : "";
+            const reason = `worker failed: ${event.message ?? "its script didn't load (see the network tab)"}${where}`;
+            this.logger.error(() => reason);
+            if (!this.ready)
+                this.readyPromise.reject(new Error(reason));
+        };
     }
 
     async waitUntilReady() {

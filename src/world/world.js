@@ -5,6 +5,7 @@ import { MeshHandler } from "../mesh/mesh.js";
 import { Settings } from "../settings.js";
 import { dayCycle } from "../sun.js";
 import { EntityView } from "../entities/entityView.js";
+import { PlayerBox } from "../worker/common.js";
 import { ChunkEditor } from "./chunkEditor.js";
 import { ChunkManager } from "./chunkManager.js";
 
@@ -60,6 +61,22 @@ export class World {
             Math.floor(x) >> CHUNK_SIZE_BIT_LEN,
             Math.floor(y) >> CHUNK_SIZE_BIT_LEN,
             Math.floor(z) >> CHUNK_SIZE_BIT_LEN);
+    }
+
+    /** the player's box last sent (sent again when it moves) */
+    #playerBox = new PlayerBox(NaN, NaN, NaN, 0, 0);
+
+    /**
+     * Tells the world worker where the player is, for its entities to bump into (docs/proposals/entities.md): its box,
+     * when it moved.
+     * @param {{x: number, y: number, z: number, width: number, height: number}} player
+     */
+    setPlayer(player) {
+        const b = this.#playerBox;
+        if (b.x === player.x && b.y === player.y && b.z === player.z && b.width === player.width && b.height === player.height)
+            return;
+        Object.assign(b, { x: player.x, y: player.y, z: player.z, width: player.width, height: player.height });
+        this.#chunks.worldClient.setPlayer(b);
     }
 
     /** Call once per frame. */

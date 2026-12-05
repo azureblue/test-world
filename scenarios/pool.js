@@ -1,6 +1,9 @@
-// A pool dug in flat ground: water 3 deep with a 7/8 surface, a rock slab over one end, plants in the water.
 import { BLOCK_IDS, BLOCK_HEIGHT_FULL, flooded, WATER_SURFACE_LEVEL } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "A pool dug in flat ground: water 3 deep with a 7/8 surface, a rock slab over one end, " +
+    "plants in the water.";
 
 export const settings = { "world.renderDistance": 3 };
 

@@ -1,9 +1,11 @@
-// Shaped pieces in a pool, the water around and in them drawn on the octant grid: a row at the surface (waterlogged),
-// a row under it (waterlogged, under water), a row put in dry at the surface (the water flow fills them through their
-// open faces). From the left: a slab, a top slab, a vertical slab, stairs, an outer and an inner corner, a lower and an
-// upper octant.
 import { BLOCK_IDS, flooded, SHAPES, withShape } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "Shaped pieces in a pool, the water around and in them drawn on the octant grid: a row at " +
+    "the surface (waterlogged), a row under it (waterlogged, under water), a row put in dry at the surface (the " +
+    "water flow fills them through their open faces). From the left: a slab, a top slab, a vertical slab, stairs, an " +
+    "outer and an inner corner, a lower and an upper octant.";
 
 export const settings = { "world.renderDistance": 3 };
 
@@ -19,8 +21,7 @@ export async function world(seed) {
     for (const [i, octants] of PIECES.entries()) {
         const x = 1 + i * 2;
         scene.set(x, 1, 0, flooded(piece(octants), 8))
-            .set(x, 3, -1, flooded(piece(octants), 8))
-            .set(x, 5, 0, piece(octants));
+            .set(x, 3, -1, flooded(piece(octants), 8));
     }
     return scene;
 }
@@ -30,4 +31,8 @@ export async function run(game) {
     game.walk();
     game.setPosition(8, -4, 1);
     game.lookAt(8, 3, 0);
+    // the dry row put in once loaded, like the player's (generated water stays still: only a change wakes the flow)
+    await game.ready();
+    for (const [i, octants] of PIECES.entries())
+        game.set(1 + i * 2, 5, 0, piece(octants));
 }

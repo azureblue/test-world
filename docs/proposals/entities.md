@@ -58,7 +58,8 @@ came from and return to it.
 
 - **The spot:** 2..7 blocks away, the ground on the straight way there looked at (every half block): no wall (2 up or
   more), drop of 2 or more or water on it; a step a block up or down on it only now and then
-  (`Settings.entities.sheep.stepChance`, 0.25: that walk takes its steps).
+  (`Settings.entities.sheep.stepChance`, 0.25: that walk takes its steps); a fence or a closed gate is never a step
+  (a block and a half to it, as Minecraft's: the player can jump onto one, a sheep can't, so a pen keeps them).
 - **The way:** straight at the spot if that's walkable (the ground just past its head flat, up or down a slab at most,
   or a step on a walk that takes them; its head clear of blocks), else along a wall (an axis direction within 90° of
   the spot, the nearer first: it slides along the wall as the player does), else a new spot away from where it was
@@ -69,7 +70,37 @@ came from and return to it.
   its way (past half a turn the short way swaps sides); blocked, the other way (once a turn); blocked that way too for
   0.3 s (cornered), it backs up once for room, then turns anyway, through the wall (a dead end too narrow to turn in:
   the head in it for a moment, no other way).
+- **Bumping into something** (another sheep, the player: pushed apart, see below): walking, with it ahead (within
+  70° of its heading; from behind or the side it's only pushed), at most once in 1.5 s, by chance: it stops (35%: idle,
+  letting it pass), veers (40%: a new spot along the other sheep's way if that one walks, the one of its two ways
+  nearer its own, else 50°..110° away from what it ran into), or goes on (25%: pushed, it slides round it).
 - Fleeing (later) would take bigger drops.
+
+## Bumping into each other
+
+Entities and the player don't pass through each other: overlapping boxes push each other apart (a soft push, as in
+Minecraft), not a hard collision. Two moving boxes blocking each other depend on which moves first, lock up walking
+into each other and trap the player between an animal and a wall; and the player and the animals are on different
+threads, each seeing the other a little late: a solid animal a few ticks old would be an invisible wall where it was.
+
+- **The push:** two boxes overlapping (the body boxes: the sheep's head is the brain's, see above) are pushed apart
+  horizontally along the axis they overlap less on (x or y): walking into an animal's side slides along it. It moves
+  the body (`Player.push`: through the block collision, so never into a wall), not its speed; a body that can't move
+  (a wall behind it) leaves the rest to the other one.
+- **Finding the pairs** (`entityGrid.js`): rebuilt every tick, each box in its block column (no box is wider than a
+  block); each one checks the 3 × 3 columns around it, so it's about n, not n² (rebuilding is cheaper than keeping it
+  up to date while they move, and simpler).
+- **The worker:** the animals push each other, by who moves into whom: by how fast each moves into the other (both
+  standing: half each); a sheep walking into a standing one takes most (85%), so it's stopped or slides, and the other
+  gives only a little. Each client sends its player's box when it moves (`PlayerBox`: feet, width, height; the load
+  center is only a chunk); in the grid it pushes the animals, at most `Settings.entities.shoveSpeed` (1 block per
+  second), and isn't pushed (the player isn't the worker's). Each pass twice (a pile settles).
+- **The main thread:** the player against the animals as drawn (`EntityView`, a plain loop: a few near it): pushed out
+  of them past `Settings.entities.lean` (how far it leans into one). The animal sees that lean (the player's box,
+  a tick or so later) and is pushed away by it, slowly: the player pushing one is held back to about that speed
+  (heavy, they slow the player down); against a wall it doesn't give.
+- **Not yet:** standing on an animal (vertical: against drawn positions, jittery); animals avoiding each other (the
+  brain treating another's box as a wall).
 
 ## Grass growing back: random ticks
 
@@ -102,11 +133,25 @@ Daylight is the sky seen straight up (the worker doesn't follow the time of day;
   stall): the legs' phase goes on with the body's speed (a step per 0.8 blocks), their swing eased in and out with it;
   the head follows the pitch sent.
 
-## Spawning
+## Spawning: herds where the generator puts them
 
-The worker keeps `Settings.entities.sheep.count` sheep within the range: when there are fewer, it tries a random
-column `spawnRadius` around the load center whose top is a grass block with room above, and puts one there; one
-farther than `despawnRadius` is removed.
+The generator decides where animals are likely to be, the worker when they appear. Animals come in herds, not spread
+evenly over the grass.
+
+- **Herd spots** (`ChunkGenerator.herds(cx, cy)`: the spots in a chunk column, `{kind, x, y, size}`): deterministic
+  like everything a generator makes. A generator with a landscape puts them on a grid (`gen/herds.js`: one candidate
+  per 40 × 40 blocks, jittered, kept by a chance): the climate generator by the biome (`BIOME_LOOKS[...].herds`: plains,
+  meadows, steppe often, forests rarely, none in water or on sand), the flat one by a fixed chance; a scene
+  (`SceneGenerator.herd(x, y, size)`) only where it says. The base generator has none (no animals).
+- **The worker** (`Entities`): asks the generator for the spots of the chunk columns around the load center (its own
+  copy of the generator, cheap: one climate lookup per grid cell; kept per column, dropped with the far ones). Once a
+  second, while there are fewer than `Settings.entities.sheep.count` sheep, it picks a random spot within
+  `spawnRadius` that has no herd alive and puts its herd there: `size` sheep on grass blocks with room above, within
+  3 blocks of it (the spot's ground checked as it is now, edits included: no grass there, nothing spawns). A spot's
+  herd is alive while any of its sheep is; one farther than `despawnRadius` is removed, so a spot left behind gets its
+  herd again when the player comes back.
+- **Not saved:** a herd moved away or eaten (later) comes back at its spot. With saving (their chunk's), the spots
+  would be used once, at generation, as Minecraft does.
 
 ## Later
 

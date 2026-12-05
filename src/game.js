@@ -1,5 +1,6 @@
 import { loadBlockTextures, TEXTURE_SIZE } from "./blockTextures.js";
 import { Camera } from "./camera.js";
+import { pushOut } from "./entities/entityGrid.js";
 import { FVec3 } from "./geom.js";
 import { KeyboardInput, MouseInput } from "./input.js";
 import { BlockInteraction } from "./interaction.js";
@@ -285,6 +286,8 @@ export class Game {
         input.sprint = moves(controls.sprint);
         const camera = this.camera;
         this.player.tick(this.ticker.tickTime, input, camera.directionXY, camera.direction, camera.right);
+        // out of the animals as drawn, but for a lean into them (that pushes them, in the world worker)
+        pushOut(this.player, this.world.entities.all.values(), Settings.entities.lean);
     }
 
     #frame() {
@@ -314,6 +317,7 @@ export class Game {
 
         const camPos = camera.position;
         world.moveTo(camPos.x, camPos.y, camPos.z);
+        world.setPlayer(player);
         world.update();
         this.interaction.update(camPos, camera.direction);
         this.particles.update(frameTime, world);

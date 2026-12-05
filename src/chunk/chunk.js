@@ -46,6 +46,15 @@ export class ChunkGenerator {
         return new Int32Array(CHUNK_SIZE * CHUNK_SIZE).fill(this.maxHeight);
     }
 
+    /**
+     * Where animals are likely to be in a chunk column (docs/proposals/entities.md, spawning): herd spots, the same
+     * every time. None by default (no animals); a generator with a landscape puts them on a grid (gen/herds.js).
+     * @returns {Array<import("../gen/herds.js").HerdSpot>}
+     */
+    herds(cx, cy) {
+        return [];
+    }
+
     /** @param {number} seed an integer */
     constructor(seed) {
         this.seed = seed;

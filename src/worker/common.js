@@ -725,6 +725,40 @@ export class EntityUpdate extends WorkerMessage {
 }
 
 /**
+ * A client's player's box for the world worker (its entities bump into it: docs/proposals/entities.md): feet position,
+ * width, height. Sent when it moves.
+ */
+export class PlayerBox extends WorkerMessage {
+
+    static get type() {
+        return "player_box";
+    }
+
+    constructor(x, y, z, width, height) {
+        super();
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.width = width;
+        this.height = height;
+    }
+
+    static toMessage(box) {
+        return MessageTransportData.create(PlayerBox.type, { x: box.x, y: box.y, z: box.z, width: box.width, height: box.height });
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {PlayerBox}
+     */
+    static from(message) {
+        checkType(this, message);
+        const d = message.data;
+        return new PlayerBox(d.x, d.y, d.z, d.width, d.height);
+    }
+}
+
+/**
  * Structured clone drops the prototype, so positions arrive as plain objects.
  * @param {{x: number, y: number, z: number}} pos
  * @returns {Vec3}

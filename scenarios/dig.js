@@ -1,5 +1,8 @@
-// Flat rock, and a whole chunk of solid rock standing on it (chunk 0, 0, 0): to dig into, for the light in tunnels.
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "Flat rock, and a whole chunk of solid rock standing on it (chunk 0, 0, 0): to dig into, " +
+    "for the light in tunnels.";
 
 export async function world(seed) {
     return new SceneGenerator()

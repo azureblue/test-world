@@ -1,7 +1,9 @@
-// Stairs and their corners on flat grass: a ring rising towards a platform (outer corners), a ring rising away from a
-// pit (inner corners), a staircase up to a landing to walk up and down.
 import { BLOCK_IDS, SHAPES, withShape } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "Stairs and their corners on flat grass: a ring rising towards a platform (outer " +
+    "corners), a ring rising away from a pit (inner corners), a staircase up to a landing to walk up and down.";
 
 export const settings = { "world.renderDistance": 3 };
 

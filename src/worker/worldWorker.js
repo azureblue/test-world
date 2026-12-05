@@ -17,7 +17,7 @@ import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
 import { GeneratorPool } from "./generatorPool.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, WorldSave, WorldSaved } from "./common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, PlayerBox, WorldSave, WorldSaved } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
 // The world worker owns the world: the block data (generated, with every edit applied), the simulation (flowing
@@ -68,6 +68,9 @@ function lightKind(block) {
  */
 class Client {
     editAck = 0;
+    /** its player's box (PlayerBox), the entities bump into it; null until it's sent
+     * @type {PlayerBox | null} */
+    player = null;
 
     /** @param {WorkerConnection} connection */
     constructor(connection) {
@@ -470,8 +473,10 @@ if (saver !== null && Settings.world.saveInterval > 0)
 
 // slow changes at the surface (grass spreading) and the animals (docs/proposals/entities.md)
 const randomTicks = Settings.world.randomTicks.enabled ? new RandomTicks(world, skyTops, Settings.world.randomTicks) : null;
-const entities = Settings.entities.enabled ? new Entities(world, skyTops) : null;
+const entities = Settings.entities.enabled ? new Entities(world, skyTops, generator) : null;
 let entitiesSent = 0;
+/** the clients' players' boxes, for the entities (gathered every tick) */
+const players = [];
 
 /** one simulation tick: the water, the random ticks, the entities */
 function tick() {
@@ -480,7 +485,13 @@ function tick() {
     if (center === null)
         return;
     randomTicks?.tick(center);
-    entities?.tick(ticker.tickTime, center);
+    if (entities === null)
+        return;
+    players.length = 0;
+    for (const client of world.clients.values())
+        if (client.player !== null)
+            players.push(client.player);
+    entities.tick(ticker.tickTime, center, players);
 }
 
 /** the entities' state to every client (an empty update once after the last one is gone) */
@@ -533,6 +544,8 @@ const workerServer = new WorkerServer(self, workerId, {
                     answer(0, null);
                 else
                     saver.save().then(chunks => answer(chunks, null), err => answer(0, String(err)));
+            } else if (PlayerBox.isType(data)) {
+                client.player = PlayerBox.from(data);
             } else if (ChunkLoadCenter.isType(data)) {
                 const center = ChunkLoadCenter.from(data);
                 scheduler.setCenter(center.chunkPos, center.rangeSq);

@@ -1,5 +1,5 @@
 import { BLOCK_IDS, stopsSkyLight } from "../blocks.js";
-import { CHUNK_SIZE, ChunkBlockData, ChunkGenerator, NO_TOP } from "../chunk/chunk.js";
+import { CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, ChunkBlockData, ChunkGenerator, NO_TOP } from "../chunk/chunk.js";
 import { Vec3 } from "../geom.js";
 import { ChunkGeneratorFactory } from "./registry.js";
 
@@ -13,7 +13,8 @@ import { ChunkGeneratorFactory } from "./registry.js";
  *     export async function world(seed) {
  *         return new SceneGenerator()                 // empty; or (await SceneGenerator.over("flat", seed))
  *             .fill(-4, -4, -1, 4, 4, -1, "ROCK")
- *             .fill(-4, -4, 0, 4, 4, 0, "WATER");
+ *             .fill(-4, -4, 0, 4, 4, 0, "WATER")
+ *             .herd(0, 8, 3);                     // 3 sheep spawn around (0, 8)
  *     }
  */
 export class SceneGenerator extends ChunkGenerator {
@@ -22,6 +23,10 @@ export class SceneGenerator extends ChunkGenerator {
     /** boxes in chunk space, in the order they were added (a later one wins)
      * @type {Array<{x0: number, y0: number, h0: number, x1: number, y1: number, h1: number, value: number}>} */
     #boxes = [];
+
+    /** the scene's herd spots (none of the base's: animals only where the scene puts them)
+     * @type {Array<import("./herds.js").HerdSpot>} */
+    #herds = [];
 
     /** @param {ChunkGenerator | null} base the world under the scene; none: empty (air everywhere) */
     constructor(base = null) {
@@ -72,12 +77,65 @@ export class SceneGenerator extends ChunkGenerator {
         return this;
     }
 
+        /**
+     * Sets every block in a box, both corners included.
+     * @param {number | string} block a block value or a key of BLOCK_IDS
+     * @returns {this}
+     */
+    fillBorder(x0, y0, z0, x1, y1, z1, block) {
+        const value = (typeof block === "string" ? BLOCK_IDS[block] : block) >>> 0;
+        if (typeof block === "string" && !(block in BLOCK_IDS))
+            throw new Error(`no block "${block}"`);
+        this.#boxes.push({
+            x0: x0, x1: x1,
+            y0: y0, y1: y0,
+            h0: z0, h1: z1,
+            value
+        });
+        this.#boxes.push({
+            x0: x0, x1: x1,
+            y0: y1, y1: y1,
+            h0: z0, h1: z1,
+            value
+        });
+        this.#boxes.push({
+            x0: x0, x1: x0,
+            y0: y0, y1: y1,
+            h0: z0, h1: z1,
+            value
+        });
+        this.#boxes.push({
+            x0: x1, x1: x1,
+            y0: y0, y1: y1,
+            h0: z0, h1: z1,
+            value
+        });
+
+        return this;
+    }
+
     /**
      * @param {number | string} block a block value or a key of BLOCK_IDS
      * @returns {this}
      */
     set(x, y, z, block) {
         return this.fill(x, y, z, x, y, z, block);
+    }
+
+    /**
+     * A herd spot (docs/proposals/entities.md, spawning): size animals of a kind spawn around a block column (on grass,
+     * within 3 blocks), when the player is near enough (Settings.entities.sheep.spawnRadius) and the count allows.
+     * @param {string} [kind] entities/sheep.js ENTITY_KINDS' name
+     * @returns {this}
+     */
+    herd(x, y, size, kind = "sheep") {
+        this.#herds.push({ kind, x, y, size });
+        return this;
+    }
+
+    /** the scene's herd spots in the chunk column */
+    herds(cx, cy) {
+        return this.#herds.filter(h => h.x >> CHUNK_SIZE_BIT_LEN === cx && h.y >> CHUNK_SIZE_BIT_LEN === cy);
     }
 
     /**

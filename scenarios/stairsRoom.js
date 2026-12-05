@@ -1,8 +1,10 @@
-// A closed snow room lit by a lamp, a row of stairs rising +y ending next to a column of stairs rising +x: the place
-// where the AO of a stair's side (an L of quarters) meets the tall side of the stair beside it (x 10, y 6, z 1.5, on
-// the column's east side). Starts inside, looking at it.
 import { BLOCK_IDS, SHAPES, withShape } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "A closed snow room lit by a lamp, a row of stairs rising +y ending next to a column of " +
+    "stairs rising +x: the place where the AO of a stair's side (an L of quarters) meets the tall side of the stair " +
+    "beside it (x 10, y 6, z 1.5, on the column's east side). Starts inside, looking at it.";
 
 export const settings = { "world.renderDistance": 3 };
 

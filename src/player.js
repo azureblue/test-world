@@ -75,6 +75,22 @@ export class Player {
         this.setEyePosition(eyePosition[0], eyePosition[1], eyePosition[2]);
     }
 
+    get width() { return this.#settings.width; }
+    get height() { return this.#settings.height; }
+
+    /**
+     * Moves the body along x (axis 0) or y (1), stopped by blocks: pushed by another body it overlaps (entities/
+     * entityGrid.js). Not flying, not while it waits for a free spot.
+     * @returns {number} how far it moved
+     */
+    push(axis, delta) {
+        if (this.mode !== "walk" || this.#needsFreeSpot)
+            return 0;
+        const before = axis === 0 ? this.x : this.y;
+        this.#moveAxis(axis, delta);
+        return (axis === 0 ? this.x : this.y) - before;
+    }
+
     get eyeX() { return this.x; }
     get eyeY() { return this.y; }
     get eyeZ() { return this.z + this.#settings.eyeHeight + this.bob; }

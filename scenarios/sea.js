@@ -1,8 +1,10 @@
-// Water depth: a sea whose floor slopes from the shore (x 0) down to 24 blocks deep (x 48 and on), a rock overhang over
-// the shallows, a rock pillar out in the deep. The light under water dims with depth (Settings.light.water); seen from
-// above flying over the shore towards the deep.
 import { BLOCK_IDS, flooded } from "../src/blocks.js";
 import { SceneGenerator } from "../src/gen/sceneGenerator.js";
+
+/** what it is: in the list of scenarios (index.html) */
+export const description = "Water depth: a sea whose floor slopes from the shore (x 0) down to 24 blocks deep (x 48 " +
+    "and on), a rock overhang over the shallows, a rock pillar out in the deep. The light under water dims with " +
+    "depth (Settings.light.water); seen from above flying over the shore towards the deep.";
 
 export const settings = { "world.renderDistance": 4 };
 

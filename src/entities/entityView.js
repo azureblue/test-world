@@ -1,5 +1,6 @@
 import { Settings } from "../settings.js";
 import { ENTITY_FLOATS } from "./entities.js";
+import { ENTITY_KINDS } from "./sheep.js";
 
 /** states kept per entity: enough for the longest delay */
 const HISTORY = 32;
@@ -18,6 +19,9 @@ const EXTRAPOLATE_TICKS = 4;
  */
 export class EntityState {
     kind = 0;
+    /** its body's box (its kind's: Settings.entities), the player bumps into it */
+    width = 0;
+    height = 0;
     /** the states: tick, feet position, yaw, head pitch; HISTORY of them, the newest at newest */
     ticks = new Float64Array(HISTORY).fill(-Infinity);
     states = new Float64Array(HISTORY * 5);
@@ -79,6 +83,9 @@ export class EntityView {
             e.ticks[e.newest] = tick;
             e.states.set(data.subarray(o + 2, o + 7), e.newest * 5);
             e.kind = data[o + 1];
+            const body = Settings.entities[ENTITY_KINDS[e.kind]];
+            e.width = body.width;
+            e.height = body.height;
             e.state = data[o + 7];
             e.speed = data[o + 8];
             e.seen = seen;
