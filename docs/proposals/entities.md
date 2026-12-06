@@ -213,7 +213,7 @@ evenly over the grass.
 
 ## Later
 
-- Saving them with their chunk; more kinds (a shared brain with parameters); hitting them (knockback, a red flash),
+- Saving them with their chunk (saving-animals.md); more kinds (a shared brain with parameters); hitting them (knockback, a red flash),
   drops when there are items; shearing (wool regrowing when it eats).
 - Many entities: the worker sends only the ones near each client, and less often far away.
 - Spreading out: in a closed space (a pen) the sheep crowd in the middle. A spot (`Senses.pickSpot`) is kept only with
