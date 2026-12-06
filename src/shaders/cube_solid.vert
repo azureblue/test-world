@@ -44,9 +44,8 @@ smooth out float v_shadow;
 // faces' sun shading fades with it, the light deep in a cave comes from everywhere)
 smooth out vec3 v_light;
 #ifdef FACE_OUTLINES
-// FACE_OUTLINES (Settings.debug.faceOutlines): 0 on the quad's outer edges, by the vertex's place among its quad's 6 (two
-// triangles; the meshers write the diagonal they share as vertices 0, 2 of the first and 0, 1 of the second: x is 0 on
-// the first's edge 0-1 and the second's 1-2, y on the first's 1-2 and the second's 0-2), so merged faces show
+// FACE_OUTLINES (Settings.debug.faceOutlines): the place in its quad, 0 or 1 along its two sides, by the vertex's corner
+// (the meshers write a quad's 4 corners around it), so merged faces show
 smooth out vec2 v_outline;
 #endif
 
@@ -106,7 +105,8 @@ void main() {
     float sky_face = norm_to_light_map[normal_idx];
     v_face = vec2(sky_face, 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f)));
 #ifdef FACE_OUTLINES
-    int quad_vertex = gl_VertexID % 6;
-    v_outline = vec2(quad_vertex == 2 || quad_vertex == 3, quad_vertex == 0 || quad_vertex == 4);
+    // the vertex's corner of its quad (4 a quad, around it: gl_VertexID the index), 0 or 1 along its two sides
+    int corner = gl_VertexID & 3;
+    v_outline = vec2(corner == 1 || corner == 2, corner >= 2);
 #endif
 }

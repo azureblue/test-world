@@ -13,29 +13,32 @@ function formatK(n) {
 /**
  * Draw calls and triangles per pass of the chunk meshes (solid, cutout leaves, the far leaves drawn opaque, water with
  * its pre-pass, plants, models) and of the entities (one instanced draw, 12 triangles a box before culling), and their
- * sums; the sky and the block outline aren't counted.
+ * sums, a line each; the sky and the block outline aren't counted. The triangles' line also the model blocks, particles
+ * and entities drawn.
  * @param {import("./mesh/uIntMesh.js").DrawStats} d
+ * @returns {[string, string]}
  */
-function drawStatsLine(d) {
+function drawStatsLines(d) {
     const passes = [
         ["solid", d.solidDraws, d.solidTris], ["cutout", d.cutoutDraws, d.cutoutTris], ["leaves opaque", d.opaqueCutoutDraws, d.opaqueCutoutTris],
         ["water", d.waterDraws, d.waterTris], ["plants", d.xQuadDraws, d.xQuadTris], ["models", d.modelDraws, d.modelTris],
         ["entities", d.entityDraws, d.entityTris]
     ];
     const draws = passes.reduce((sum, p) => sum + p[1], 0), tris = passes.reduce((sum, p) => sum + p[2], 0);
-    return `draws ${passes.map(([name, n]) => `${name}:${n}`).join(" ")} all:${draws} ` +
-        `| triangles ${passes.map(([name, , t]) => `${name}:${formatK(t)}`).join(" ")} all:${formatK(tris)} ` +
-        `| models ${d.models} | particles ${d.particles} | entities ${d.entities}`;
+    return [`draws ${passes.map(([name, n]) => `${name}:${n}`).join(" ")} all:${draws}`,
+        `triangles ${passes.map(([name, , t]) => `${name}:${formatK(t)}`).join(" ")} all:${formatK(tris)} ` +
+        `| models ${d.models} | particles ${d.particles} | entities ${d.entities}`];
 }
 
 /**
- * The chunk meshes on the GPU: how many (all uploaded, drawn or not), their vertex buffers' megabytes, and the model
- * quads' shared index buffers'.
+ * The chunk meshes on the GPU: how many (all uploaded, drawn or not; by their indices: all passes 16-bit, a pass 32-bit),
+ * their vertex buffers' megabytes, and the quads' shared index buffers'.
  * @param {import("./mesh/uIntMesh.js").UIntMeshHandler} handler
  */
 function meshMemory(handler) {
     const mb = (bytes) => (bytes / (1 << 20)).toFixed(1);
-    return `meshes ${handler.meshes}: ${mb(handler.meshBytes)} MB (indices ${mb(handler.indexBytes)} MB) | `;
+    return `meshes ${handler.meshes} (16-bit:${handler.meshes - handler.wideMeshes} 32-bit:${handler.wideMeshes}): ` +
+        `${mb(handler.meshBytes)} MB, indices ${mb(handler.indexBytes)} MB`;
 }
 
 /** hours (0..24) as hh:mm */
@@ -53,14 +56,15 @@ const LEVELS = 3;
  * 0. a line: fps, the camera's position, the block looked at (its cell);
  * 1. the line longer: also the direction, the player (its mode, speed) and where it is (block, chunk, the block there),
  *    the octants of a shaped block looked at, the time of day (the sun's height), the world's seed;
- * 2. also a line under it of the draws, the chunks drawn, the overdraw, the quick mesher's time, the chunk meshes' GPU
- *    memory.
+ * 2. also 3 lines under it: the chunks drawn, the overdraw, the quick mesher's time, the chunk meshes (their indices'
+ *    types, their GPU memory); the draws; the triangles.
  */
 export class StatsOverlay {
     #element;
     // updating text nodes' data in place avoids replacing the DOM children on every stats update
     #text = document.createTextNode("");
-    #drawText = document.createTextNode("");
+    // level 2's lines (the class)
+    #drawTexts = [document.createTextNode(""), document.createTextNode(""), document.createTextNode("")];
     #drawLine = document.createElement("div");
     #level = 0;
     #pos = new Position();
@@ -71,7 +75,11 @@ export class StatsOverlay {
         const line = document.createElement("div");
         line.append(this.#text);
         this.#drawLine.className = "stats-line";
-        this.#drawLine.append(this.#drawText);
+        this.#drawTexts.forEach((text, k) => {
+            if (k > 0)
+                this.#drawLine.append(document.createElement("br"));
+            this.#drawLine.append(text);
+        });
         element.replaceChildren(line, this.#drawLine);
         this.level = Settings.debug.statsLevel;
         if (!Settings.debug.showStats)
@@ -135,10 +143,11 @@ export class StatsOverlay {
         if (this.#level < 2)
             return;
         const overdraw = renderer.overdrawStats;
-        this.#drawText.data =
-            `chunks ${frameStats.chunksDrawn}/${frameStats.chunksInRange}/${world.chunksInView} ` +
+        const [draws, triangles] = drawStatsLines(renderer.drawStats), [chunks, drawn, tris] = this.#drawTexts;
+        chunks.data = `chunks ${frameStats.chunksDrawn}/${frameStats.chunksInRange}/${world.chunksInView} ` +
             (overdraw ? `overdraw avg:${overdraw.avg.toFixed(2)} max:${overdraw.max} ` : "") +
-            `quick mesh ${world.quickMeshTime.toFixed(2)} ms | ` + meshMemory(renderer.meshHandler) +
-            drawStatsLine(renderer.drawStats);
+            `quick mesh ${world.quickMeshTime.toFixed(2)} ms | ` + meshMemory(renderer.meshHandler);
+        drawn.data = draws;
+        tris.data = triangles;
     }
 }

@@ -15,6 +15,7 @@ const MAX_FACES = MAX_VOXELS * 3;
 
 const CHUNK_SIZE_EXTENDED = 32 + 2;
 const INPUT_SIZE_BYTES = CHUNK_SIZE_EXTENDED ** 3 * 4;
+// room for 6 vertices of 2 uints a face (the C++ side's layout: data_size in mesh/cpp/common.hpp); 4 written
 const UINTS_PER_FACE = 6 * 2;
 // 6 vertices of 2 uints
 const UINTS_PER_CUTOFF_X_FACE = 6 * 2;

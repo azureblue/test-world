@@ -30,9 +30,8 @@ flat out float v_light;
 // the depth of the water under it (a top face's, else 0), in blocks: its colour darkens by it (water.frag)
 smooth out float v_depth;
 #ifdef FACE_OUTLINES
-// FACE_OUTLINES (Settings.debug.faceOutlines): 0 on the quad's outer edges, by the vertex's place among its quad's 6 (two
-// triangles; the meshers write the diagonal they share as vertices 0, 2 of the first and 0, 1 of the second: x is 0 on
-// the first's edge 0-1 and the second's 1-2, y on the first's 1-2 and the second's 0-2), so merged faces show (as in cube_solid.vert)
+// FACE_OUTLINES (Settings.debug.faceOutlines): the place in its quad, 0 or 1 along its two sides, by the vertex's corner
+// (the meshers write a quad's 4 corners around it), so merged faces show
 smooth out vec2 v_outline;
 #endif
 
@@ -70,7 +69,8 @@ void main() {
     v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block));
     v_depth = float((a_in_aux_bits >> 18) & 0x3Fu) * 0.25f;
 #ifdef FACE_OUTLINES
-    int quad_vertex = gl_VertexID % 6;
-    v_outline = vec2(quad_vertex == 2 || quad_vertex == 3, quad_vertex == 0 || quad_vertex == 4);
+    // the vertex's corner of its quad (4 a quad, around it: gl_VertexID the index), 0 or 1 along its two sides
+    int corner = gl_VertexID & 3;
+    v_outline = vec2(corner == 1 || corner == 2, corner >= 2);
 #endif
 }

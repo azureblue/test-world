@@ -198,7 +198,7 @@ static void finish(face_buffers& buffers) {
     uint sum = 0;
     for (uint i = 0; i < BUCKETS + COVERED_BUCKETS; i++) {
         if (i == BUCKETS)
-            buffers.solid_covered_start = buffers.mesh_base + sum * 6;
+            buffers.solid_covered_start = buffers.mesh_base + sum * QUAD_VERTICES;
         uint n = offsets[i];
         offsets[i] = sum;
         sum += n;
@@ -206,16 +206,14 @@ static void finish(face_buffers& buffers) {
     const uint64* __restrict src = scratch_base(buffers);
     uint64* __restrict dst = buffers.mesh_base;
     for (uint i = 0; i < count; i++) {
-        uint64* __restrict out = dst + offsets[keys[i]]++ * 6;
+        uint64* __restrict out = dst + offsets[keys[i]]++ * QUAD_VERTICES;
         out[0] = src[0];
         out[1] = src[1];
         out[2] = src[2];
         out[3] = src[3];
-        out[4] = src[4];
-        out[5] = src[5];
-        src += 6;
+        src += QUAD_VERTICES;
     }
-    buffers.mesh_solid_cur = dst + count * 6;
+    buffers.mesh_solid_cur = dst + count * QUAD_VERTICES;
 }
 }  // namespace solid_sort
 

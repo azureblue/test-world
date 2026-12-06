@@ -15,6 +15,8 @@ enum Direction : uint {
 };
 
 constexpr uint CHUNK_SIZE = 32;
+// the vertices a quad is written as (emit_triangles: its 2 triangles by the shared indices)
+constexpr uint QUAD_VERTICES = 4;
 // the mesher's input: the chunk with a 1 block border
 constexpr uint CHUNK_SIZE_E = CHUNK_SIZE + 2;
 constexpr uint PLANE_SIZE_E = CHUNK_SIZE_E * CHUNK_SIZE_E;
@@ -102,8 +104,9 @@ inline_always static const uint* oriented_faces(const uint* faces, uint block, u
 
 namespace data_size {
 constexpr uint MAX_FACES = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 3;
+// room for 6 vertices a face (the layout the JS side mirrors: mesh/uIntWasmMesher.js), QUAD_VERTICES used
 constexpr uint MAX_OUTPUT_UINTS64 = MAX_FACES * 6;
-// 2 quads per block, 6 vertices each, a uint64 per vertex
+// 2 quads per block, a uint64 per vertex (room for 6 vertices each: QUAD_VERTICES fewer)
 constexpr uint MAX_CUTOUT_X_UINTS64 = CHUNK_SIZE * CHUNK_SIZE * CHUNK_SIZE * 12;
 // the solid faces' sort scratch (the main mesher), after the x-quads
 constexpr uint SORT_SCRATCH_UINTS64 = MAX_OUTPUT_UINTS64;
@@ -437,21 +440,21 @@ static uint complete_buffers(face_buffers& buffers, const uint16* cutout_keys = 
         uint offsets[SORT_BUCKETS + COVERED_BUCKETS];
         for (uint i = 0; i < SORT_BUCKETS + COVERED_BUCKETS; i++)
             offsets[i] = 0;
-        uint faces = n_cutout / 6;
+        uint faces = n_cutout / QUAD_VERTICES;
         for (uint i = 0; i < faces; i++)
             offsets[cutout_keys[i]]++;
         uint sum = 0;
         for (uint i = 0; i < SORT_BUCKETS + COVERED_BUCKETS; i++) {
             if (i == SORT_BUCKETS)
-                n_cutout_open = sum * 6;
+                n_cutout_open = sum * QUAD_VERTICES;
             uint n = offsets[i];
             offsets[i] = sum;
             sum += n;
         }
         const uint64* __restrict src = buffers.mesh_cutout_base;
-        for (uint i = 0; i < faces; i++, src += 6) {
-            uint64* __restrict dst = out + offsets[cutout_keys[i]]++ * 6;
-            for (uint k = 0; k < 6; k++)
+        for (uint i = 0; i < faces; i++, src += QUAD_VERTICES) {
+            uint64* __restrict dst = out + offsets[cutout_keys[i]]++ * QUAD_VERTICES;
+            for (uint k = 0; k < QUAD_VERTICES; k++)
                 dst[k] = src[k];
         }
     }

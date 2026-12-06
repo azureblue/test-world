@@ -27,7 +27,7 @@ smooth in float v_depth;
 uniform vec2 fresnel;
 #endif
 #ifdef FACE_OUTLINES
-// 0 on the quad's outer edges (water.vert)
+// the place in its quad, 0..1 along its two sides (water.vert)
 smooth in vec2 v_outline;
 #endif
 #ifdef WATER_DEPTH
@@ -90,8 +90,8 @@ void main() {
     float fog = fog_min + fog_range * fog_t * fog_t * (3.0 - 2.0 * fog_t);
     color_out = mix(color, vec4(fog_color, 1.0), fog);
 #ifdef FACE_OUTLINES
-    // the quad's outer edges, about a pixel wide
-    vec2 to_edge = v_outline / fwidth(v_outline);
+    // the quad's outer edges, about a pixel wide: the distance to its nearest side, in pixels
+    vec2 to_edge = min(v_outline, 1.0 - v_outline) / fwidth(v_outline);
     if (min(to_edge.x, to_edge.y) < 1.0)
         color_out = vec4(vec3(1.0, 1.0, 0.0), 1.0);
 #endif

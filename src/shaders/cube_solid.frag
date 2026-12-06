@@ -18,7 +18,7 @@ smooth in highp vec3 v_to_cam;
 smooth in float v_shadow;
 smooth in vec3 v_light;
 #ifdef FACE_OUTLINES
-// 0 on the quad's outer edges (cube_solid.vert)
+// the place in its quad, 0..1 along its two sides (cube_solid.vert)
 smooth in vec2 v_outline;
 #endif
 out vec4 color_out;
@@ -46,8 +46,8 @@ void main() {
 #endif
     // color_out.a = alpha;
 #ifdef FACE_OUTLINES
-    // the quad's outer edges, about a pixel wide
-    vec2 to_edge = v_outline / fwidth(v_outline);
+    // the quad's outer edges, about a pixel wide: the distance to its nearest side, in pixels
+    vec2 to_edge = min(v_outline, 1.0 - v_outline) / fwidth(v_outline);
     if (min(to_edge.x, to_edge.y) < 1.0)
         color_out = vec4(vec3(1.0, 0.0, 1.0), 1.0);
 #endif

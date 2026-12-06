@@ -6,25 +6,22 @@ inline_always constexpr static T encode_value(V value) {
     return static_cast<T>(value) << shift;
 }
 
-// A quad's 4 vertices as its two triangles (6 vertices out): v0 v1 v2 and v0 v2 v3 (sharing the diagonal v0-v2), or
-// with v1_v3 v1 v2 v3 and v1 v3 v0 (sharing v1-v3)
+// A quad's 4 vertices (QUAD_VERTICES out), drawn as two triangles by the shared quads' indices (0 1 2, 0 2 3: mesh/
+// uIntMesh.js): v0 v1 v2 and v0 v2 v3 (sharing the diagonal v0-v2), or with v1_v3 from v1 (v1 v2 v3 v0): v1 v2 v3 and
+// v1 v3 v0 (sharing v1-v3)
 inline_always static void emit_triangles(uint64* __restrict& out, uint64 v0, uint64 v1, uint64 v2, uint64 v3, bool v1_v3 = false) {
     if (v1_v3) {
         out[0] = v1;
         out[1] = v2;
         out[2] = v3;
-        out[3] = v1;
-        out[4] = v3;
-        out[5] = v0;
+        out[3] = v0;
     } else {
         out[0] = v0;
         out[1] = v1;
         out[2] = v2;
-        out[3] = v0;
-        out[4] = v2;
-        out[5] = v3;
+        out[3] = v3;
     }
-    out += 6;
+    out += QUAD_VERTICES;
 }
 
 // The solid faces' vertices (cube_solid.vert), 64 bits: the position x, y, z in 6 bits each (0..32) from bit 0, half a
