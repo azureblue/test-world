@@ -31,7 +31,9 @@ uniform float norm_to_light_map[10];
 // as in cube_solid.vert: how much less the light from no direction (block light) is shaded by direction than sky light
 const float AMBIENT_FACE_CONTRAST = 0.3f;
 
-out highp vec3 v_tex_coord;
+out highp vec2 v_tex_coord;
+// the texture's layer: the face's, the same at its every vertex (flat: not interpolated)
+flat out uint v_tex_layer;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
 // the light's brightness: the cell's light, shaded by the quad's direction (as the cubes' faces)
@@ -73,5 +75,6 @@ void main() {
     gl_Position = cam_projection_view * vec4(pos, 1.0f);
 
     v_to_cam = cam_pos - pos;
-    v_tex_coord = vec3(m_x, m_y, float(tex_idx));
+    v_tex_coord = vec2(m_x, m_y);
+    v_tex_layer = tex_idx;
 }

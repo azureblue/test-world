@@ -17,7 +17,9 @@ uniform vec3 m_translation;
 // the faces' shading by direction, as on the cubes (cube_solid.vert; sun.js: DayCycle)
 uniform float norm_to_light_map[10];
 
-out highp vec3 v_tex_coord;
+out highp vec2 v_tex_coord;
+// the texture's layer: the face's, the same at its every vertex (flat: not interpolated)
+flat out uint v_tex_layer;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
 // the face's brightness: the light at the vertex (from the cells around it: modelMesher.js), shaded by its direction
@@ -44,7 +46,8 @@ void main() {
     v_to_cam = cam_pos - pos;
 
     vec2 uv = vec2(uvec2(a_in.y, a_in.y >> 5) & 0x1Fu) * (1.0f / 16.0f);
-    v_tex_coord = vec3(uv, float(a_in.y >> 10 & 0xFFu));
+    v_tex_coord = uv;
+    v_tex_layer = a_in.y >> 10 & 0xFFu;
 
     // as on the cubes: the sky light shaded by direction, block light only a little
     float sky_face = norm_to_light_map[a_in.y >> 18 & 0x7u];

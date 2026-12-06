@@ -10,7 +10,8 @@ layout (std140) uniform Fog {
     highp float fog_range;
 };
 uniform mediump sampler2DArray u_array_sampler;
-in highp vec3 v_tex_coord;
+in highp vec2 v_tex_coord;
+flat in uint v_tex_layer;
 smooth in highp vec3 v_to_cam;
 smooth in float v_light;
 smooth in float v_shadow;
@@ -18,7 +19,7 @@ out vec4 color_out;
 
 // the model blocks (model.vert): alpha tested, as the plants
 void main() {
-    vec4 tex = texture(u_array_sampler, v_tex_coord);
+    vec4 tex = texture(u_array_sampler, vec3(v_tex_coord, float(v_tex_layer)));
     if (tex.a < 0.5)
         discard;
     // highp: distances squared go far beyond the mediump range

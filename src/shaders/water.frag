@@ -16,7 +16,8 @@ uniform vec4 water_color;
 const float WATER_COLOR_HALF_DEPTH = /*@WATER_COLOR_HALF_DEPTH*/ 0.0;
 const float WATER_COLOR_DEEP_SCALE = /*@WATER_COLOR_DEEP_SCALE*/ 0.0;
 uniform mediump sampler2DArray u_array_sampler;
-in highp vec3 v_tex_coord;
+in highp vec2 v_tex_coord;
+flat in uint v_tex_layer;
 smooth in highp vec3 v_to_cam;
 flat in float v_light;
 smooth in float v_depth;
@@ -57,7 +58,7 @@ void main() {
     // the water's colour darker the deeper it is below (v_depth, the same whatever is seen through it): towards
     // WATER_COLOR_DEEP_SCALE of it, half way after WATER_COLOR_HALF_DEPTH blocks (Settings.water.deepColor)
     float deep = mix(WATER_COLOR_DEEP_SCALE, 1.0, exp2(-v_depth / WATER_COLOR_HALF_DEPTH));
-    vec4 color = vec4(texture(u_array_sampler, v_tex_coord).rgb * (v_light * deep), 1.0) * water_color;
+    vec4 color = vec4(texture(u_array_sampler, vec3(v_tex_coord, float(v_tex_layer))).rgb * (v_light * deep), 1.0) * water_color;
     // highp: distances squared go far beyond the mediump range
     highp float dist_sq = dot(v_to_cam, v_to_cam);
 #ifdef FRESNEL

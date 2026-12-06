@@ -32,7 +32,9 @@ uniform float norm_to_light_map[10];
 // how much of it light from no direction keeps (block light, the sky light deep in caves): enough to tell faces apart
 const float AMBIENT_FACE_CONTRAST = 0.3f;
 
-out highp vec3 v_tex_coord;
+out highp vec2 v_tex_coord;
+// the texture's layer: the face's, the same at its every vertex (flat: not interpolated)
+flat out uint v_tex_layer;
 // the face's shading (cube_solid.frag): x under the sky (norm_to_light_map), y under light from no direction
 flat out vec2 v_face;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
@@ -99,7 +101,8 @@ void main() {
     uint quarters = a_in_bits >> 30;
     vec2 uv = vec2(m_x, m_y);
     uv = quarters == 0u ? uv : quarters == 1u ? vec2(uv.y, -uv.x) : quarters == 2u ? -uv : vec2(-uv.y, uv.x);
-    v_tex_coord = vec3(uv, float(tex_idx));
+    v_tex_coord = uv;
+    v_tex_layer = tex_idx;
     float sky_face = norm_to_light_map[normal_idx];
     v_face = vec2(sky_face, 1.0f - AMBIENT_FACE_CONTRAST * (1.0f - min(sky_face, 1.0f)));
 #ifdef FACE_OUTLINES

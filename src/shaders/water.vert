@@ -19,7 +19,9 @@ invariant gl_Position;
 
 const float FRACT_UNIT = 1.0f / 8.0f;
 
-out highp vec3 v_tex_coord;
+out highp vec2 v_tex_coord;
+// the texture's layer: the face's, the same at its every vertex (flat: not interpolated)
+flat out uint v_tex_layer;
 // vertex to camera; linear across a triangle, so the fragment shader gets the exact distance for the fog
 smooth out highp vec3 v_to_cam;
 // the face's brightness by its cell's light (the brighter of the sky light's and the block light's, as on the blocks:
@@ -62,7 +64,8 @@ void main() {
     gl_Position = cam_projection_view * vec4(pos, 1.0f);
 
     v_to_cam = cam_pos - pos;
-    v_tex_coord = vec3(m_x, m_y, float(tex));
+    v_tex_coord = vec2(m_x, m_y);
+    v_tex_layer = tex;
     float sky = 15.0f - float((a_in_bits >> 23) & 0xFu), block = float((a_in_bits >> 27) & 0xFu);
     v_light = max(pow(LIGHT_FALLOFF, (15.0f - sky * cam_sun) * (7.0f / 15.0f)), block_brightness(block));
     v_depth = float((a_in_aux_bits >> 18) & 0x3Fu) * 0.25f;

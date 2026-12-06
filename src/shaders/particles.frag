@@ -10,13 +10,14 @@ layout (std140) uniform Fog {
     highp float fog_range;
 };
 uniform mediump sampler2DArray u_array_sampler;
-in highp vec3 v_tex_coord;
+in highp vec2 v_tex_coord;
+flat in uint v_tex_layer;
 in float v_light;
 smooth in highp vec3 v_to_cam;
 out vec4 color_out;
 
 void main() {
-    vec4 tex = texture(u_array_sampler, v_tex_coord);
+    vec4 tex = texture(u_array_sampler, vec3(v_tex_coord, float(v_tex_layer)));
     // fragments of leaves with holes (cutout textures) keep the holes
     if (tex.a < 0.5)
         discard;

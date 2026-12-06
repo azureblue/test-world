@@ -10,7 +10,8 @@ layout (std140) uniform Fog {
     highp float fog_range;
 };
 uniform mediump sampler2DArray u_array_sampler;
-in highp vec3 v_tex_coord;
+in highp vec2 v_tex_coord;
+flat in uint v_tex_layer;
 // the face's shading by its direction: under the sky (by the sun and moon), under no direction's light
 flat in vec2 v_face;
 smooth in highp vec3 v_to_cam;
@@ -24,7 +25,7 @@ out vec4 color_out;
 
 void main() {
 
-    vec4 tex = texture(u_array_sampler, v_tex_coord);
+    vec4 tex = texture(u_array_sampler, vec3(v_tex_coord, float(v_tex_layer)));
 #if defined(CUTOUT) && !defined(ALPHA_TO_COVERAGE)
     // the cutout pass (leaves with holes): only this variant discards, the opaque blocks keep early depth testing
     if (tex.a < 0.5)
