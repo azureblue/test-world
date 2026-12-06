@@ -1,7 +1,6 @@
-import { paintModel, skin, wool } from "./entityTexture.js";
-
 /**
- * The sheep's look (docs/proposals/entities.md, drawing): its boxes (entityTexture.js) and its texture, painted once.
+ * The sheep's look (docs/proposals/entities.md, drawing): its boxes (entityTexture.js); its texture
+ * images/entities/sheep.png.
  * @typedef {import("./entityTexture.js").EntityBox} EntityBox
  */
 
@@ -21,42 +20,3 @@ export const SHEEP_BOXES = [
     { part: "leg", from: [-4.75, -7, 0], size: [3.5, 4, 8], uv: [32, 30], pivot: [-3, -5, 8], turn: "leg", phase: 1 },
     { part: "leg", from: [1.25, -7, 0], size: [3.5, 4, 8], uv: [32, 30], pivot: [3, -5, 8], turn: "leg", phase: 0 }
 ];
-
-/**
- * A woolly animal's painters (a sheep's, a lamb's) by part: wool on the body, the head's bush and the tail; the face
- * beige (wool on its top, eyes dark and white and a pink nose in front, by texel: any face's size); the legs beige with
- * wool at the top and dark hooves.
- * @returns {Record<string, import("./entityTexture.js").Painter>}
- */
-export function woollyPainters() {
-    const woolly = (face, s, t, u, v) => wool(u, v);
-    return {
-        body: woolly, headWool: woolly, tail: woolly,
-        face(face, s, t, u, v, box) {
-            const [faceWidth, , faceHeight] = box.size;
-            // wool on top, as a fringe of the bush
-            if (face === 0)
-                return wool(u, v);
-            if (face !== 3)
-                return skin(u, v);
-            // in front, by texel (column from the left, row from the top): a row of wool on top; the eyes in the third
-            // row, at the sides, dark outside and white towards the middle; the nose low in the middle
-            const column = Math.floor(s * faceWidth), row = Math.floor(t * faceHeight);
-            if (row === 0)
-                return wool(u, v);
-            if (row === 2 && (column === 0 || column === faceWidth - 1))
-                return [30, 26, 24];
-            if (row === 2 && (column === 1 || column === faceWidth - 2))
-                return [236, 234, 228];
-            if (row >= faceHeight - 2 && Math.abs(column - (faceWidth - 1) / 2) <= 1)
-                return [214, 150, 150];
-            return skin(u, v);
-        },
-        leg: (face, s, t, u, v) => face === 1 || t > 0.85 ? [70, 58, 48] : face === 0 || t < 0.3 ? wool(u, v) : skin(u, v)
-    };
-}
-
-/** @returns {Uint8Array} the sheep's texture (paintModel) */
-export function sheepTexture() {
-    return paintModel(SHEEP_BOXES, woollyPainters());
-}

@@ -1,9 +1,6 @@
-import { paintModel } from "./entityTexture.js";
-import { woollyPainters } from "./sheepModel.js";
-
 /**
  * The lamb's look (docs/proposals/entities.md, drawing): a sheep's parts, young: a small body on short legs, the head
- * big for it (not a sheep scaled down); painted as a sheep.
+ * big for it (not a sheep scaled down); its texture images/entities/lamb.png.
  * @type {import("./entityTexture.js").EntityBox[]}
  */
 export const LAMB_BOXES = [
@@ -18,8 +15,3 @@ export const LAMB_BOXES = [
     { part: "leg", from: [-3.25, -5, 0], size: [2.5, 3, 5], uv: [0, 32], pivot: [-2, -3.5, 5], turn: "leg", phase: 1 },
     { part: "leg", from: [0.75, -5, 0], size: [2.5, 3, 5], uv: [0, 32], pivot: [2, -3.5, 5], turn: "leg", phase: 0 }
 ];
-
-/** @returns {Uint8Array} the lamb's texture (paintModel) */
-export function lambTexture() {
-    return paintModel(LAMB_BOXES, woollyPainters());
-}

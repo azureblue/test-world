@@ -1,19 +1,20 @@
 import { getOutOfWater, graze, idle, stayNear, wander } from "./behaviours.js";
-import { COW_BLACK, COW_BOXES, COW_BROWN, cowTexture } from "./cowModel.js";
-import { LAMB_BOXES, lambTexture } from "./lambModel.js";
-import { SHEEP_BOXES, sheepTexture } from "./sheepModel.js";
+import { COW_BOXES } from "./cowModel.js";
+import { LAMB_BOXES } from "./lambModel.js";
+import { SHEEP_BOXES } from "./sheepModel.js";
 
 /**
  * How an animal looks, as sent to the clients (EntityUpdate: an index into ENTITY_LOOKS): its kind (its body's sizes:
- * Settings.entities.<kind>), its model's boxes, its texture (painted once on the main thread; the textures side by
- * side in one: entityRenderer.js). A kind can have several (a cow black and white, or brown and white).
- * @type {Array<{kind: string, model: Array<import("./entityTexture.js").EntityBox>, texture: () => Uint8Array}>}
+ * Settings.entities.<kind>), its model's boxes, its texture (images/entities/<texture>.png, ENTITY_TEXTURE_SIZE square,
+ * the boxes' faces where their uv puts them: entityTexture.js; loaded on the main thread, the textures side by side in
+ * one: entityRenderer.js). A kind can have several (a cow black and white, or brown and white).
+ * @type {Array<{kind: string, model: Array<import("./entityTexture.js").EntityBox>, texture: string}>}
  */
 export const ENTITY_LOOKS = [
-    { kind: "sheep", model: SHEEP_BOXES, texture: sheepTexture },
-    { kind: "lamb", model: LAMB_BOXES, texture: lambTexture },
-    { kind: "cow", model: COW_BOXES, texture: () => cowTexture(COW_BLACK) },
-    { kind: "cow", model: COW_BOXES, texture: () => cowTexture(COW_BROWN) }
+    { kind: "sheep", model: SHEEP_BOXES, texture: "sheep" },
+    { kind: "lamb", model: LAMB_BOXES, texture: "lamb" },
+    { kind: "cow", model: COW_BOXES, texture: "cow_black" },
+    { kind: "cow", model: COW_BOXES, texture: "cow_brown" }
 ];
 /** what an entity is doing, as sent to the clients (the main thread animates by it: Behaviour.state) */
 export const ENTITY_STATES = ["idle", "wander", "eat"];

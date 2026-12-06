@@ -212,7 +212,7 @@ export class WorldRenderer {
             // the animals (docs/proposals/entities.md)
             entities: await program("entity.vert", "entity.frag", { LIGHT_FALLOFF: Settings.light.falloff })
         };
-        return new WorldRenderer(gl, programs, textures, camera, msaa, alphaToCoverage);
+        return new WorldRenderer(gl, programs, textures, camera, msaa, alphaToCoverage, await EntityRenderer.loadTextures());
     }
 
     /**
@@ -223,8 +223,9 @@ export class WorldRenderer {
      * @param {Camera} camera
      * @param {MultisampleTarget | null} msaa the frames are drawn into it, null: into the canvas
      * @param {boolean} alphaToCoverage whether the cutout program is its alpha to coverage variant
+     * @param {ImageBitmap[]} entityTextures the animals' looks' textures (EntityRenderer.loadTextures)
      */
-    constructor(gl, programs, textures, camera, msaa, alphaToCoverage) {
+    constructor(gl, programs, textures, camera, msaa, alphaToCoverage, entityTextures) {
         this.#gl = gl;
         this.#camera = camera;
         this.#programs = programs;
@@ -294,7 +295,7 @@ export class WorldRenderer {
         this.#nearPlaneReach = cameraSettings.near * Math.hypot(1, Math.tan(fieldOfView / 2), Math.tan(fieldOfView / 2) * aspect);
 
         this.#sky = new SkyRenderer(gl, programs.sky, fieldOfView, aspect);
-        this.#entities = new EntityRenderer(gl, programs.entities);
+        this.#entities = new EntityRenderer(gl, programs.entities, entityTextures);
         this.setDayCycle(dayCycle);
 
         this.#locations.waterColor = water.getUniformLocation("water_color");

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="../../../favicon.png" type="image/png">
+    <title>Entity textures</title>
+    <style>
+        /* the animals' textures (this folder's PNGs) magnified, each box's faces outlined and named: where to paint */
+        body {
+            margin: 0;
+            padding: 16px;
+            font: 14px system-ui, sans-serif;
+            background: #1e2126;
+            color: #d8dde3;
+        }
+
+        h2 {
+            margin: 24px 0 4px;
+            font-size: 18px;
+        }
+
+        .note {
+            color: #9aa4ae;
+            max-width: 760px;
+        }
+
+        .look {
+            display: inline-block;
+            vertical-align: top;
+            margin: 0 24px 24px 0;
+        }
+
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+            background: repeating-conic-gradient(#2a2e34 0 25%, #33383f 0 50%) 0 0 / 20px 20px;
+            cursor: crosshair;
+        }
+
+        .at {
+            height: 20px;
+            color: #e8c86a;
+            font-variant-numeric: tabular-nums;
+        }
+
+        label {
+            margin-right: 16px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Entity textures</h1>
+    <p class="note">
+        Each animal's texture (<code>src/images/entities/&lt;name&gt;.png</code>, 64 × 64) magnified, with every box's
+        faces outlined: the box's part and the face (top, bottom, right, front, left, back: the animal's own, its front
+        the way it walks; on a small face only u (up: top), d (down: bottom), r, f, l, b). Boxes that share their place in the texture
+        (the legs) are painted once. Point at a texel for its coordinates. Reload after editing a PNG or a model's boxes
+        (<code>src/entities/*Model.js</code>).
+    </p>
+    <p>
+        <label><input type="checkbox" id="texture" checked> texture</label>
+        <label><input type="checkbox" id="outlines" checked> outlines</label>
+        <label><input type="checkbox" id="names" checked> names</label>
+    </p>
+    <div id="looks"></div>
+    <script type="module">
+        import { boxFaces, ENTITY_TEXTURE_SIZE } from "../../entities/entityTexture.js";
+        import { ENTITY_LOOKS } from "../../entities/kinds.js";
+
+        /** canvas pixels a texel */
+        const SCALE = 10;
+        const N = ENTITY_TEXTURE_SIZE;
+        /** by face (boxFaces' order): its name, its outline's colour, its short name (a small face's) */
+        const FACES = [["top", "#ff6b6b", "u"], ["bottom", "#ffa94d", "d"], ["right", "#69db7c", "r"], ["front", "#4dabf7", "f"],
+            ["left", "#da77f2", "l"], ["back", "#ffd43b", "b"]];
+        const show = { texture: true, outlines: true, names: true };
+
+        /** a look's face rectangles in texels (each box's place once): part, face, x, y, width, height */
+        function rectangles(look) {
+            const seen = new Set(), out = [];
+            for (const box of look.model) {
+                const key = box.uv.join();
+                if (seen.has(key))
+                    continue;
+                seen.add(key);
+                boxFaces(box.size).forEach(([u, v, w, h], face) =>
+                    out.push({ part: box.part, face, x: box.uv[0] + u, y: box.uv[1] + v, w: Math.ceil(w), h: Math.ceil(h) }));
+            }
+            return out;
+        }
+
+        const views = await Promise.all(ENTITY_LOOKS.map(async look => {
+            const image = new Image();
+            image.src = `./${look.texture}.png?${Date.now()}`;
+            await image.decode().catch(() => null);
+            const element = document.createElement("div");
+            element.className = "look";
+            const title = document.createElement("h2"), canvas = document.createElement("canvas"), at = document.createElement("div");
+            title.textContent = `${look.texture}.png (${look.kind})`;
+            canvas.width = canvas.height = N * SCALE;
+            at.className = "at";
+            element.append(title, canvas, at);
+            document.getElementById("looks").append(element);
+            const rects = rectangles(look);
+            canvas.addEventListener("mousemove", e => {
+                const r = canvas.getBoundingClientRect();
+                const x = Math.floor((e.clientX - r.left) / r.width * N), y = Math.floor((e.clientY - r.top) / r.height * N);
+                const hit = rects.find(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+                at.textContent = `${x}, ${y}` + (hit ? `: ${hit.part} ${FACES[hit.face][0]} (${x - hit.x}, ${y - hit.y} of ${hit.w} × ${hit.h})` : "");
+            });
+            canvas.addEventListener("mouseleave", () => at.textContent = "");
+            return { canvas, image, rects };
+        }));
+
+        function draw() {
+            for (const { canvas, image, rects } of views) {
+                const g = canvas.getContext("2d");
+                g.clearRect(0, 0, canvas.width, canvas.height);
+                g.imageSmoothingEnabled = false;
+                if (show.texture && image.naturalWidth > 0)
+                    g.drawImage(image, 0, 0, N * SCALE, N * SCALE);
+                for (const q of rects) {
+                    const [name, colour, short] = FACES[q.face];
+                    if (show.outlines) {
+                        g.strokeStyle = colour;
+                        g.lineWidth = 2;
+                        g.strokeRect(q.x * SCALE + 1, q.y * SCALE + 1, q.w * SCALE - 2, q.h * SCALE - 2);
+                    }
+                    if (show.names) {
+                        // the part over the face's name if it fits, else the face's short name (top u: up, bottom d: down)
+                        const lines = q.w * SCALE >= 44 ? [q.part, name] : [short];
+                        g.font = "bold 10px system-ui, sans-serif";
+                        g.textAlign = "center";
+                        g.textBaseline = "middle";
+                        const cx = (q.x + q.w / 2) * SCALE, cy = (q.y + q.h / 2) * SCALE;
+                        lines.forEach((text, k) => {
+                            const y = cy + (k - (lines.length - 1) / 2) * 11;
+                            g.lineWidth = 3;
+                            g.strokeStyle = "rgba(0, 0, 0, 0.8)";
+                            g.strokeText(text, cx, y);
+                            g.fillStyle = colour;
+                            g.fillText(text, cx, y);
+                        });
+                    }
+                }
+            }
+        }
+
+        for (const key of Object.keys(show))
+            document.getElementById(key).addEventListener("change", e => { show[key] = e.target.checked; draw(); });
+        draw();
+    </script>
+</body>
+
+</html>

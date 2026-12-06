@@ -104,8 +104,9 @@ with what settings (`entities/`):
 - **Brain** (`brain.js`): runs one behaviour at a time; when it ends, the one that wants most next starts (one that
   can't, say no spot to walk to, passes it on); one marked `interrupts` takes over as soon as it wants more than the
   running one. What it's doing for the clients (idle, wandering, eating) is the behaviour's.
-- **Kinds** (`kinds.js`): a kind's name, settings (`Settings.entities.<name>`), model (`*Model.js`: boxes and texture,
-  painted by part: `entityTexture.js`; the head's points for the senses from its head boxes), looks, behaviours, its
+- **Kinds** (`kinds.js`): a kind's name, settings (`Settings.entities.<name>`), model (`*Model.js`: its boxes, each
+  with its place in the texture: `entityTexture.js`; the head's points for the senses from its head boxes), its looks'
+  textures (`images/entities/<name>.png`), looks, behaviours, its
   young and what it grows into:
 
   ```js

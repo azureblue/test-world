@@ -1,6 +1,7 @@
 import { ENTITY_TEXTURE_SIZE } from "../entities/entityTexture.js";
 import { ENTITY_LOOKS } from "../entities/kinds.js";
 import { Program } from "../gl.js";
+import { Resources } from "../utils.js";
 
 /** floats per instance (a box): its transform's 3 rows, its size and the sky darkness, its texture corner and the
  * block light */
@@ -37,10 +38,24 @@ export class EntityRenderer {
     #light = { sky: 0, block: 0 };
 
     /**
+     * The looks' textures (ENTITY_LOOKS' order: images/entities/<texture>.png), for the constructor.
+     * @returns {Promise<ImageBitmap[]>}
+     */
+    static loadTextures() {
+        return Promise.all(ENTITY_LOOKS.map(async look => {
+            const image = await Resources.loadImage(`./images/entities/${look.texture}.png`);
+            if (image.width !== ENTITY_TEXTURE_SIZE || image.height !== ENTITY_TEXTURE_SIZE)
+                throw new Error(`images/entities/${look.texture}.png: ${image.width} x ${image.height}, not ${ENTITY_TEXTURE_SIZE} square`);
+            return image;
+        }));
+    }
+
+    /**
      * @param {WebGL2RenderingContext} gl
      * @param {Program} program entity.vert / entity.frag
+     * @param {ImageBitmap[]} textures the looks' (loadTextures)
      */
-    constructor(gl, program) {
+    constructor(gl, program, textures) {
         this.#gl = gl;
         this.#program = program;
         program.use();
@@ -65,7 +80,9 @@ export class EntityRenderer {
         this.#texture = gl.createTexture();
         gl.activeTexture(gl.TEXTURE0 + TEXTURE_UNIT);
         gl.bindTexture(gl.TEXTURE_2D, this.#texture);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, ATLAS_WIDTH, ENTITY_TEXTURE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, atlas());
+        // the looks side by side, each at its place along
+        gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, ATLAS_WIDTH, ENTITY_TEXTURE_SIZE);
+        textures.forEach((image, i) => gl.texSubImage2D(gl.TEXTURE_2D, 0, i * ENTITY_TEXTURE_SIZE, 0, gl.RGBA, gl.UNSIGNED_BYTE, image));
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -146,15 +163,4 @@ export class EntityRenderer {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, 36, count);
         gl.bindVertexArray(null);
     }
-}
-
-/** the looks' textures side by side (ENTITY_LOOKS' order), RGBA, rows from the top */
-function atlas() {
-    const n = ENTITY_TEXTURE_SIZE, data = new Uint8Array(ATLAS_WIDTH * n * 4);
-    ENTITY_LOOKS.forEach((look, i) => {
-        const texture = look.texture();
-        for (let row = 0; row < n; row++)
-            data.set(texture.subarray(row * n * 4, (row + 1) * n * 4), (row * ATLAS_WIDTH + i * n) * 4);
-    });
-    return data;
 }
