@@ -27,7 +27,7 @@ export async function world(seed) {
         .herd(0, 10, 4, "sheep", 2)
         .herd(12, -2, 5, "sheep", 2)
         // cows in the open
-        .herd(14, 14, 4, "cow")
+        .herd(14, 14, 4, "cow", 2)
         .herd(-10, 7, 3, "sheep", 1)
         // .fillBorder(-20, -20, 1, 20, 20, 1, "ROCK");
 

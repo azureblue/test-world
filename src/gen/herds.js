@@ -3,9 +3,9 @@ import { hash01 } from "../noise/hash.js";
 
 /** the grid herd spots are placed on (blocks): one candidate per cell, at a random place in it */
 const HERD_CELL = 40;
-/** by kind: how many grown ones a herd has (the fewest, the most), how many young ones (a sheep's lambs) */
+/** by kind: how many grown ones a herd has (the fewest, the most), how many young ones (a sheep's lambs, a cow's calves) */
 const HERD_SIZES = { sheep: [2, 5], cow: [2, 4] };
-const HERD_YOUNG = { sheep: [0, 2], cow: [0, 0] };
+const HERD_YOUNG = { sheep: [0, 2], cow: [0, 2] };
 
 /**
  * A place animals are likely to be (docs/proposals/entities.md, spawning): their kind (entities/kinds.js KINDS' names),

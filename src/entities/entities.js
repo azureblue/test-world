@@ -25,6 +25,17 @@ function NOT_PUSHED() {
 const HERD_SPREAD = 3;
 
 /**
+ * The look of another kind matching one of this kind's by place (a black cow's calf black, and the calf grown a black
+ * cow); its first if it has fewer.
+ * @param {import("./kinds.js").AnimalKind} from
+ * @param {number} look one of from's looks
+ * @param {import("./kinds.js").AnimalKind} to
+ */
+function matchingLook(from, look, to) {
+    return to.looks[from.looks.indexOf(look)] ?? to.looks[0];
+}
+
+/**
  * A herd spot (the generator's: gen/herds.js) and how many of its herd are alive (none: it can spawn again).
  * @typedef {{spot: import("../gen/herds.js").HerdSpot, alive: number}} Herd
  */
@@ -124,7 +135,7 @@ export class Entities {
             const into = e.type.growsInto;
             if (into === undefined || e.age < e.settings.growUp)
                 continue;
-            const grown = new Animal(id, KINDS[into], this.#world, e.x, e.y, e.z, KINDS[into].looks[0], this);
+            const grown = new Animal(id, KINDS[into], this.#world, e.x, e.y, e.z, matchingLook(e.type, e.kind, KINDS[into]), this);
             grown.yaw = e.yaw;
             this.#all.set(id, grown);
         }
@@ -221,7 +232,7 @@ export class Entities {
                 continue;
             const id = this.#nextId++, grown = herd.alive < spot.size;
             const animal = grown ? new Animal(id, kind, this.#world, x + 0.5, y + 0.5, z, look, this)
-                : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, young.looks[0], this);
+                : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, matchingLook(kind, look, young), this);
             this.#all.set(id, animal);
             this.#herdOf.set(id, herd);
             herd.alive++;
