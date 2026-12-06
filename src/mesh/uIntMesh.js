@@ -91,6 +91,14 @@ export class UIntMeshHandler extends MeshHandler {
     /** @type {WebGLBuffer | null} */
     #quadIndices32 = null;
     #quadIndex32Capacity = 0;
+    /** the chunk meshes uploaded (not freed): how many, their vertex buffers' bytes (the stats) */
+    meshes = 0;
+    meshBytes = 0;
+
+    /** the shared quads' index buffers' bytes (the stats) */
+    get indexBytes() {
+        return (this.#quadIndices16 === null ? 0 : QUADS_16 * 6 * 2) + this.#quadIndex32Capacity * 6 * 4;
+    }
 
     /**
      * @param {WebGL2RenderingContext} gl 
@@ -193,6 +201,10 @@ export class UIntMeshHandler extends MeshHandler {
         mesh.modelLen = modelLen;
         mesh.modelIndexType = modelIndexType;
         mesh.models = meshData.models;
+        // every pass's vertices are a part of its data (uploaded each to its buffer): their bytes all of it
+        mesh.bytes = meshData.data.byteLength;
+        this.meshes++;
+        this.meshBytes += mesh.bytes;
         return mesh;
     }
 
@@ -234,6 +246,8 @@ export class UIntMeshHandler extends MeshHandler {
      */
     dispose(mesh) {
         const gl = this.#gl;
+        this.meshes--;
+        this.meshBytes -= mesh.bytes;
         gl.deleteBuffer(mesh.vb);
         gl.deleteVertexArray(mesh.va);
         gl.deleteBuffer(mesh.vbWater);
@@ -278,6 +292,8 @@ export class UIntMesh extends ChunkMesh {
     models = 0;
     /** its model quads' indices' type (UIntMeshHandler: 16-bit for most meshes, 32-bit for a big one) */
     modelIndexType = 0;
+    /** its vertex buffers' bytes, all its passes' (the stats) */
+    bytes = 0;
     mTranslation;
 
     /**

@@ -28,6 +28,16 @@ function drawStatsLine(d) {
         `| models ${d.models} | particles ${d.particles} | entities ${d.entities}`;
 }
 
+/**
+ * The chunk meshes on the GPU: how many (all uploaded, drawn or not), their vertex buffers' megabytes, and the model
+ * quads' shared index buffers'.
+ * @param {import("./mesh/uIntMesh.js").UIntMeshHandler} handler
+ */
+function meshMemory(handler) {
+    const mb = (bytes) => (bytes / (1 << 20)).toFixed(1);
+    return `meshes ${handler.meshes}: ${mb(handler.meshBytes)} MB (indices ${mb(handler.indexBytes)} MB) | `;
+}
+
 /** hours (0..24) as hh:mm */
 function clock(hours) {
     const minutes = Math.floor(hours * 60);
@@ -43,7 +53,8 @@ const LEVELS = 3;
  * 0. a line: fps, the camera's position, the block looked at (its cell);
  * 1. the line longer: also the direction, the player (its mode, speed) and where it is (block, chunk, the block there),
  *    the octants of a shaped block looked at, the time of day (the sun's height), the world's seed;
- * 2. also a line under it of the draws, the chunks drawn, the overdraw, the quick mesher's time.
+ * 2. also a line under it of the draws, the chunks drawn, the overdraw, the quick mesher's time, the chunk meshes' GPU
+ *    memory.
  */
 export class StatsOverlay {
     #element;
@@ -127,7 +138,7 @@ export class StatsOverlay {
         this.#drawText.data =
             `chunks ${frameStats.chunksDrawn}/${frameStats.chunksInRange}/${world.chunksInView} ` +
             (overdraw ? `overdraw avg:${overdraw.avg.toFixed(2)} max:${overdraw.max} ` : "") +
-            `quick mesh ${world.quickMeshTime.toFixed(2)} ms | ` +
+            `quick mesh ${world.quickMeshTime.toFixed(2)} ms | ` + meshMemory(renderer.meshHandler) +
             drawStatsLine(renderer.drawStats);
     }
 }
