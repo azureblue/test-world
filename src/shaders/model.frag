@@ -13,6 +13,7 @@ uniform mediump sampler2DArray u_array_sampler;
 in highp vec3 v_tex_coord;
 smooth in highp vec3 v_to_cam;
 smooth in float v_light;
+smooth in float v_shadow;
 out vec4 color_out;
 
 // the model blocks (model.vert): alpha tested, as the plants
@@ -24,5 +25,7 @@ void main() {
     highp float fading = min(dot(v_to_cam, v_to_cam) * fog_inv_dist_sq, 1.0);
     float fog_t = clamp(fading * fog_scale + fog_bias, 0.0, 1.0);
     float fog = fog_min + fog_range * fog_t * fog_t * (3.0 - 2.0 * fog_t);
-    color_out = mix(vec4(tex.rgb * v_light, 1.0), vec4(fog_color, 1.0), fog);
+    // the corners' shadow (AO) as on the cubes (cube_solid.frag)
+    vec3 shadowed = mix(tex.rgb * v_light, vec3(0.0), smoothstep(0.0, 1.0, v_shadow));
+    color_out = mix(vec4(shadowed, 1.0), vec4(fog_color, 1.0), fog);
 }

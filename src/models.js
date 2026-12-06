@@ -217,6 +217,11 @@ export class Model {
         this.supports = def.supports ?? false;
         // water flowing into its cell takes it (a torch), instead of being stopped by it
         this.washesAway = def.washesAway ?? false;
+        // its faces shadowed by the solid blocks around (AO, modelMesher.js); false: not (a fence: a thin post's foot
+        // would look darker than a block's)
+        this.ao = def.ao ?? true;
+        if (this.ao !== true && this.ao !== false)
+            fail(`ao ${JSON.stringify(this.ao)}: true or false`);
         this.icon = def.icon ?? "model";
         if (this.icon !== "model" && this.icon !== "flat")
             fail(`icon "${this.icon}": "model" or "flat"`);

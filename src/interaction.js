@@ -139,7 +139,7 @@ export class BlockInteraction {
             return;
         }
         if (isTall(placed)) {
-            this.#placeDoor(px, py, pz, placed);
+            this.#placeDoor(px, py, pz, placed, to.local);
             return;
         }
         if (!this.#fitsPlayer(px, py, pz))
@@ -166,10 +166,11 @@ export class BlockInteraction {
 
     /**
      * A door placed with its lower half at a cell: on solid ground, both cells free (or a plant there, replaced), not
-     * into the player; across the way the player looks, hinged (its hinge property) on the side with a solid block
-     * beside it, else the left one (the side it opens to: where the open door stands, its open collision box).
+     * into the player; across the way the player looks, hinged (its hinge property) on the side nearer the point aimed
+     * at (the side it opens to: where the open door stands, its open collision box).
+     * @param {number[]} local the point aimed at in the cell (0..1 per axis)
      */
-    #placeDoor(px, py, pz, placed) {
+    #placeDoor(px, py, pz, placed, local) {
         const world = this.#world;
         const free = (b) => b === BLOCK_IDS.EMPTY || (isXQuads(b) && !isLiquid(b));
         if (!isSolid(world.blockAt(px, py, pz - 1)) || !free(world.blockAt(px, py, pz)) || !free(world.blockAt(px, py, pz + 1)))
@@ -179,12 +180,13 @@ export class BlockInteraction {
         const d = this.#direction;
         const facing = Math.abs(d.x) > Math.abs(d.y) ? (d.x > 0 ? 4 : 2) : (d.y > 0 ? 3 : 1);
         const turned = withFacing(placed, facing), model = getBlockById(placed).shape;
-        const hingeWall = (hinge) => {
+        // how far the point aimed at is from where the door stands open with a hinge (on the ground)
+        const away = (hinge) => {
             const open = withProperty(withProperty(turned, "open", 1), "hinge", hinge);
             const [x0, y0, , x1, y1] = model.collisionBoxes(facing, 0, modelState(open))[0];
-            return isSolid(world.blockAt(px + Math.sign(x0 + x1 - 1), py + Math.sign(y0 + y1 - 1), pz));
+            return Math.hypot(local[0] - (x0 + x1) / 2, local[1] - (y0 + y1) / 2);
         };
-        const hinged = withProperty(turned, "hinge", !hingeWall(0) && hingeWall(1) ? 1 : 0);
+        const hinged = withProperty(turned, "hinge", away(1) < away(0) ? 1 : 0);
         world.setBlock(px, py, pz, withProperty(hinged, "half", 0));
         world.setBlock(px, py, pz + 1, withProperty(hinged, "half", 1));
     }

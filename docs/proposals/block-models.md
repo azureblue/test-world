@@ -111,8 +111,17 @@ of the cube mesh, so the cube mesher and its merging don't change, and a chunk w
 - **The vertex**, 64 bits: x, y, z in sixteenths within the chunk (9 bits each), the texture coordinates in
   sixteenths (5 bits each), the texture (8), the face's direction (3: the boxes are axis-aligned and turned by 90°, so
   six directions), the cell's light (sky darkness 4, block light 4). 56 bits.
-- **Light:** each block's faces take its cell's light, as plants do, with the faces' shading by direction (the cubes'
-  `norm_to_light_map`). No AO.
+- **Light:** each vertex the light of the 8 cells around it (trilinear, the solid ones left out: smooth across a part
+  and across cells), with the faces' shading by direction (the cubes' `norm_to_light_map`).
+- **Shadows (AO):** as the cubes' corners (`shadow_values`, 0..3: how many of the 4 cells around a corner just in
+  front of a face, in its plane, fill the octant the point is in: a solid block, a shaped block's octant, a slab's
+  half), worked out at the 4 corners of the cell's square in each face's plane, at
+  the face's depth, and blended to each vertex by where it is in the square (0..7 in the vertex): a shadow across the
+  cell, so a door's handle and window frame are as dark as the leaf around them and a window's two sides alike, and a
+  face on its cell's side (a door's outer face) is shaded by the row in front of it, not the blocks beside it. Which
+  cells is the shape's (worked out once with it); a shape's shadows by the cells around it are kept (neighbourhoods
+  repeat; not among shaped blocks: too many ways). A model with `"ao": false` has none (the fence: a thin post's foot
+  looked darker than a block's).
 
 ### Light from models
 
@@ -191,15 +200,17 @@ Today an emitter has to be a solid cube: the light pass seeds its light in the o
 ## Done: doors
 
 - **The model** (`door` in blocks.json, its parts generated: a closed and an open leaf for each half and hinge): the
-  leaf 3 thick, a pixel in from the cell's side (room for the handle); open, along the side of its hinge, the whole
-  cell deep. The upper half a frame of stiles and rails round 4 windows (2 x 2, 4 x 4 pixels: holes, the ray goes
-  through them); the lower half a handle each side at the end away from the hinge, near its top. The block's own
-  texture (`#`: the planks), as is.
+  leaf 2 thick, flush with the cell's side; open, flush with the side of its hinge, the whole cell deep. The upper half
+  a frame of stiles and rails round 4 windows (2 x 2, 4 x 4 pixels: open holes, no glass: the ray goes through them);
+  the lower half a handle on its inner side (the outer one would stick out of the cell) at the end away from the
+  hinge, near its top. The block's own texture (`#`: the planks), as is. Its shadows (AO) blended across the cell
+  (see Models: shadows): the inner face shaded by the doorway's jambs, the floor and a lintel, as the recess round it;
+  the outer face (on the cell's side) by the row in front of it.
 - **One block, two cells high** (`DOOR`, `BIRCH_DOOR`, `SPRUCE_DOOR`: the planks of each wood): its state's `half`
   (0 the lower, 1 the upper), `hinge` (0 left, 1 right: the side it opens to), `open`, the facing; the model's parts
   and collision by them (`if`); the inventory has it once.
 - **Placing** (interaction.js): on solid ground, both cells free (or a plant there, replaced), not into the player;
-  across the way the player looks, hinged on the side with a solid block beside it, else the left one.
+  across the way the player looks, hinged on the side nearer the point clicked (its half of the cell).
 - **Using, breaking:** either half opens or closes both, the facing kept (unlike a gate it doesn't turn to swing away:
   that would move its hinge); either half broken takes the other, as does the ground under it (it stands on it).
 - **Bumping into it:** its collision boxes exactly (closed across the cell, open at its hinge's side; the windows
