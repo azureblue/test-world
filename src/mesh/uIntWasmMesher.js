@@ -2,7 +2,7 @@ import { BLOCK_IDS, MAX_BLOCK_ID, MAX_TEXTURES, meshTextureTable } from "../bloc
 import { CHUNK_EXT_DATA_SIZE, ChunkDataExt } from "../chunk/extChunk.js";
 import { copyData, Resources } from "../utils.js";
 import { WASM } from "../wasm.js";
-import { meshModels } from "./modelMesher.js";
+import { meshedModels, meshModels } from "./modelMesher.js";
 import { UIntMesher } from "./uIntMesh.js";
 
 const HEADER_SIZE_IN_UINT32 = 8;
@@ -102,7 +102,7 @@ export class UIntExtWasmMesher extends UIntMesher {
      * @param {Uint8Array | null} [light] the light of its cells (Lighting.compute: bits 0..3 the sky darkness, 4..7
      *   the block light); none: full sky light
      * @param {Uint32Array} [destData] Optional pre-allocated array to store the result data.
-     * @return {{data: Uint32Array, solidEnd: number, liquidEnd: number, xQuadEnd: number, cutoutEnd: number, solidOpenEnd: number, cutoutOpenEnd: number, modelEnd: number}}
+     * @return {{data: Uint32Array, solidEnd: number, liquidEnd: number, xQuadEnd: number, cutoutEnd: number, solidOpenEnd: number, cutoutOpenEnd: number, modelEnd: number, models: number}}
      *   the model blocks' vertices (modelMesher.js) after the wasm mesher's, from cutoutEnd to modelEnd
      */
     mesh(chunkData, light = null, destData = null) {
@@ -147,7 +147,8 @@ export class UIntExtWasmMesher extends UIntMesher {
             cutoutEnd: cutoutEnd,
             solidOpenEnd,
             cutoutOpenEnd,
-            modelEnd: length
+            modelEnd: length,
+            models: models === null ? 0 : meshedModels
         };
     }
 

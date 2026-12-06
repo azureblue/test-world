@@ -18,8 +18,9 @@ export class UIntMeshData extends MeshData {
     *   cutout one (drawn opaque far away, it hides them: not drawn there); all by default
     * @param {number} [cutoutOpenEnd] the same for the cutout faces (from xQuadEnd)
     * @param {number} [modelEnd] the model blocks' vertices (mesh/modelMesher.js) are from cutoutEnd to here
+    * @param {number} [models] how many model blocks those are (the stats)
     */
-    constructor(mTranslation, data, solidEnd, liquidEnd, xQuadEnd, cutoutEnd, solidOpenEnd = solidEnd, cutoutOpenEnd = cutoutEnd, modelEnd = cutoutEnd) {
+    constructor(mTranslation, data, solidEnd, liquidEnd, xQuadEnd, cutoutEnd, solidOpenEnd = solidEnd, cutoutOpenEnd = cutoutEnd, modelEnd = cutoutEnd, models = 0) {
         super();
         this.mTranslation = mTranslation;        
         this.data = data;
@@ -30,6 +31,7 @@ export class UIntMeshData extends MeshData {
         this.solidOpenEnd = solidOpenEnd;
         this.cutoutOpenEnd = cutoutOpenEnd;
         this.modelEnd = modelEnd;
+        this.models = models;
     }
 
     isEmpty() {
@@ -53,6 +55,7 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
             solidOpenEnd: uintMeshData.solidOpenEnd,
             cutoutOpenEnd: uintMeshData.cutoutOpenEnd,
             modelEnd: uintMeshData.modelEnd,
+            models: uintMeshData.models,
             mTranslation: uintMeshData.mTranslation,
             data: uintMeshData.data.buffer
         };
@@ -61,7 +64,7 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
 
     createFrom(data) {
         return new UIntMeshData(vec3(data.mTranslation.x, data.mTranslation.y, data.mTranslation.z), new Uint32Array(data.data), data.solidEnd, data.liquidEnd, data.xQuadEnd, data.cutoutEnd,
-            data.solidOpenEnd, data.cutoutOpenEnd, data.modelEnd);
+            data.solidOpenEnd, data.cutoutOpenEnd, data.modelEnd, data.models);
     }
 }
 
@@ -77,6 +80,11 @@ export class UIntMeshHandler extends MeshHandler {
     #aInWater;
     /** @type {number} */
     #aInModels;
+    /** the model meshes' quads' indices (each quad's 4 vertices as its 2 triangles, 0 1 2, 0 2 3), shared, grown as a
+     * mesh needs more; how many quads they're for
+     * @type {WebGLBuffer | null} */
+    #quadIndices = null;
+    #quadIndexCapacity = 0;
 
     /**
      * @param {WebGL2RenderingContext} gl 
@@ -152,13 +160,16 @@ export class UIntMeshHandler extends MeshHandler {
             gl.bindBuffer(gl.ARRAY_BUFFER, null);
         }
 
-        // model blocks (mesh/modelMesher.js), the model program's attribute
+        // model blocks (mesh/modelMesher.js), the model program's attribute: 4 vertices a quad, drawn by the shared
+        // quads' indices
         const modelLen = (meshData.modelEnd - meshData.cutoutEnd) >> 1;
         let vaModels = null, vbModels = null;
         if (modelLen > 0) {
+            this.#ensureQuadIndices(modelLen >> 2);
             vaModels = gl.createVertexArray();
             vbModels = gl.createBuffer();
             gl.bindVertexArray(vaModels);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#quadIndices);
             gl.enableVertexAttribArray(this.#aInModels);
             gl.bindBuffer(gl.ARRAY_BUFFER, vbModels);
             gl.bufferData(gl.ARRAY_BUFFER, meshData.data, gl.STATIC_DRAW, meshData.cutoutEnd, meshData.modelEnd - meshData.cutoutEnd);
@@ -172,7 +183,25 @@ export class UIntMeshHandler extends MeshHandler {
         mesh.vaModels = vaModels;
         mesh.vbModels = vbModels;
         mesh.modelLen = modelLen;
+        mesh.models = meshData.models;
         return mesh;
+    }
+
+    /** the shared quads' indices for at least this many quads (grown by half again over what's asked) */
+    #ensureQuadIndices(quads) {
+        if (quads <= this.#quadIndexCapacity)
+            return;
+        const gl = this.#gl, capacity = Math.ceil(quads * 1.5);
+        const indices = new Uint32Array(capacity * 6);
+        for (let q = 0, v = 0; q < capacity; q++, v += 4)
+            indices.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
+        this.#quadIndices ??= gl.createBuffer();
+        // outside any vertex array (binding the element buffer would change the one bound)
+        gl.bindVertexArray(null);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#quadIndices);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+        this.#quadIndexCapacity = capacity;
     }
 
     /**
@@ -220,6 +249,8 @@ export class UIntMesh extends ChunkMesh {
     vbModels = null;
     /** the model blocks' vertices */
     modelLen = 0;
+    /** the model blocks in it (the stats) */
+    models = 0;
     mTranslation;
 
     /**
@@ -291,7 +322,7 @@ export class UIntMesher extends ChunkMesher {
         this.#lastMeshTime = perfDiff(meshStart);
         return new UIntMeshData(vec3(position.x * CHUNK_SIZE, position.y * CHUNK_SIZE, position.z * CHUNK_SIZE),
             meshData.data, meshData.solidEnd, meshData.liquidEnd, meshData.xQuadEnd, meshData.cutoutEnd, meshData.solidOpenEnd, meshData.cutoutOpenEnd,
-            meshData.modelEnd);
+            meshData.modelEnd, meshData.models ?? 0);
     }
 
     lastMeshTime() {
@@ -306,9 +337,10 @@ export class DrawStats {
     waterTris = 0;
     xQuadDraws = 0;
     xQuadTris = 0;
-    /** model blocks (torches) */
+    /** model blocks (torches, fences, doors): draws, triangles, the blocks drawn */
     modelDraws = 0;
     modelTris = 0;
+    models = 0;
     cutoutDraws = 0;
     cutoutTris = 0;
     /** the far leaves, drawn opaque (Settings.render.cutoutDistance): the cutout faces without the alpha test */
@@ -330,6 +362,7 @@ export class DrawStats {
         this.xQuadTris = 0;
         this.modelDraws = 0;
         this.modelTris = 0;
+        this.models = 0;
         this.cutoutDraws = 0;
         this.cutoutTris = 0;
         this.opaqueCutoutDraws = 0;
@@ -452,9 +485,11 @@ export class UIntMeshDrawer {
         gl.bindVertexArray(mesh.vaModels);
         const modelTranslation = mesh.modelTranslation;
         gl.uniform3f(this.#uModelsTranslation, modelTranslation.x, modelTranslation.y, modelTranslation.z);
-        gl.drawArrays(gl.TRIANGLES, 0, mesh.modelLen);
+        // 4 vertices a quad, its 2 triangles by the shared quads' indices
+        gl.drawElements(gl.TRIANGLES, mesh.modelLen / 4 * 6, gl.UNSIGNED_INT, 0);
         this.stats.modelDraws++;
-        this.stats.modelTris += mesh.modelLen / 3;
+        this.stats.models += mesh.models;
+        this.stats.modelTris += mesh.modelLen / 2;
     }
 }
 

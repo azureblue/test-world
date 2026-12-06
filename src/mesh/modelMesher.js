@@ -6,7 +6,7 @@ import { blockOctants, getBlockById, isSolid, MAX_BLOCK_ID } from "../blocks.js"
  * or -y side, across both cells) moved to its cell, after the wasm meshers' output, drawn in their own pass (model.vert
  * / model.frag). A quad on its cell's side against a solid block, or an arm's end where it connects, is left out.
  *
- * A vertex is two words (6 per quad: v0 v1 v2, v0 v2 v3):
+ * A vertex is two words, 4 per quad (drawn as v0 v1 v2, v0 v2 v3 by shared indices: uIntMesh.js):
  * - x, y, z in sixteenths of a block in the chunk (10 bits each, 0..512);
  * - u, v the texture coordinates in sixteenths (5 bits each, 0..16), the texture (8), the direction (3), the light at
  *   the vertex (as the meshers' input: sky darkness 4, block light 4; from the cells around it, so it changes smoothly
@@ -29,6 +29,8 @@ import { blockOctants, getBlockById, isSolid, MAX_BLOCK_ID } from "../blocks.js"
 const SIZE_E = 34;
 /** an input cell's neighbour by direction (up, front -y, left -x, back +y, right +x, down) */
 const STEPS = [SIZE_E * SIZE_E, -SIZE_E, -1, SIZE_E, 1, -SIZE_E * SIZE_E];
+/** by direction: the opposite one */
+const OPPOSITE = [5, 3, 4, 1, 2, 0];
 /** by direction: the axis of its normal, whether it points along it */
 const NORMAL_AXIS = [2, 1, 0, 1, 0, 2];
 const NORMAL_POSITIVE = [true, false, false, true, true, false];
@@ -59,7 +61,10 @@ const STATE_SHIFTS = KINDS.map(k => k?.shape ? Uint8Array.from(k.shape.reads, na
  * it (0..1 along the plane's two axes, ascending), per corner the light's 8 cells (index into the 27 around the block)
  * and weights, per shadow's plane (a direction and a depth) the 4 cells at each of the 4 corners of its cell's square
  * and the octant of each its point is in.
- * @typedef {{words: Uint32Array, hideDir: Uint8Array, arm: Uint8Array, vertexCorner: Uint8Array,
+ * Its faces on the cell's sides (sideKeys) and per quad the face of a neighbouring model it presses flat against
+ * (matchKey): both hidden.
+ * @typedef {{words: Uint32Array, hideDir: Uint8Array, arm: Uint8Array, vertexCorner: Uint8Array, sideKeys: Set<number>,
+ *   matchKey: Uint32Array,
  *   cornerCells: Uint8Array, cornerWeights: Float32Array, corners: number, vertexPlane: Uint16Array,
  *   vertexAlong: Float32Array, planes: number, planeCells: Uint8Array, planeOctants: Uint8Array}} Encoded
  */
@@ -88,9 +93,12 @@ function encoded(model, facing, connections, bridges, state) {
 
 /** @param {import("../models.js").ModelQuad[]} quads */
 function encode(quads) {
-    const words = new Uint32Array(quads.length * 12), hideDir = new Uint8Array(quads.length), arm = new Uint8Array(quads.length);
-    const vertexCorner = new Uint8Array(quads.length * 6);
-    const vertexPlane = new Uint16Array(quads.length * 6), vertexAlong = new Float32Array(quads.length * 12);
+    const words = new Uint32Array(quads.length * 8), hideDir = new Uint8Array(quads.length), arm = new Uint8Array(quads.length);
+    // the faces on the cell's sides by their place there (sideKey), and per such quad the key of the neighbour's face
+    // it'd press flat against (the opposite direction, the same rectangle)
+    const sideKeys = new Set(), matchKey = new Uint32Array(quads.length);
+    const vertexCorner = new Uint8Array(quads.length * 4);
+    const vertexPlane = new Uint16Array(quads.length * 4), vertexAlong = new Float32Array(quads.length * 8);
     /** @type {Map<number, number>} the corners by position; the shadows' planes by direction and depth */
     const corners = new Map(), planes = new Map();
     const cornerCells = [], cornerWeights = [], planeCells = [], planeOctants = [];
@@ -98,12 +106,16 @@ function encode(quads) {
         const axis = NORMAL_AXIS[q.dir], side = NORMAL_POSITIVE[q.dir] ? 16 : 0;
         const [t1, t2] = [0, 1, 2].filter(a => a !== axis);
         hideDir[n] = q.corners.every(p => p[axis] === side) ? q.dir : 255;
+        if (hideDir[n] !== 255) {
+            sideKeys.add(sideKey(q.dir, q.corners, t1, t2));
+            matchKey[n] = sideKey(OPPOSITE[q.dir], q.corners, t1, t2);
+        }
         arm[n] = q.arm ? 1 : 0;
-        [0, 1, 2, 0, 2, 3].forEach((k, v) => {
-            const p = q.corners[k], uv = q.uv[k];
+        for (let v = 0; v < 4; v++) {
+            const p = q.corners[v], uv = q.uv[v];
             const position = p[0] | p[1] << 10 | p[2] << 20;
-            words[n * 12 + v * 2] = position;
-            words[n * 12 + v * 2 + 1] = (q.texture << 10 | q.dir << 18 | uv[0] | uv[1] << 5) >>> 0;
+            words[n * 8 + v * 2] = position;
+            words[n * 8 + v * 2 + 1] = (q.texture << 10 | q.dir << 18 | uv[0] | uv[1] << 5) >>> 0;
             let c = corners.get(position);
             if (c === undefined) {
                 corners.set(position, c = corners.size);
@@ -115,7 +127,7 @@ function encode(quads) {
                     cornerWeights.push(d.reduce((w, di, a) => w * (di ? f[a] : 1 - f[a]), 1));
                 }
             }
-            vertexCorner[n * 6 + v] = c;
+            vertexCorner[n * 4 + v] = c;
             // the shadow: its face's plane (its direction, its depth in the cell): at the 4 corners of the cell's square
             // in it the 4 cells around the point just in front (half a sixteenth off along the normal and each of the
             // two other axes), blended to the vertex by where it is in the square
@@ -139,16 +151,24 @@ function encode(quads) {
                                 planeOctants.push(inCell[0] | inCell[1] << 1 | inCell[2] << 2);
                             }
             }
-            vertexPlane[n * 6 + v] = plane;
-            vertexAlong[(n * 6 + v) * 2] = p[t1] / 16;
-            vertexAlong[(n * 6 + v) * 2 + 1] = p[t2] / 16;
-        });
+            vertexPlane[n * 4 + v] = plane;
+            vertexAlong[(n * 4 + v) * 2] = p[t1] / 16;
+            vertexAlong[(n * 4 + v) * 2 + 1] = p[t2] / 16;
+        }
     });
     return {
         words, hideDir, arm, vertexCorner, corners: corners.size,
         cornerCells: Uint8Array.from(cornerCells), cornerWeights: Float32Array.from(cornerWeights),
-        vertexPlane, vertexAlong, planes: planes.size, planeCells: Uint8Array.from(planeCells), planeOctants: Uint8Array.from(planeOctants)
+        vertexPlane, vertexAlong, planes: planes.size, planeCells: Uint8Array.from(planeCells), planeOctants: Uint8Array.from(planeOctants),
+        sideKeys, matchKey
     };
+}
+
+/** a face on its cell's side by its direction and its rectangle there (its corners along the side's two axes) */
+function sideKey(dir, corners, t1, t2) {
+    const lo1 = Math.min(...corners.map(p => p[t1])), hi1 = Math.max(...corners.map(p => p[t1]));
+    const lo2 = Math.min(...corners.map(p => p[t2])), hi2 = Math.max(...corners.map(p => p[t2]));
+    return dir | lo1 << 3 | hi1 << 8 | lo2 << 13 | hi2 << 18;
 }
 
 /** the output, reused (grown as needed): meshModels returns a view of it */
@@ -185,6 +205,8 @@ const SHADOW_KEPT = 256;
  */
 export function meshModels(cells, light, candidates = null) {
     o = 0;
+    meshedModels = 0;
+    round++;
     let found = false;
     if (candidates !== null) {
         for (let k = 0; k < candidates.length; k++)
@@ -200,6 +222,13 @@ export function meshModels(cells, light, candidates = null) {
 
 /** where meshBlock writes next in out */
 let o = 0;
+/** each input cell's model shape (shapeAt), kept for one meshModels (by its round: a neighbour asked for it, then itself
+ * meshed: worked out once) */
+const SHAPES_AT = new Array(SIZE_E * SIZE_E * SIZE_E);
+const SHAPE_ROUND = new Uint32Array(SIZE_E * SIZE_E * SIZE_E);
+let round = 0;
+/** the model blocks the last meshModels meshed (the stats) */
+export let meshedModels = 0;
 
 /**
  * A cell's model block meshed into out (at o), if it holds one.
@@ -214,11 +243,8 @@ function meshBlock(cells, light, i) {
         return false;
     const x = i % SIZE_E, y = (i / SIZE_E | 0) % SIZE_E, h = i / (SIZE_E * SIZE_E) | 0;
     const links = GROUP[id] === 0 ? 0 : connectionsAt(cells, i, id);
-    const facing = TURNS[id] === 1 ? block >>> 20 & 7 : 0, shifts = STATE_SHIFTS[id];
-    let state = 0;
-    for (let i = 0; i < shifts.length; i++)
-        state |= (block >>> shifts[i] & 1) << i;
-    const e = encoded(MODELS[id], facing, links & 15, links >> 4, state);
+    const e = shapeAt(cells, i, block, id);
+    meshedModels++;
     if (out.length < o + e.words.length) {
         const bigger = new Uint32Array(Math.max(out.length * 2, o + e.words.length));
         bigger.set(out.subarray(0, o));
@@ -226,15 +252,15 @@ function meshBlock(cells, light, i) {
     }
     // the light: the block's own cell's at every vertex if it's even around it (or the block gives light), else per
     // corner from the 8 cells around it
-    const gathered = light !== null && EMITS[id] === 0;
-    const even = !gathered || gatherLight(cells, light, i);
+    const gathered = light !== null && EMITS[id] === 0, shadowed = SHADOWED[id] === 1;
+    const even = !gathered || gatherLight(cells, light, i, shadowed);
     const blockLight = (light === null ? 0 : light[i]) << 21;
     if (!even)
         lightCorners(e);
     // the shadows: by the cells around it being solid (gathered with the light, or on their own); none for a model
     // without them
     let vertexShadow = noShadow;
-    if (SHADOWED[id] === 0) {
+    if (!shadowed) {
         if (noShadow.length < e.vertexPlane.length)
             vertexShadow = noShadow = new Uint32Array(e.vertexPlane.length * 2);
     } else {
@@ -243,19 +269,72 @@ function meshBlock(cells, light, i) {
         vertexShadow = shadowVertices(e);
     }
     const offset = (x - 1) * 16 | (y - 1) * 16 << 10 | (h - 1) * 16 << 20;
-    const words = e.words, corner = e.vertexCorner, quads = e.hideDir.length;
+    const words = e.words, corner = e.vertexCorner, quads = e.hideDir.length, plain = even && !shadowed;
     for (let n = 0; n < quads; n++) {
         // on its cell's side against a solid block, or an arm's end where it connects (meeting the neighbour's arm, a
         // gate's post): hidden
         const dir = e.hideDir[n];
-        if (dir !== 255 && (isSolid(cells[i + STEPS[dir]]) || (e.arm[n] === 1 && dir >= 1 && dir <= 4 && (links >> (dir - 1) & 1) !== 0)))
+        if (dir !== 255 && (isSolid(cells[i + STEPS[dir]]) || (e.arm[n] === 1 && dir >= 1 && dir <= 4 && (links >> (dir - 1) & 1) !== 0)
+            || pressedFlat(cells, i, x, y, h, dir, e.matchKey[n])))
             continue;
-        for (let v = 0, w = n * 12; v < 6; v++, w += 2) {
-            out[o++] = words[w] + offset;
-            out[o++] = words[w + 1] | (even ? blockLight : cornerLight[corner[n * 6 + v]]) | vertexShadow[n * 6 + v];
+        const w = n * 8;
+        if (plain) {
+            // one light, no shadows (a fence in even light): the same bits for every vertex
+            out[o] = words[w] + offset;
+            out[o + 1] = words[w + 1] | blockLight;
+            out[o + 2] = words[w + 2] + offset;
+            out[o + 3] = words[w + 3] | blockLight;
+            out[o + 4] = words[w + 4] + offset;
+            out[o + 5] = words[w + 5] | blockLight;
+            out[o + 6] = words[w + 6] + offset;
+            out[o + 7] = words[w + 7] | blockLight;
+            o += 8;
+            continue;
+        }
+        for (let v = 0; v < 4; v++) {
+            out[o++] = words[w + v * 2] + offset;
+            out[o++] = words[w + v * 2 + 1] | (even ? blockLight : cornerLight[corner[n * 4 + v]]) | vertexShadow[n * 4 + v];
         }
     }
     return true;
+}
+
+/**
+ * A model block's shape (encoded): by its facing, connections (connectionsAt) and state; kept for the mesh (SHAPES_AT).
+ * @param {Uint32Array} cells
+ * @param {number} i its cell
+ * @param {number} block
+ * @param {number} id its id
+ * @returns {Encoded}
+ */
+function shapeAt(cells, i, block, id) {
+    if (SHAPE_ROUND[i] === round)
+        return SHAPES_AT[i];
+    const links = GROUP[id] === 0 ? 0 : connectionsAt(cells, i, id);
+    const facing = TURNS[id] === 1 ? block >>> 20 & 7 : 0, shifts = STATE_SHIFTS[id];
+    let state = 0;
+    for (let k = 0; k < shifts.length; k++)
+        state |= (block >>> shifts[k] & 1) << k;
+    const e = encoded(MODELS[id], facing, links & 15, links >> 4, state);
+    SHAPE_ROUND[i] = round;
+    SHAPES_AT[i] = e;
+    return e;
+}
+
+/**
+ * Whether a face on a model's cell's side presses flat against a face of the model next to it there (the same
+ * rectangle, facing back: a post's top against the post above): both are inside, hidden. Only for a neighbour inside
+ * the chunk (its own neighbours, its connections, in the input).
+ * @param {number} key the face it'd press against (Encoded.matchKey)
+ */
+function pressedFlat(cells, i, x, y, h, dir, key) {
+    const j = i + STEPS[dir], other = cells[j], oid = other & (MAX_BLOCK_ID - 1);
+    if (other === 0 || IS_MODEL[oid] === 0)
+        return false;
+    const ox = x + (dir === 4 ? 1 : dir === 2 ? -1 : 0), oy = y + (dir === 3 ? 1 : dir === 1 ? -1 : 0), oh = h + (dir === 0 ? 1 : dir === 5 ? -1 : 0);
+    if (ox < 1 || ox > 32 || oy < 1 || oy > 32 || oh < 1 || oh > 32)
+        return false;
+    return shapeAt(cells, j, other, oid).sideKeys.has(key);
 }
 
 /**
@@ -288,19 +367,23 @@ function connectionsAt(cells, i, id) {
  * @param {Uint32Array} cells
  * @param {Uint8Array} light
  * @param {number} i the block's cell in the input
+ * @param {boolean} fills the octants they fill too (AROUND_FILL: for the shadows; a model without them doesn't need it)
  * @returns {boolean} whether it's even: the open ones all have the block's own cell's light
  */
-function gatherLight(cells, light, i) {
+function gatherLight(cells, light, i, fills) {
     const own = light[i];
     let even = true, bits = 0, shaped = false;
     for (let dz = -1, k = 0; dz <= 1; dz++)
         for (let dy = -1; dy <= 1; dy++)
             for (let dx = -1; dx <= 1; dx++, k++) {
                 const n = i + dx + dy * SIZE_E + dz * SIZE_E * SIZE_E, l = light[n];
-                const open = isSolid(cells[n]) ? 0 : 1, fill = blockOctants(cells[n]);
+                const open = isSolid(cells[n]) ? 0 : 1;
                 AROUND_OPEN[k] = open;
-                AROUND_FILL[k] = fill;
-                shaped ||= fill !== 0 && fill !== 0xff;
+                if (fills) {
+                    const fill = blockOctants(cells[n]);
+                    AROUND_FILL[k] = fill;
+                    shaped ||= fill !== 0 && fill !== 0xff;
+                }
                 bits |= open << k;
                 AROUND_SKY[k] = l & 15;
                 AROUND_BLOCK[k] = l >> 4;
@@ -343,7 +426,7 @@ let shapedShadow = new Uint32Array(64);
  * shaped one's octant: a slab, stairs; at most 3), blended to each vertex by where it is in it; kept by the cells
  * around (SHADOWS), but not among shaped blocks (too many ways: worked out each time).
  * @param {Encoded} e
- * @returns {Uint32Array} by vertex (a quad's 6)
+ * @returns {Uint32Array} by vertex (a quad's 4)
  */
 function shadowVertices(e) {
     let byAround = null;
