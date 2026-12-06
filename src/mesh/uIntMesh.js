@@ -69,6 +69,9 @@ export class UIntMeshDataTransfer extends MeshDataTransfer {
 }
 
 
+/** the quads the 16-bit indices are for: as many as their vertices can be numbered (65536, 4 a quad) */
+const QUADS_16 = 65536 / 4;
+
 export class UIntMeshHandler extends MeshHandler {
      /** @type {WebGL2RenderingContext} */
     #gl;
@@ -80,11 +83,14 @@ export class UIntMeshHandler extends MeshHandler {
     #aInWater;
     /** @type {number} */
     #aInModels;
-    /** the model meshes' quads' indices (each quad's 4 vertices as its 2 triangles, 0 1 2, 0 2 3), shared, grown as a
-     * mesh needs more; how many quads they're for
+    /** the model meshes' quads' indices (each quad's 4 vertices as its 2 triangles, 0 1 2, 0 2 3), shared: 16-bit for a
+     * mesh of up to QUADS_16 quads (most: half the bytes the GPU reads), made once; 32-bit for a bigger one, grown as a
+     * mesh needs more (how many quads they're for)
      * @type {WebGLBuffer | null} */
-    #quadIndices = null;
-    #quadIndexCapacity = 0;
+    #quadIndices16 = null;
+    /** @type {WebGLBuffer | null} */
+    #quadIndices32 = null;
+    #quadIndex32Capacity = 0;
 
     /**
      * @param {WebGL2RenderingContext} gl 
@@ -164,12 +170,14 @@ export class UIntMeshHandler extends MeshHandler {
         // quads' indices
         const modelLen = (meshData.modelEnd - meshData.cutoutEnd) >> 1;
         let vaModels = null, vbModels = null;
+        let modelIndexType = gl.UNSIGNED_SHORT;
         if (modelLen > 0) {
-            this.#ensureQuadIndices(modelLen >> 2);
+            const indices = this.#quadIndices(modelLen >> 2);
+            modelIndexType = modelLen >> 2 <= QUADS_16 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT;
             vaModels = gl.createVertexArray();
             vbModels = gl.createBuffer();
             gl.bindVertexArray(vaModels);
-            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#quadIndices);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
             gl.enableVertexAttribArray(this.#aInModels);
             gl.bindBuffer(gl.ARRAY_BUFFER, vbModels);
             gl.bufferData(gl.ARRAY_BUFFER, meshData.data, gl.STATIC_DRAW, meshData.cutoutEnd, meshData.modelEnd - meshData.cutoutEnd);
@@ -183,25 +191,42 @@ export class UIntMeshHandler extends MeshHandler {
         mesh.vaModels = vaModels;
         mesh.vbModels = vbModels;
         mesh.modelLen = modelLen;
+        mesh.modelIndexType = modelIndexType;
         mesh.models = meshData.models;
         return mesh;
     }
 
-    /** the shared quads' indices for at least this many quads (grown by half again over what's asked) */
-    #ensureQuadIndices(quads) {
-        if (quads <= this.#quadIndexCapacity)
-            return;
-        const gl = this.#gl, capacity = Math.ceil(quads * 1.5);
-        const indices = new Uint32Array(capacity * 6);
-        for (let q = 0, v = 0; q < capacity; q++, v += 4)
+    /**
+     * The shared quads' indices for a mesh of this many quads: the 16-bit ones (made once, QUADS_16) if it fits, else the
+     * 32-bit ones (grown by half again over what's asked: refilled, the same buffer, so the vertex arrays bound to it
+     * before keep it).
+     * @returns {WebGLBuffer}
+     */
+    #quadIndices(quads) {
+        const gl = this.#gl;
+        if (quads <= QUADS_16) {
+            if (this.#quadIndices16 === null)
+                this.#fill(this.#quadIndices16 = gl.createBuffer(), new Uint16Array(QUADS_16 * 6));
+            return this.#quadIndices16;
+        }
+        if (quads > this.#quadIndex32Capacity) {
+            const capacity = Math.ceil(quads * 1.5);
+            this.#fill(this.#quadIndices32 ??= gl.createBuffer(), new Uint32Array(capacity * 6));
+            this.#quadIndex32Capacity = capacity;
+        }
+        return this.#quadIndices32;
+    }
+
+    /** an index buffer filled with quads' indices (0 1 2, 0 2 3 a quad), as many as the array given holds */
+    #fill(buffer, indices) {
+        for (let q = 0, v = 0; q < indices.length / 6; q++, v += 4)
             indices.set([v, v + 1, v + 2, v, v + 2, v + 3], q * 6);
-        this.#quadIndices ??= gl.createBuffer();
+        const gl = this.#gl;
         // outside any vertex array (binding the element buffer would change the one bound)
         gl.bindVertexArray(null);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.#quadIndices);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffer);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
-        this.#quadIndexCapacity = capacity;
     }
 
     /**
@@ -251,6 +276,8 @@ export class UIntMesh extends ChunkMesh {
     modelLen = 0;
     /** the model blocks in it (the stats) */
     models = 0;
+    /** its model quads' indices' type (UIntMeshHandler: 16-bit for most meshes, 32-bit for a big one) */
+    modelIndexType = 0;
     mTranslation;
 
     /**
@@ -486,7 +513,7 @@ export class UIntMeshDrawer {
         const modelTranslation = mesh.modelTranslation;
         gl.uniform3f(this.#uModelsTranslation, modelTranslation.x, modelTranslation.y, modelTranslation.z);
         // 4 vertices a quad, its 2 triangles by the shared quads' indices
-        gl.drawElements(gl.TRIANGLES, mesh.modelLen / 4 * 6, gl.UNSIGNED_INT, 0);
+        gl.drawElements(gl.TRIANGLES, mesh.modelLen / 4 * 6, mesh.modelIndexType, 0);
         this.stats.modelDraws++;
         this.stats.models += mesh.models;
         this.stats.modelTris += mesh.modelLen / 2;
