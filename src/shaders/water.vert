@@ -26,7 +26,8 @@ flat out uint v_tex_layer;
 smooth out highp vec3 v_to_cam;
 // the face's brightness by its cell's light (the brighter of the sky light's and the block light's, as on the blocks:
 // cube_solid.vert)
-flat out float v_light;
+// smooth: a top face's light per vertex (the corners', water_top_lights in mesh/cpp/common.hpp)
+out float v_light;
 // the depth of the water under it (a top face's, else 0), in blocks: its colour darkens by it (water.frag)
 smooth out float v_depth;
 #ifdef FACE_OUTLINES

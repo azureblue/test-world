@@ -177,32 +177,35 @@ class quad_encoder {
 // quarters next to shaped blocks), z in 1/8 of a block (9 bits) from bit 0; the light of the face's cell (water_light:
 // the sky darkness, the block light) in bits 23..30; texture coordinates in 1/8 of a block in bits 32..40 and 41..49;
 // a top face's depth (water_top_depths: the depths of the 4 cells around the vertex summed, 0..60) in bits 50..55; the
-// texture in bits 57..60, the direction in 61..63.
+// texture in bits 57..60, the direction in 61..63. The light per vertex (a top face's: water_top_lights, smooth).
 class water_encoder {
    public:
     // level: water height in the cell in 1/8 of a block, where the top face is; bottom: where side faces start
     // (above 0 next to lower water); a side face spans (level - bottom) * h, so merged side faces must share both
     // (the mesher keeps them in the face data, faces that differ don't merge)
-    // light: water_light; depths: a top face's at its corners (water_top_depths, 0 for the others)
+    // lights: at its corners (water_top_lights, water_lights_flat); depths: a top face's at its corners
+    // (water_top_depths, 0 for the others)
     template <Direction DIR>
-    inline_always static void encode_face(uint64* __restrict& out, uint vx_x, uint vx_y, uint vx_z, uint w, uint h, uint level, uint bottom, uint tex, uint light,
+    inline_always static void encode_face(uint64* __restrict& out, uint vx_x, uint vx_y, uint vx_z, uint w, uint h, uint level, uint bottom, uint tex, uint lights,
                                           uint depths) {
         uint64 v0, v1, v2, v3;
-        encode_water_quad<DIR>(v0, v1, v2, v3, vx_x, vx_y, vx_z, w, h, level, bottom, tex, light);
-        emit_triangles(out, v0 | encode_depth_bits(depths), v1 | encode_depth_bits(depths >> 6), v2 | encode_depth_bits(depths >> 12),
-                       v3 | encode_depth_bits(depths >> 18));
+        encode_water_quad<DIR>(v0, v1, v2, v3, vx_x, vx_y, vx_z, w, h, level, bottom, tex);
+        emit_triangles(out, v0 | encode_depth_bits(depths) | encode_light_bits(lights & 0xff),
+                       v1 | encode_depth_bits(depths >> 6) | encode_light_bits(lights >> 8 & 0xff),
+                       v2 | encode_depth_bits(depths >> 12) | encode_light_bits(lights >> 16 & 0xff),
+                       v3 | encode_depth_bits(depths >> 18) | encode_light_bits(lights >> 24));
     }
 
     // a single cell's face (the fast mesher)
     template <Direction DIR>
-    inline_always static void encode_face_q(uint64* __restrict& out, uint vx_x, uint vx_y, uint vx_z, uint level, uint bottom, uint tex, uint light, uint depths) {
-        encode_face<DIR>(out, vx_x, vx_y, vx_z, 1, 1, level, bottom, tex, light, depths);
+    inline_always static void encode_face_q(uint64* __restrict& out, uint vx_x, uint vx_y, uint vx_z, uint level, uint bottom, uint tex, uint lights, uint depths) {
+        encode_face<DIR>(out, vx_x, vx_y, vx_z, 1, 1, level, bottom, tex, lights, depths);
     }
 
     template <Direction DIR>
-    inline_always static void encode_water_quad(uint64& v0, uint64& v1, uint64& v2, uint64& v3, uint vx_x, uint vx_y, uint vx_z, uint w, uint h, uint level, uint bottom, uint tex_id,
-                                                uint light) {
-        const uint64 base_bits = encode_base_bits<DIR>(vx_x, vx_y, vx_z, level, bottom, tex_id) | encode_light_bits(light);
+    inline_always static void encode_water_quad(uint64& v0, uint64& v1, uint64& v2, uint64& v3, uint vx_x, uint vx_y, uint vx_z, uint w, uint h, uint level, uint bottom,
+                                                uint tex_id) {
+        const uint64 base_bits = encode_base_bits<DIR>(vx_x, vx_y, vx_z, level, bottom, tex_id);
         // texture coordinates follow the face size, a side face is (level - bottom)/8 of a block high
         const uint span = level - bottom;
         const uint64 merge_w = MERGE_BIT_W * 8 * w;
@@ -217,9 +220,9 @@ class water_encoder {
     // blocks, z8 in 1/8 of a block, in the chunk), from a0 to a1 along the face's W and b0 to b1 along its H (1/8 of a
     // block from the face's first corner; along x, y multiples of 4); a top or bottom face at `plane` (1/8 of a block up
     // from the cell's bottom). The same vertices, winding and texture coordinates (1/8 of a block) as encode_face's.
-    // light: the cell's (water_light); depths: a top face's, the cell's corners' (water_top_depths), between them
-    // interpolated (0 for the other faces).
-    static void encode_part(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint a0, uint a1, uint b0, uint b1, uint plane, uint tex, uint light,
+    // lights: the cell's corners' (water_top_lights, water_lights_flat), depths: a top face's, the cell's corners'
+    // (water_top_depths, 0 for the other faces); both between them interpolated.
+    static void encode_part(uint64* __restrict& out, Direction dir, uint x2, uint y2, uint z8, uint a0, uint a1, uint b0, uint b1, uint plane, uint tex, uint lights,
                             uint depths) {
         using namespace quad_encoding;
         const bool horizontal = NORMAL_AXIS[dir] == Z;
@@ -232,9 +235,12 @@ class water_encoder {
             const uint vy = static_cast<uint>(cy + MERGE_VECTOR_W[dir][Y] * ia + MERGE_VECTOR_H[dir][Y] * ib) / 4;
             const uint vz = static_cast<uint>(cz + MERGE_VECTOR_W[dir][Z] * ia + MERGE_VECTOR_H[dir][Z] * ib);
             // the depth at (a, b): the corners' (Up's order: along W a, along H b) bilinearly, rounded
-            const uint d0 = depths & 63, d1 = depths >> 6 & 63, d2 = depths >> 12 & 63, d3 = depths >> 18 & 63;
-            const uint depth = (d0 * (8 - a) * (8 - b) + d1 * a * (8 - b) + d2 * a * b + d3 * (8 - a) * b + 32) / 64;
-            return encode_pos_bits(vx, vy, vz) | encode_tex_bits(tex) | encode_light_bits(light) | encode_value<uint64, TEX_U_SHIFT>(a) |
+            const auto between = [&](uint c0, uint c1, uint c2, uint c3) { return (c0 * (8 - a) * (8 - b) + c1 * a * (8 - b) + c2 * a * b + c3 * (8 - a) * b + 32) / 64; };
+            const uint depth = between(depths & 63, depths >> 6 & 63, depths >> 12 & 63, depths >> 18 & 63);
+            // the light's two fields each (4 bits apart in a corner's 8)
+            const uint sky = between(lights & 15, lights >> 8 & 15, lights >> 16 & 15, lights >> 24 & 15);
+            const uint block = between(lights >> 4 & 15, lights >> 12 & 15, lights >> 20 & 15, lights >> 28 & 15);
+            return encode_pos_bits(vx, vy, vz) | encode_tex_bits(tex) | encode_light_bits(sky | block << 4) | encode_value<uint64, TEX_U_SHIFT>(a) |
                    encode_value<uint64, TEX_V_SHIFT>(b) | encode_depth_bits(depth);
         };
         emit_triangles(out, vertex(a0, b0), vertex(a1, b0), vertex(a1, b1), vertex(a0, b1));

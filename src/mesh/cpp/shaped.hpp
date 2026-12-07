@@ -392,7 +392,8 @@ static inline void encode_water_quarters(uint64* __restrict& out, Direction dir,
 static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y, uint block) {
     using namespace quad_encoding;
     const uint own = is_shaped(block) ? shape_octants(block) : 0;
-    const uint tex = block_table.water_texture, light = water_light(block);
+    // the light at the corners: the cell's at all (water_lights_flat), a top face's smooth (water_top_lights)
+    const uint tex = block_table.water_texture, light = water_lights_flat(water_light(block));
     const uint x2 = (x - 1) * 2, y2 = (y - 1) * 2, z8 = (h - 1) * 8;
     uint levels[8];
     water_levels_at(data, h, x, y, levels);
@@ -440,7 +441,7 @@ static inline void encode_water_cell(uint64* __restrict& out, const array_3d<CHU
                 mask |= 1u << r;
                 tops_at[r] = 0;
             }
-        encode_water_quarters(out, Direction::Up, x2, y2, z8, mask, z, tex, light, water_top_depths(h, x, y));
+        encode_water_quarters(out, Direction::Up, x2, y2, z8, mask, z, tex, water_top_lights(data, h, x, y), water_top_depths(h, x, y));
     }
     encode_water_quarters(out, Direction::Down, x2, y2, z8, bottoms, 0, tex, light, 0);
 

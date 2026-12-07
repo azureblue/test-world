@@ -242,9 +242,9 @@ inline_always static void encode_merged(face_buffers& buffers, uint x, uint y, u
     const uint texture_id = layer_face_texture(face);
     const uint shadows = face & 0xff;
     if (texture_id == block_table.water_texture) {
-        // the light: water_light, then a top face's depths (water_top_depths)
-        water_encoder::encode_face<DIR>(buffers.mesh_water_cur, x, y, h, width, height, shadows & 0b1111, shadows >> 4, texture_id, static_cast<uint>(light & 0xff),
-                                        static_cast<uint>(light >> 8));
+        // the light: at the corners (water_top_lights, water_lights_flat), then a top face's depths (water_top_depths)
+        water_encoder::encode_face<DIR>(buffers.mesh_water_cur, x, y, h, width, height, shadows & 0b1111, shadows >> 4, texture_id, static_cast<uint>(light),
+                                        static_cast<uint>(light >> 32));
     } else if (block_table.cutout_textures[texture_id & (MAX_TEXTURES - 1)]) {
         cutout_sort::encode_face<DIR>(buffers, x, y, h, width, height, texture_id, shadows, light, covered);
     } else {
@@ -507,8 +507,9 @@ extern "C"
                     // no AO on water, the low byte of the face data holds the water level and the side face bottom
                     encode_special(buffers, data, h, x, y, block_data, sort_key, whole_face, [&](auto tag, uint level, uint bottom) {
                         constexpr Direction DIR = decltype(tag)::value;
-                        // its light the cell's, a top face's depths (faces of the same merge)
-                        const uint64 light = water_light(block_data) | static_cast<uint64>(DIR == Direction::Up ? water_top_depths(h, x, y) : 0) << 8;
+                        // its light at its corners (a top face's smooth), a top face's depths (faces that merge: the same)
+                        const uint corners = DIR == Direction::Up ? water_top_lights(data, h, x, y) : water_lights_flat(water_light(block_data));
+                        const uint64 light = corners | static_cast<uint64>(DIR == Direction::Up ? water_top_depths(h, x, y) : 0) << 32;
                         set_face<DIR>(layers, lights, current_layer_offset, real_x, real_y, block_table.water_texture, {water_face_data(level, bottom), light});
                     });
                     continue;

@@ -51,7 +51,8 @@ inline_always static void encode_cube(face_buffers& buffers, const array_3d<CHUN
 __attribute__((noinline)) static void special(face_buffers& buffers, const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
     encode_special(buffers, data, h, x, y, data.get_hxy(h, x, y), [](Direction) {}, no_whole_faces, [&](auto tag, uint level, uint bottom) {
         constexpr Direction DIR = decltype(tag)::value;
-        water_encoder::encode_face_q<DIR>(buffers.mesh_water_cur, x - 1, y - 1, h - 1, level, bottom, block_table.water_texture, water_light(data.get_hxy(h, x, y)),
+        water_encoder::encode_face_q<DIR>(buffers.mesh_water_cur, x - 1, y - 1, h - 1, level, bottom, block_table.water_texture,
+                                          DIR == Direction::Up ? water_top_lights(data, h, x, y) : water_lights_flat(water_light(data.get_hxy(h, x, y))),
                                           DIR == Direction::Up ? water_top_depths(h, x, y) : 0);
     });
 }

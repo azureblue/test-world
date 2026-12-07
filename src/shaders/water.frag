@@ -19,7 +19,7 @@ uniform mediump sampler2DArray u_array_sampler;
 in highp vec2 v_tex_coord;
 flat in uint v_tex_layer;
 smooth in highp vec3 v_to_cam;
-flat in float v_light;
+in float v_light;
 smooth in float v_depth;
 #ifdef FRESNEL
 // x: the strength, Settings.water.fresnelStrength above water, 0 under water; y: log2(1 - water_color.a), computed once

@@ -165,9 +165,39 @@ constexpr uint SKY_DARKNESS_SHIFT = 10;
 constexpr uint BLOCK_LIGHT_SHIFT = 16;
 constexpr uint LIGHT_BITS = 15u << SKY_DARKNESS_SHIFT | 15u << BLOCK_LIGHT_SHIFT;
 static_assert(MAX_BLOCK_ID <= 1u << SKY_DARKNESS_SHIFT);
-// a water face's light: its cell's (water_encoder), the sky darkness in bits 0..3, the block light in 4..7
+// a water cell's light, the sky darkness in bits 0..3, the block light in 4..7
 inline_always static uint water_light(uint block) {
     return (block >> SKY_DARKNESS_SHIFT & 15) | (block >> BLOCK_LIGHT_SHIFT & 15) << 4;
+}
+
+// A water face's light at its 4 corners (water_encoder; the Up face's vertex order, as water_top_depths), 8 bits apart
+// from bit 0, each as water_light's: here one light at all of them (a side, a bottom face: its cell's).
+inline_always static uint water_lights_flat(uint light) {
+    return light * 0x01010101u;
+}
+
+// A water top face's light at its corners (the Up face's vertex order), each the average of the open (not solid) cells
+// of the 4 around it in its layer, rounded (water_light's sky darkness and block light, 4 bits each), 8 bits apart from
+// bit 0: smooth across the water's surface, the same for every top face touching a corner. h, x, y: the cell in the
+// input (its light in it: apply_light).
+inline_always static uint water_top_lights(const array_3d<CHUNK_SIZE_E>& data, uint h, uint x, uint y) {
+    uint lights = 0;
+    for (uint k = 0; k < 4; k++) {
+        const uint dw = k == 1 || k == 2, dh = k >= 2;
+        uint sky = 0, block = 0, n = 0;
+        for (uint c = 0; c < 4; c++) {
+            const uint cell = data.get_hxy(h, x + dw - 1 + (c & 1), y + dh - 1 + (c >> 1));
+            if (is_solid(cell))
+                continue;
+            sky += cell >> SKY_DARKNESS_SHIFT & 15;
+            block += cell >> BLOCK_LIGHT_SHIFT & 15;
+            n++;
+        }
+        // n is at least 1: the face's own cell (water)
+        const uint light = (sky * 2 + n) / (2 * n) | (block * 2 + n) / (2 * n) << 4;
+        lights |= light << (k * 8);
+    }
+    return lights;
 }
 
 // the water's depth per cell of the input (the light pass's, after the light: the water cells at and below each, at
