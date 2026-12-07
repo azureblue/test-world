@@ -14,6 +14,9 @@ import { herdGrid } from "../herds.js";
 
 /** the sea's surface: water fills everything below this height that isn't solid */
 export const SEA_LEVEL = 0;
+/** a new player's start (startPoint): no tree trunk this near (blocks), looked for this many chunk columns out at most */
+const START_CLEAR = 3;
+const START_RINGS = 8;
 
 /** biomes, the values of the "biome" layer */
 export const BIOMES = Object.freeze({
@@ -101,7 +104,7 @@ const TREE_CELL = 6;
 /** blocks from the equator to a pole (latitude 0 to 1); the bands repeat beyond */
 const POLE_DISTANCE = 4096;
 /** the latitude at y = 0: temperate */
-const SPAWN_LATITUDE = 0.55;
+const START_LATITUDE = 0.55;
 /** how far the climate bands bend (blocks along y) */
 const LATITUDE_WARP = 700;
 /** the rain shadow: how far upwind (west) mountains dry the land */
@@ -192,7 +195,7 @@ Object.freeze(BIOME_COLORS);
  *   their own water level (the lowest land around), a rounded basin, a flat shore at the level (holding the water);
  * - **height**: all of it, and rock outcrops (raised a little) where the **soil** is lowest;
  * - **latitude**: the climate's big steering, like on the Earth: 0 at the equator, 1 at a pole, along y (warped), a
- *   pole every {@link POLE_DISTANCE} blocks, the spawn temperate. Temperature: hot to cold by latitude, noise, colder
+ *   pole every {@link POLE_DISTANCE} blocks, the start temperate. Temperature: hot to cold by latitude, noise, colder
  *   higher up. Humidity: by latitude (wet tropics, dry subtropics, wet temperate belt, dry poles), wetter at the coast
  *   and drier inland (continentality), drier behind mountains (the rain shadow: the uplift upwind, wind from the west),
  *   noise;
@@ -359,7 +362,7 @@ export class ClimateGenerator extends ChunkGenerator {
         // the climate: latitude, 0 at the equator, 1 at a pole, the bands warped
         const latitudeWarp = show(noise("latitude warp", 12, { frequency: 0.0004, octaves: 3 }), [-1, 1], "bends the climate bands");
         const latitude = show(new GenericNode([latitudeWarp], null, ([w], _, x, y) => {
-            const u = ((y - offsetY + w * LATITUDE_WARP) / POLE_DISTANCE + SPAWN_LATITUDE) % 2;
+            const u = ((y - offsetY + w * LATITUDE_WARP) / POLE_DISTANCE + START_LATITUDE) % 2;
             const p = u < 0 ? u + 2 : u;
             return p <= 1 ? p : 2 - p;
         }, "latitude"), [0, 1], "0 equator, 1 pole");
@@ -715,7 +718,42 @@ export class ClimateGenerator extends ChunkGenerator {
             const { height, biome, soil } = this.climateAt(x, y);
             const look = BIOME_LOOKS[biome];
             return look.herds === undefined || height <= SEA_LEVEL || patchOf(look, soil, height) !== null ? 0 : look.herds;
-        }, (x, y) => BIOME_LOOKS[this.climateAt(x, y).biome].cows ?? 0);
+        }, (x, y) => BIOME_LOOKS[this.climateAt(x, y).biome].cows ?? 0, (x, y) => this.climateAt(x, y).height);
+    }
+
+    /**
+     * The nearest block column to the origin with dry, flat, open ground: the ground above the water there, its
+     * neighbours a block up or down at most, no tree trunk within START_CLEAR blocks; looked for chunk column by chunk
+     * column out from the origin's (rings of them, START_RINGS at most), the nearest in the first ring with any.
+     */
+    startPoint() {
+        for (let ring = 0; ring <= START_RINGS; ring++) {
+            let best = null, bestDistance = Infinity;
+            for (let cy = -ring; cy <= ring; cy++)
+                for (let cx = -ring; cx <= ring; cx++) {
+                    if (Math.max(Math.abs(cx), Math.abs(cy)) !== ring)
+                        continue;
+                    const { heights, waters, trees } = this.#column(cx, cy);
+                    const startX = cx * CHUNK_SIZE, startY = cy * CHUNK_SIZE;
+                    for (let y = 1; y < CHUNK_SIZE - 1; y++)
+                        for (let x = 1; x < CHUNK_SIZE - 1; x++) {
+                            const i = y * CHUNK_SIZE + x, h = heights[i], wx = startX + x, wy = startY + y;
+                            const distance = Math.hypot(wx + 0.5, wy + 0.5);
+                            if (distance >= bestDistance || h <= waters[i])
+                                continue;
+                            if (Math.abs(heights[i - 1] - h) > 1 || Math.abs(heights[i + 1] - h) > 1 ||
+                                Math.abs(heights[i - CHUNK_SIZE] - h) > 1 || Math.abs(heights[i + CHUNK_SIZE] - h) > 1)
+                                continue;
+                            if (trees.some(t => Math.max(Math.abs(t.x - wx), Math.abs(t.y - wy)) <= START_CLEAR))
+                                continue;
+                            best = { x: wx + 0.5, y: wy + 0.5, z: h };
+                            bestDistance = distance;
+                        }
+                }
+            if (best !== null)
+                return best;
+        }
+        return null;
     }
 
     /** the ground's top block, or the top a tree that can reach the column can have */

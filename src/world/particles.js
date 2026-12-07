@@ -51,7 +51,7 @@ export class Particles {
      * @param {number} block the block that was there
      * @param {{brightnessAt: (ix: number, iy: number, iz: number) => number}} world
      */
-    spawnBlockBreak(x, y, z, block, world) {
+    addBlockBreak(x, y, z, block, world) {
         const s = this.#s;
         if (!s.enabled)
             return;

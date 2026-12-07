@@ -138,11 +138,13 @@ export class Game {
         }
     }
 
-    /** a saved world: the player where it was left */
+    /** a saved world: the player where it was left; a new one: where its generator says to start (startPoint) */
     #restorePlayer() {
         const state = this.#openWorld?.info.player;
-        if (state == null)
+        if (state == null) {
+            this.#placeAtStart();
             return;
+        }
         const player = this.player, camera = this.camera;
         player.setEyePosition(state.x, state.y, state.z + Settings.player.eyeHeight);
         player.mode = state.mode;
@@ -153,6 +155,20 @@ export class Game {
             this.itemBar.names = state.items;
         if (state.slot < this.itemBar.size)
             this.itemBar.select(state.slot);
+    }
+
+    /**
+     * A new player to where the world's generator says to start (dry, flat, open ground: World.startPoint), unless
+     * something put it elsewhere meanwhile (a scenario): only if it's still over the start position (it may have
+     * fallen meanwhile, not moved along x, y).
+     */
+    #placeAtStart() {
+        const player = this.player, start = Settings.camera.startPosition;
+        this.world.startPoint().then((point) => {
+            if (point === null || Math.hypot(player.eyeX - start[0], player.eyeY - start[1]) > 0.5)
+                return;
+            player.setEyePosition(point.x, point.y, point.z + Settings.player.eyeHeight);
+        });
     }
 
     /**

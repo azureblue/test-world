@@ -2,7 +2,7 @@ import { Vec3 } from "../geom.js";
 import { Logger } from "../logging.js";
 import { settingsParams } from "../settings.js";
 import { Resources } from "../utils.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, PlayerBox, WorldSave, WorldSaved } from "../worker/common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, PlayerBox, StartPoint, WorldSave, WorldSaved } from "../worker/common.js";
 import { WorkerClient } from "../worker/worker.js";
 import { ChunkEntry } from "./chunkEntry.js";
 
@@ -46,6 +46,8 @@ export class WorldClient {
             this.#port.onmessage = (message) => {
                 if (WorldSaved.isType(message.data))
                     this.#onSaved(WorldSaved.from(message.data));
+                else if (StartPoint.isType(message.data))
+                    this.#onStartPoint(StartPoint.from(message.data).point);
                 else if (EntityUpdate.isType(message.data)) {
                     const update = EntityUpdate.from(message.data);
                     this.onEntities?.(update.entities, update.tick);
@@ -104,6 +106,24 @@ export class WorldClient {
      */
     setPlayer(box) {
         this.#post(PlayerBox.toMessage(box));
+    }
+
+    /** the answers waiting for the worker's start point (startPoint) */
+    #startWaiting = [];
+
+    /**
+     * Where a new player starts: the world's generator's (ChunkGenerator.startPoint), asked of the worker.
+     * @returns {Promise<{x: number, y: number, z: number} | null>} the feet; null: anywhere
+     */
+    startPoint() {
+        return new Promise((resolve) => {
+            this.#startWaiting.push(resolve);
+            this.#post(StartPoint.toMessage(new StartPoint(null)));
+        });
+    }
+
+    #onStartPoint(point) {
+        this.#startWaiting.shift()?.(point);
     }
 
     /**

@@ -203,15 +203,15 @@ export const Settings = {
         shoveSpeed: 1,
         // the animals (docs/proposals/saving-animals.md): simulated in the chunk columns within simulationDistance
         // chunks of the load center (at most world.renderDistance), frozen beyond (kept, standing still, drawn within
-        // the render distance); a herd at a time at a herd spot within spawnRadius blocks (gen/herds.js) while fewer
+        // the render distance); a herd at a time at a herd spot within appearRadius blocks (gen/herds.js) while fewer
         // than count are simulated
         count: 10,
-        spawnRadius: 40,
+        appearRadius: 40,
         simulationDistance: 4,
-        // each herd spot spawns its herd once; then, every interval seconds while fewer than below are simulated, with
+        // each herd spot brings its herd once; then, every interval seconds while fewer than below are simulated, with
         // a chance, a small herd again at a used spot with no animal within clear blocks, farther than hidden blocks
         // from the player (out of sight): a world emptied doesn't stay empty
-        respawn: { interval: 20, below: 8, chance: 0.1, clear: 32, hidden: 24 },
+        reappear: { interval: 20, below: 8, chance: 0.1, clear: 32, hidden: 24 },
         // each kind (entities/kinds.js): the body (as the player's: width, height, eyeHeight; walking speed, blocks per
         // second); grazing: the chance of starting to when it stops on grass, seconds head down; the chance it takes a
         // step a block up or down it meets (else it turns away; never a wall or a bigger drop)

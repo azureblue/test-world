@@ -47,12 +47,21 @@ export class ChunkGenerator {
     }
 
     /**
-     * Where animals are likely to be in a chunk column (docs/proposals/entities.md, spawning): herd spots, the same
+     * Where animals are likely to be in a chunk column (docs/proposals/entities.md, appearing): herd spots, the same
      * every time. None by default (no animals); a generator with a landscape puts them on a grid (gen/herds.js).
      * @returns {Array<import("../gen/herds.js").HerdSpot>}
      */
     herds(cx, cy) {
         return [];
+    }
+
+    /**
+     * Where a new player starts: the feet's position (x, y in a block column's middle, z the cell over the ground), on
+     * dry, flat, open ground near the origin; null: anywhere (Settings.camera.startPosition). None by default.
+     * @returns {{x: number, y: number, z: number} | null}
+     */
+    startPoint() {
+        return null;
     }
 
     /** @param {number} seed an integer */

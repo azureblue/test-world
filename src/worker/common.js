@@ -728,6 +728,35 @@ export class EntityUpdate extends WorkerMessage {
  * A client's player's box for the world worker (its entities bump into it: docs/proposals/entities.md): feet position,
  * width, height. Sent when it moves.
  */
+/**
+ * Where a new player starts (ChunkGenerator.startPoint): the page asks with point null, the world worker answers.
+ */
+export class StartPoint extends WorkerMessage {
+
+    static get type() {
+        return "start_point";
+    }
+
+    /** @param {{x: number, y: number, z: number} | null} point the feet; null: asking, or anywhere */
+    constructor(point) {
+        super();
+        this.point = point;
+    }
+
+    static toMessage(start) {
+        return MessageTransportData.create(StartPoint.type, { point: start.point });
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {StartPoint}
+     */
+    static from(message) {
+        checkType(this, message);
+        return new StartPoint(message.data.point);
+    }
+}
+
 export class PlayerBox extends WorkerMessage {
 
     static get type() {

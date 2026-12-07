@@ -492,7 +492,7 @@ export class NoiseChunkGenerator extends ChunkGenerator {
         return new NoiseChunkGenerator(seed);
     }
 
-    /** herds here and there (the spot's ground checked when they spawn: grass) */
+    /** herds here and there (the spot's ground checked when they appear: grass) */
     herds(cx, cy) {
         return herdGrid(this.seed, cx, cy, () => 0.4);
     }

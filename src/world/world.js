@@ -84,6 +84,14 @@ export class World {
         this.#chunks.worldClient.setPlayer(b);
     }
 
+    /**
+     * Where a new player starts (the generator's: ChunkGenerator.startPoint).
+     * @returns {Promise<{x: number, y: number, z: number} | null>} the feet; null: anywhere
+     */
+    startPoint() {
+        return this.#chunks.worldClient.startPoint();
+    }
+
     /** Call once per frame. */
     update() {
         // chunk messages first, so a chunk with edits applied again on top gets its quick mesh in the same frame

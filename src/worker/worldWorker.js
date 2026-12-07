@@ -18,7 +18,7 @@ import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
 import { GeneratorPool } from "./generatorPool.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, PlayerBox, WorldSave, WorldSaved } from "./common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, PlayerBox, StartPoint, WorldSave, WorldSaved } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
 // The world worker owns the world: the block data (generated, with every edit applied), the simulation (flowing
@@ -585,6 +585,9 @@ function sendEntities() {
 // the timer waiting while chunks are queued, the ticks coming in bursts (the animals jerking)
 const ticker = new Ticker(Settings.simulation.tickRate, Settings.simulation.maxTicksPerFrame);
 let lastStep = performance.now();
+/** where a new player starts (StartPoint: the generator's), once asked
+ * @type {{point: {x: number, y: number, z: number} | null} | null} */
+let startPoint = null;
 function simulate() {
     const now = performance.now();
     const before = ticker.tick;
@@ -623,6 +626,10 @@ const workerServer = new WorkerServer(self, workerId, {
                     answer(0, null);
                 else
                     saver.save().then(chunks => answer(chunks, null), err => answer(0, String(err)));
+            } else if (StartPoint.isType(data)) {
+                // worked out once (the generator's search)
+                startPoint ??= { point: generator.startPoint() };
+                StartPoint.toMessage(new StartPoint(startPoint.point)).post(connection.port);
             } else if (PlayerBox.isType(data)) {
                 client.player = PlayerBox.from(data);
             } else if (ChunkLoadCenter.isType(data)) {

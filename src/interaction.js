@@ -79,7 +79,7 @@ export class BlockInteraction {
     #remove(x, y, z, block) {
         if (!this.#world.setBlock(x, y, z, removed(block)))
             return false;
-        this.#particles?.spawnBlockBreak(x, y, z, block, this.#world);
+        this.#particles?.addBlockBreak(x, y, z, block, this.#world);
         const other = otherHalf(this.#world, x, y, z, block);
         if (other !== null)
             this.#remove(x, y, other.z, other.block);

@@ -5,7 +5,7 @@ Status: in progress (the sheep: body, brain, eating grass; grass growing back; d
 ## The problem
 
 The world has blocks and the player, nothing that moves by itself. Animals need: a body that walks and collides like the
-player's, a brain, a way to be drawn and animated, spawning and despawning, and somewhere to run. The first one is the
+player's, a brain, a way to be drawn and animated, appearing and disappearing, and somewhere to run. The first one is the
 sheep: it wanders, and sometimes eats grass (the grass block under it turns to dirt), which then grows back.
 
 ## Where they run: the world worker
@@ -191,25 +191,29 @@ Daylight is the sky seen straight up (the worker doesn't follow the time of day;
   stall): the legs' phase goes on with the body's speed (a step per 0.8 blocks), their swing eased in and out with it;
   the head follows the pitch sent.
 
-## Spawning: herds where the generator puts them
+## Appearing: herds where the generator puts them
 
 The generator decides where animals are likely to be, the worker when they appear. Animals come in herds, not spread
 evenly over the grass.
 
 - **Herd spots** (`ChunkGenerator.herds(cx, cy)`: the spots in a chunk column, `{kind, x, y, size}`): deterministic
   like everything a generator makes. A generator with a landscape puts them on a grid (`gen/herds.js`: one candidate
-  per 40 × 40 blocks, jittered, kept by a chance): the climate generator by the biome (`BIOME_LOOKS[...].herds`: plains,
+  per 40 × 40 blocks, jittered, kept by a chance; with the ground's height, `groundAt`, only on flat ground: of 2
+  candidates per cell the first whose ground within 3 blocks steps a block at most): the climate generator by the biome (`BIOME_LOOKS[...].herds`: plains,
   meadows, steppe often, forests rarely, none in water or on sand), the flat one by a fixed chance; a scene
   (`SceneGenerator.herd(x, y, size)`) only where it says. The base generator has none (no animals).
 - **The worker** (`Entities`): asks the generator for the spots of the chunk columns around the load center (its own
   copy of the generator, cheap: one climate lookup per grid cell; kept per column, dropped with the far ones). Once a
   second, while there are fewer than `Settings.entities.count` animals, it picks a random spot within
-  `spawnRadius` that has no herd alive and puts its herd there: `size` sheep on grass blocks with room above, within
-  3 blocks of it (the spot's ground checked as it is now, edits included: no grass there, nothing spawns). A spot's
+  `appearRadius` that has no herd alive and puts its herd there: `size` sheep on grass blocks with room above, within
+  3 blocks of it that they can walk to (the spot's ground checked as it is now, edits included: no grass there,
+  nothing appears), and only with room to walk about: at least 40 cells reachable from the spot within 8 blocks
+  (stepping a block up or down at most, on ground that fills a cell's lower half, the two cells above open and dry);
+  else the spot's tried again 30 s later (not a herd on a ledge, a pillar, in a pit). A spot's
   herd is alive while any of its sheep is. Animals are simulated only in the chunk columns within
   `simulationDistance` chunks of the player and frozen beyond (saving-animals.md, step 1): kept where they are, so a
   spot left behind has its herd as it was when the player comes back.
-- **Saved** (saving-animals.md): per chunk column with the chunks; each spot spawns its herd once, then a slow respawn.
+- **Saved** (saving-animals.md): per chunk column with the chunks; each spot brings its herd once, then herds slowly reappear.
 
 ## Later
 

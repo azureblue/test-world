@@ -21,8 +21,14 @@ function NOT_PUSHED() {
     return 0;
 }
 
-/** how far from its spot a herd's animals spawn (blocks, along x and y) */
+/** how far from its spot a herd's animals appear (blocks, along x and y) */
 const HERD_SPREAD = 3;
+/** a herd appears only where it can walk about: this many cells reachable from its spot (stepping a block up or down at
+ * most), looked for within HERD_ROOM_RADIUS blocks of it; else the spot's tried again HERD_RETRY housekeeping rounds
+ * (seconds) later (a ledge, a pit, a cliff top: not a herd stuck there) */
+const HERD_ROOM = 40;
+const HERD_ROOM_RADIUS = 8;
+const HERD_RETRY = 30;
 
 /**
  * The look of another kind matching one of this kind's by place (a black cow's calf black, and the calf grown a black
@@ -56,9 +62,10 @@ const ANIMALS_VERSION = 1;
  */
 
 /**
- * A herd spot (the generator's: gen/herds.js) and whether it's been used (its herd spawned: once, then they're animals
- * like any, wherever they go; docs/proposals/saving-animals.md).
- * @typedef {{spot: import("../gen/herds.js").HerdSpot, used: boolean}} Herd
+ * A herd spot (the generator's: gen/herds.js) and whether it's been used (its herd appeared: once, then they're animals
+ * like any, wherever they go; docs/proposals/saving-animals.md), the round it may be tried again (too little room
+ * round it: HERD_ROOM).
+ * @typedef {{spot: import("../gen/herds.js").HerdSpot, used: boolean, retryAt?: number}} Herd
  */
 
 /**
@@ -66,7 +73,7 @@ const ANIMALS_VERSION = 1;
  * near the load center (simulated: within Settings.entities.simulationDistance chunks, at most the render distance),
  * frozen beyond (docs/proposals/saving-animals.md: taken out, kept by the column they're in, standing still, idle; put
  * back when it's simulated again and their ground loaded); none walks out of the simulated columns. A herd at a time
- * at the generator's herd spots within spawnRadius, on grass, while fewer than Settings.entities.count are simulated:
+ * at the generator's herd spots within appearRadius, on grass, while fewer than Settings.entities.count are simulated:
  * its kind's grown ones and young ones, one look for the herd. A young one grows up (its kind's growsInto, after its
  * growUp seconds simulated: the same animal, grown); after moving, the ones overlapping (each other, a player) pushed
  * apart. Each can ask who's near (nearest: the simulated ones).
@@ -95,9 +102,11 @@ export class Entities {
     /** the columns with a saved record (load, save): one left with no animals and no used spots is deleted */
     #savedColumns = new Set();
     /** seconds to the next look at the count */
-    #spawnIn = 0;
-    /** seconds (housekeeping rounds, one a second) to the next chance of a respawn */
-    #respawnIn = 0;
+    #appearIn = 0;
+    /** seconds (housekeeping rounds, one a second) to the next chance of a herd reappearing */
+    #reappearIn = 0;
+    /** the housekeeping rounds so far (a spot without room retried later: Herd.retryAt) */
+    #rounds = 0;
     #grid = new EntityGrid();
     /** the grid's boxes: the entities, then the players' (kept, their fields set every tick)
      * @type {Array<import("./entityGrid.js").Pushable>} */
@@ -112,7 +121,7 @@ export class Entities {
      * @param {import("../player.js").World & {setBlock: (ix: number, iy: number, iz: number, value: number) => boolean}} world
      * @param {import("../world/skyTops.js").SkyTops} skyTops
      * @param {{herds: (cx: number, cy: number) => Array<import("../gen/herds.js").HerdSpot>}} generator where herds
-     * spawn (ChunkGenerator.herds)
+     * appear (ChunkGenerator.herds)
      */
     constructor(world, skyTops, generator) {
         this.#world = world;
@@ -146,20 +155,21 @@ export class Entities {
      */
     tick(tickTime, center, players) {
         const s = Settings.entities;
-        this.#spawnIn -= tickTime;
-        if (this.#spawnIn <= 0) {
-            this.#spawnIn = 1;
+        this.#appearIn -= tickTime;
+        if (this.#appearIn <= 0) {
+            this.#appearIn = 1;
+            this.#rounds++;
             this.#centerCx = Math.floor(center.x) >> CHUNK_SIZE_BIT_LEN;
             this.#centerCy = Math.floor(center.y) >> CHUNK_SIZE_BIT_LEN;
             this.#reach = Math.min(s.simulationDistance, Settings.world.renderDistance);
             this.#freezeFar();
             this.#thawNear();
             if (this.#all.size < s.count)
-                this.#spawnHerd(center, s.spawnRadius);
-            this.#respawnIn -= 1;
-            if (this.#respawnIn <= 0) {
-                this.#respawnIn = s.respawn.interval;
-                this.#respawn(center);
+                this.#bringHerd(center, s.appearRadius);
+            this.#reappearIn -= 1;
+            if (this.#reappearIn <= 0) {
+                this.#reappearIn = s.reappear.interval;
+                this.#reappear(center);
             }
         }
         for (const e of this.#all.values())
@@ -351,30 +361,32 @@ export class Entities {
 
     /** a herd at a random spot not used yet within radius of the center, in a simulated column: its herd on grass
      * around it, the spot used (once one stands there; none could: tried again later) */
-    #spawnHerd(center, radius) {
+    #bringHerd(center, radius) {
         const candidates = [];
         const x0 = Math.floor(center.x - radius) >> CHUNK_SIZE_BIT_LEN, x1 = Math.floor(center.x + radius) >> CHUNK_SIZE_BIT_LEN;
         const y0 = Math.floor(center.y - radius) >> CHUNK_SIZE_BIT_LEN, y1 = Math.floor(center.y + radius) >> CHUNK_SIZE_BIT_LEN;
         for (let cy = y0; cy <= y1; cy++)
             for (let cx = x0; cx <= x1; cx++)
                 for (const herd of this.#herdsIn(cx, cy))
-                    if (!herd.used && Math.hypot(herd.spot.x + 0.5 - center.x, herd.spot.y + 0.5 - center.y) <= radius &&
+                    if (!herd.used && (herd.retryAt ?? 0) <= this.#rounds && Math.hypot(herd.spot.x + 0.5 - center.x, herd.spot.y + 0.5 - center.y) <= radius &&
                         this.simulated(herd.spot.x, herd.spot.y))
                         candidates.push(herd);
         if (candidates.length === 0)
             return;
         const herd = candidates[Math.floor(Math.random() * candidates.length)];
         herd.used = this.#placeHerd(herd.spot, herd.spot.size, herd.spot.young ?? 0, center.z - radius) > 0;
+        if (!herd.used)
+            herd.retryAt = this.#rounds + HERD_RETRY;
     }
 
     /**
-     * Now and then (Settings.entities.respawn: every interval seconds, while fewer than below are simulated, with a
+     * Now and then (Settings.entities.reappear: every interval seconds, while fewer than below are simulated, with a
      * chance) a small herd again at a used spot in a simulated column with no animal within clear blocks, out of the
      * player's sight (farther than hidden blocks from the center): a world emptied doesn't stay empty
-     * (docs/proposals/saving-animals.md, a slow respawn).
+     * (docs/proposals/saving-animals.md, a slow return).
      */
-    #respawn(center) {
-        const r = Settings.entities.respawn;
+    #reappear(center) {
+        const r = Settings.entities.reappear;
         if (this.#all.size >= r.below || Math.random() >= r.chance)
             return;
         const candidates = [];
@@ -387,7 +399,7 @@ export class Entities {
         if (candidates.length === 0)
             return;
         const { spot } = candidates[Math.floor(Math.random() * candidates.length)];
-        this.#placeHerd(spot, Math.min(spot.size, 2), Math.min(spot.young ?? 0, 1), center.z - Settings.entities.spawnRadius);
+        this.#placeHerd(spot, Math.min(spot.size, 2), Math.min(spot.young ?? 0, 1), center.z - Settings.entities.appearRadius);
     }
 
     /** whether a simulated animal is within reach (blocks, on the ground) of a point */
@@ -399,30 +411,79 @@ export class Entities {
     }
 
     /**
-     * A herd at a spot: size of its kind and young of its young kind (if it has one), on grass blocks of simulated
-     * columns within HERD_SPREAD of it, one look for them (a cow's colours: its calves' matching).
+     * A herd at a spot: size of its kind and young of its young kind (if it has one), on grass blocks within
+     * HERD_SPREAD of it that it can walk to, one look for them (a cow's colours: its calves' matching). None where the
+     * spot's grass can't be stood on, or with less than HERD_ROOM cells to walk about from it (#walkable).
      * @param {import("../gen/herds.js").HerdSpot} spot
      * @param {number} downTo how far down the columns' tops are looked for
      * @returns {number} how many were placed
      */
     #placeHerd(spot, size, youngCount, downTo) {
+        const start = this.simulated(spot.x, spot.y) ? this.#grassAt(spot.x, spot.y, downTo) : null;
+        if (start === null)
+            return 0;
+        const area = this.#walkable(spot.x, spot.y, start);
+        if (area.length / 3 < HERD_ROOM)
+            return 0;
+        // the cells near the spot with grass to stand on
+        const cells = [];
+        for (let i = 0; i < area.length; i += 3)
+            if (Math.abs(area[i] - spot.x) <= HERD_SPREAD && Math.abs(area[i + 1] - spot.y) <= HERD_SPREAD &&
+                this.#world.blockAt(area[i], area[i + 1], area[i + 2] - 1) === GRASS)
+                cells.push(i);
+        if (cells.length === 0)
+            return 0;
         const kind = KINDS[spot.kind], young = kind.young === undefined ? null : KINDS[kind.young];
         const look = kind.looks[Math.floor(Math.random() * kind.looks.length)];
         const total = size + (young === null ? 0 : youngCount);
-        let placed = 0;
-        for (let tries = total * 6; tries > 0 && placed < total; tries--) {
-            const x = spot.x + Math.floor(Math.random() * (2 * HERD_SPREAD + 1)) - HERD_SPREAD;
-            const y = spot.y + Math.floor(Math.random() * (2 * HERD_SPREAD + 1)) - HERD_SPREAD;
-            const z = this.simulated(x, y) ? this.#grassAt(x, y, downTo) : null;
-            if (z === null)
-                continue;
+        for (let placed = 0; placed < total; placed++) {
+            const i = cells[Math.floor(Math.random() * cells.length)], x = area[i], y = area[i + 1], z = area[i + 2];
             const id = this.#nextId++, grown = placed < size;
             const animal = grown ? new Animal(id, kind, this.#world, x + 0.5, y + 0.5, z, look, this)
                 : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, matchingLook(kind, look, young), this);
             this.#all.set(id, animal);
-            placed++;
         }
-        return placed;
+        return total;
+    }
+
+    /**
+     * The cells an animal can walk to from one (x, y, its feet z) within HERD_ROOM_RADIUS: in simulated columns, on
+     * the ground (#standsAt), from one to the next along x or y stepping at most a block up or down. Stops past
+     * HERD_ROOM (enough).
+     * @returns {number[]} x, y, z each
+     */
+    #walkable(x0, y0, z0) {
+        const out = [x0, y0, z0], seen = new Set([`${x0},${y0}`]);
+        for (let i = 0; i < out.length && out.length / 3 < HERD_ROOM; i += 3) {
+            const x = out[i], y = out[i + 1], z = out[i + 2];
+            for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+                const nx = x + dx, ny = y + dy, key = `${nx},${ny}`;
+                if (seen.has(key) || Math.abs(nx - x0) > HERD_ROOM_RADIUS || Math.abs(ny - y0) > HERD_ROOM_RADIUS || !this.simulated(nx, ny))
+                    continue;
+                for (const nz of [z, z + 1, z - 1])
+                    if (this.#standsAt(nx, ny, nz)) {
+                        seen.add(key);
+                        out.push(nx, ny, nz);
+                        break;
+                    }
+            }
+        }
+        return out;
+    }
+
+    /** whether an animal can stand with its feet in cell x, y, z: the block under it fills its lower half (a cube, a
+     * bottom slab: not a fence, nor water), its cell and the one above it open and dry, loaded */
+    #standsAt(x, y, z) {
+        const world = this.#world;
+        if (!world.isLoaded(x, y, z - 1) || !world.isLoaded(x, y, z + 1))
+            return false;
+        const under = world.blockAt(x, y, z - 1);
+        if ((collisionOctants(under) & 0x0f) !== 0x0f || isLiquid(under))
+            return false;
+        for (const b of [world.blockAt(x, y, z), world.blockAt(x, y, z + 1)])
+            if (collisionOctants(b) !== 0 || isLiquid(b))
+                return false;
+        return true;
     }
 
     /**
