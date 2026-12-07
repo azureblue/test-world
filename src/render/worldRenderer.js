@@ -14,6 +14,7 @@ import { PARTICLE_FLOATS, PARTICLE_INSTANCE, Particles } from "../world/particle
 import { World } from "../world/world.js";
 import { MultisampleTarget } from "./multisampleTarget.js";
 import { EntityRenderer } from "./entityRenderer.js";
+import { FallingBlockRenderer } from "./fallingBlockRenderer.js";
 import { SkyRenderer } from "./skyRenderer.js";
 
 /**
@@ -152,6 +153,8 @@ export class WorldRenderer {
     #sky;
     /** @type {EntityRenderer} */
     #entities;
+    /** @type {FallingBlockRenderer} */
+    #falling;
     /** the particles' vertex array and instance buffer (room for Settings.particles.max), the camera vectors */
     #particles;
 
@@ -304,6 +307,7 @@ export class WorldRenderer {
         this.#locations.waterTranslation = water.getUniformLocation("m_translation");
         this.#locations.waterDepthTranslation = waterDepth.getUniformLocation("m_translation");
         this.#meshHandler = new UIntMeshHandler(gl, aIn, aInXQuads, aInWater, aInModels);
+        this.#falling = new FallingBlockRenderer(this.#meshHandler);
         this.#meshDrawer = new UIntMeshDrawer(gl, cubeSolid.getUniformLocation("m_translation"),
             xQuads.getUniformLocation("m_translation"), this.#locations.waterTranslation,
             programs.cubeCutout.getUniformLocation("m_translation"), models.getUniformLocation("m_translation"));
@@ -493,6 +497,8 @@ export class WorldRenderer {
         // a far chunk without the faces its opaque leaves cover
         for (const chunk of visibleChunks)
             meshDrawer.draw(chunk.mesh, !this.#isNear(chunk, camPos));
+        // the falling blocks (sand, gravel, snow), as blocks
+        this.#falling.draw(world.entities, world, meshDrawer);
         // the near leaves after all opaque blocks, so they hide most of it before its fragment shader (with its
         // discard) runs. Drawn from both sides (no culling): a lone block shows its far faces through its holes, a
         // tree's outer leaves their insides; the meshers draw one face between two leaves blocks (row_faces.hpp)

@@ -15,7 +15,7 @@ import { WorldClient } from "./worldClient.js";
 const logger = new Logger("ChunkEditor");
 
 // unoptimized but fast mesher for predicted edits; the optimized mesh comes from the world worker
-const editMesher = await UIntExtWasmMesher.createFastMesher({ cutout: Settings.render.cutoutLeaves, cutoutBuried: Settings.render.cutoutBuriedLeaves });
+export const editMesher = await UIntExtWasmMesher.createFastMesher({ cutout: Settings.render.cutoutLeaves, cutoutBuried: Settings.render.cutoutBuriedLeaves });
 
 /**
  * The client's own block edits. The world worker owns the world, so an edit is sent there, and predicted here until
@@ -90,6 +90,23 @@ export class ChunkEditor {
 
         logger.debug(() => `block (${ix}, ${iy}, ${iz}) set, ${changed} chunks changed in ${perfDiff(start)} ms`);
         return true;
+    }
+
+    /**
+     * Shows a block changed by the world worker before its chunk update comes (a falling block's start: the block gone
+     * in the same frame its falling one appears): in the loaded chunks' data and their quick meshes, nothing sent; the
+     * update, when it comes, has it. Chunk space coordinates (iz is the height).
+     */
+    showChanged(ix, iy, iz, value) {
+        value >>>= 0;
+        const cx = ix >> CHUNK_SIZE_BIT_LEN, cy = iy >> CHUNK_SIZE_BIT_LEN, cz = iz >> CHUNK_SIZE_BIT_LEN;
+        for (let dz = -1; dz <= 1; dz++)
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const neighbour = this.#chunks.getLoaded(cx + dx, cy + dy, cz + dz);
+                    if (neighbour !== undefined)
+                        this.#apply(neighbour, ix, iy, iz, value);
+                }
     }
 
     /**

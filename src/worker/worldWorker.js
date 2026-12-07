@@ -8,7 +8,8 @@ import { Settings } from "../settings.js";
 import { Ticker } from "../ticker.js";
 import { perfDiff } from "../utils.js";
 import { BLOCK_HEIGHT_FULL, BLOCK_LIGHT, blockHeight, blockOctants, isLiquid, MAX_BLOCK_ID } from "../blocks.js";
-import { Entities, ENTITY_GONE_AFTER, ENTITY_GROUPS } from "../entities/entities.js";
+import { Entities, ENTITY_FLOATS, ENTITY_GONE_AFTER, ENTITY_GROUPS } from "../entities/entities.js";
+import { FallingBlocks } from "../world/fallingBlocks.js";
 import { RandomTicks } from "../world/randomTicks.js";
 import { pos3ToKey } from "../world/chunkEntry.js";
 import { BLOCK_LIGHT_MARGIN, LIGHT_MARGIN, Lighting } from "../world/lighting.js";
@@ -87,6 +88,9 @@ class WorldState {
     clients = new Map();
     /** @type {WaterFlow | null} */
     water = null;
+    /** sand, gravel, snow with nothing under them falling (world/fallingBlocks.js)
+     * @type {FallingBlocks} */
+    falling = new FallingBlocks(this);
 
     /** @type {Vec3 | null} null until the first client sets it */
     #center = null;
@@ -175,6 +179,7 @@ class WorldState {
                 this.#changedAround(ix, iy, Math.min(top.from, top.to), Math.max(top.from, top.to), LIGHT_MARGIN);
         }
         this.water?.onBlockChanged(ix, iy, iz);
+        this.falling.onBlockChanged(ix, iy, iz);
         return true;
     }
 
@@ -507,6 +512,8 @@ class WorldSaver {
         this.#last = this.#last.catch(() => 0).then(async () => {
             if (!chunkDataLoader.hasChanges && entities === null)
                 return 0;
+            // none lost mid-fall: put down where they are
+            world.falling.landAll();
             const chunks = chunkDataLoader.saveChanged();
             try {
                 await store.putChunks(worldId, chunks, entities?.save() ?? null);
@@ -540,6 +547,7 @@ const players = [];
 /** one simulation tick: the water, the random ticks, the entities */
 function tick() {
     world.water?.tick(ticker.tick);
+    world.falling.tick(ticker.tickTime);
     const center = world.center;
     if (center === null)
         return;
@@ -553,18 +561,23 @@ function tick() {
     entities.tick(ticker.tickTime, center, players);
 }
 
-/** a group of the entities' state to every client (ENTITY_GROUPS: the groups in turn, an update a tick); none left,
- * empty updates for a while (ENTITY_GONE_AFTER: the clients drop the last ones) */
+/** a group of the entities' state to every client (ENTITY_GROUPS: the groups in turn, an update a tick), and every
+ * falling block (in every update: they move fast); none left, empty updates for a while (ENTITY_GONE_AFTER: the clients
+ * drop the last ones) */
 function sendEntities() {
-    if (entities === null)
-        return;
     // the frozen ones too (sent standing still)
-    entitiesQuiet = entities.size + entities.frozenCount > 0 ? 0 : entitiesQuiet + 1;
+    const animals = entities === null ? 0 : entities.size + entities.frozenCount;
+    entitiesQuiet = animals + world.falling.size > 0 ? 0 : entitiesQuiet + 1;
     if (entitiesQuiet > ENTITY_GONE_AFTER)
         return;
     const group = entitiesSent++ % ENTITY_GROUPS;
-    for (const client of world.clients.values())
-        EntityUpdate.toMessage(new EntityUpdate(entities.snapshot(group), ticker.tick)).post(client.connection.port);
+    for (const client of world.clients.values()) {
+        const animalStates = entities?.snapshot(group) ?? new Float64Array(0), falling = world.falling.snapshot(ENTITY_FLOATS);
+        const states = new Float64Array(animalStates.length + falling.length);
+        states.set(animalStates);
+        states.set(falling, animalStates.length);
+        EntityUpdate.toMessage(new EntityUpdate(states, ticker.tick)).post(client.connection.port);
+    }
 }
 
 // the simulation clock, like the main thread's: ticks of a fixed length, the changed chunks and the entities sent after
@@ -577,9 +590,11 @@ function simulate() {
     const before = ticker.tick;
     ticker.advance((now - lastStep) / 1000, tick);
     lastStep = now;
-    world.sendChanged(now);
+    // the entities first: a block that started falling is on the page (falling) before the chunk without it (a frame
+    // between the two messages would show neither)
     if (ticker.tick !== before)
         sendEntities();
+    world.sendChanged(now);
 }
 setInterval(simulate, 1000 / Settings.simulation.tickRate);
 

@@ -305,6 +305,20 @@ for (const block of BLOCKS)
     if (block !== undefined)
         BLOCK_LIGHT[block.id] = block.light;
 
+/** 1 for the blocks that fall with nothing under them (blocks.json "falls": sand, gravel, snow; world/fallingBlocks.js), by id */
+const FALLS = new Uint8Array(MAX_BLOCK_ID);
+for (const def of definitions.blocks)
+    if (def.falls === true) {
+        if (def.model !== "cube")
+            throw new Error(`blocks.json: block ${def.name}: falls, a ${def.model}: only cubes fall`);
+        FALLS[def.id] = 1;
+    }
+
+/** whether a block falls with nothing under it (world/fallingBlocks.js) */
+export function falls(block) {
+    return FALLS[block & ID_MASK] === 1;
+}
+
 /** block values by name (the id with the model's kind bits), e.g. BLOCK_IDS.DIRT_GRASS */
 export const BLOCK_IDS = Object.freeze(Object.fromEntries(
     BLOCKS.filter(b => b !== undefined).map(b => [b.name, (b.id | (MODEL_BITS[b.model] ?? 0) | (b.cutoutTextureIds !== null ? 1 << CUTOUT_BIT : 0)) >>> 0])));

@@ -1,4 +1,4 @@
-import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, modelState, isShaped, isSolid, isXQuads, modelConnections } from "../blocks.js";
+import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, falls, getBlockById, isLiquid, modelState, isShaped, isSolid, isXQuads, modelConnections, removed } from "../blocks.js";
 import { Chunk, CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK } from "../chunk/chunk.js";
 import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
@@ -31,6 +31,11 @@ export class World {
         this.#chunks = new ChunkManager(meshHandler, (entry, response) => this.#editor.onChunkData(entry, response));
         this.#editor = new ChunkEditor(this.#chunks, this.#chunks.worldClient, meshHandler);
         this.#chunks.worldClient.onEntities = (data, tick) => this.entities.onUpdate(data, tick, performance.now());
+        // a block starting to fall gone at once, its falling one there (atomic: not two messages a frame apart)
+        this.entities.onFallingStart = (x, y, z) => {
+            if (falls(this.blockAt(x, y, z)))
+                this.#editor.showChanged(x, y, z, removed(this.blockAt(x, y, z)));
+        };
     }
 
     /** the number of chunks in the render range */
