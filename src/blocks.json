@@ -2,9 +2,10 @@
     "tileSize": 16,
     "imageDir": "images/blocks",
     "textures": [
-        { "name": "dirt", "src": "dirt" },
+        { "name": "dirt", "src": "dirt", "ops": [{ "name": "hsl", "saturation": 0.8 }] },
+        { "name": "grass_side", "src": "grass_side", "ops": [{ "name": "hsl", "saturation": 0.8 }] },
         { "name": "dirt_grass_side", "src": ["grass_side", "t:dirt", "grass_side_mask"], "ops": [{ "name": "mask" }] },
-        { "name": "grass", "src": "grass" },
+        { "name": "grass", "src": "grass", "ops": [{ "name": "hsl", "saturation": 0.8 }] },
         { "name": "gravel", "src": "gravel" },
         { "name": "rock", "src": "rock" },
         { "name": "granite", "src": "granite" },
