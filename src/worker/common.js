@@ -757,6 +757,47 @@ export class StartPoint extends WorkerMessage {
     }
 }
 
+/**
+ * Changes the world worker made that the page shows in step with the entities (world/fallingBlocks.js: a block becoming
+ * a falling one, a falling one becoming a block), from one tick: each the block's cell, its old and new value, the
+ * falling one (WORLD_CHANGE_FLOATS each: start 1 or 0, id, x, y, z, old, value, block). The version: the chunk updates'
+ * then (a chunk update newer than it has them).
+ */
+export class WorldChange extends WorkerMessage {
+
+    static get type() {
+        return "world_change";
+    }
+
+    /**
+     * @param {Float64Array} changes
+     * @param {number} tick the worker's tick they're from
+     * @param {number} version
+     */
+    constructor(changes, tick, version) {
+        super();
+        this.changes = changes;
+        this.tick = tick;
+        this.version = version;
+    }
+
+    static toMessage(change) {
+        return MessageTransportData.create(WorldChange.type, { changes: change.changes, tick: change.tick, version: change.version }, [change.changes.buffer]);
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {WorldChange}
+     */
+    static from(message) {
+        checkType(this, message);
+        return new WorldChange(message.data.changes, message.data.tick, message.data.version);
+    }
+}
+
+/** floats per change in a WorldChange */
+export const WORLD_CHANGE_FLOATS = 8;
+
 export class PlayerBox extends WorkerMessage {
 
     static get type() {

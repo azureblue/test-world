@@ -27,6 +27,12 @@ export const editMesher = await UIntExtWasmMesher.createFastMesher({ cutout: Set
  * snapshot of the worker's world, so it replaces the client's data; edits after its editAck aren't in it yet and are
  * applied again on top ({@link onChunkData}).
  */
+/**
+ * A change the world worker made (WorldChange): which (its falling block's id, start or end), the cell, its old and new
+ * value, the chunk updates' version then.
+ * @typedef {{id: number, start: boolean, x: number, y: number, z: number, old: number, value: number, version: number}} RemoteChange
+ */
+
 export class ChunkEditor {
     #chunks;
     #worldClient;
@@ -34,6 +40,9 @@ export class ChunkEditor {
     /** edits sent and not acknowledged by the worker yet, in seq order
      * @type {Array<{seq: number, ix: number, iy: number, iz: number, value: number}>} */
     #pendingEdits = [];
+    /** the world worker's changes (addChange) not done with yet: shown or not
+     * @type {Array<RemoteChange & {shown: boolean}>} */
+    #changes = [];
     /** loaded chunks whose data changed since the last update, get a quick mesh in it
      * @type {Set<ChunkEntry>} */
     #quickMeshQueue = new Set();
@@ -93,19 +102,34 @@ export class ChunkEditor {
     }
 
     /**
-     * Shows a block changed by the world worker before its chunk update comes (a falling block's start: the block gone
-     * in the same frame its falling one appears): in the loaded chunks' data and their quick meshes, nothing sent; the
-     * update, when it comes, has it. Chunk space coordinates (iz is the height).
+     * A change the world worker made (WorldChange: a block becoming a falling one, or back), shown when its time comes
+     * (showChange: in step with the entities); until then its old value's kept, after it its new one, in the chunks'
+     * data and their quick meshes, whatever chunk updates come meanwhile (as edits: an update older than it is behind
+     * it, a newer one ahead of the time it's shown); dropped once shown and in an update of its chunk newer than it.
+     * @param {RemoteChange} change
      */
-    showChanged(ix, iy, iz, value) {
-        value >>>= 0;
+    addChange(change) {
+        this.#changes.push({ ...change, shown: false });
+    }
+
+    /** a change (addChange) shown now: its new value in the chunks' data, quick meshed */
+    showChange(change) {
+        const c = this.#changes.find(c => c.id === change.id && c.start === change.start);
+        if (c === undefined)
+            return;
+        c.shown = true;
+        this.#applyNear(c.x, c.y, c.z, c.value);
+    }
+
+    /** a block's value into the loaded chunks with it in their data (its own, its neighbours' borders) */
+    #applyNear(ix, iy, iz, value) {
         const cx = ix >> CHUNK_SIZE_BIT_LEN, cy = iy >> CHUNK_SIZE_BIT_LEN, cz = iz >> CHUNK_SIZE_BIT_LEN;
         for (let dz = -1; dz <= 1; dz++)
             for (let dy = -1; dy <= 1; dy++)
                 for (let dx = -1; dx <= 1; dx++) {
                     const neighbour = this.#chunks.getLoaded(cx + dx, cy + dy, cz + dz);
                     if (neighbour !== undefined)
-                        this.#apply(neighbour, ix, iy, iz, value);
+                        this.#apply(neighbour, ix, iy, iz, value >>> 0);
                 }
     }
 
@@ -124,6 +148,16 @@ export class ChunkEditor {
             return;
         for (const edit of this.#pendingEdits)
             this.#apply(entry, edit.ix, edit.iy, edit.iz, edit.value);
+        // the worker's changes (addChange): its old value until shown, its new one after; done with once shown and in
+        // an update of its own chunk newer than it
+        const p = entry.position;
+        this.#changes = this.#changes.filter(c => {
+            const own = c.x >> CHUNK_SIZE_BIT_LEN === p.x && c.y >> CHUNK_SIZE_BIT_LEN === p.y && c.z >> CHUNK_SIZE_BIT_LEN === p.z;
+            if (c.shown && own && response.version > c.version)
+                return false;
+            this.#apply(entry, c.x, c.y, c.z, (c.shown ? c.value : c.old) >>> 0);
+            return true;
+        });
     }
 
     /**

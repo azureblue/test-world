@@ -334,10 +334,12 @@ export class Game {
         const camPos = camera.position;
         world.moveTo(camPos.x, camPos.y, camPos.z);
         world.setPlayer(player);
+        // the entities first: a world change they show now (a falling block landing) is quick meshed in this frame's
+        // world update, the block there as its falling one goes
+        world.entities.update(now, frameTime);
         world.update();
         this.interaction.update(camPos, camera.direction);
         this.particles.update(frameTime, world);
-        world.entities.update(now, frameTime);
         if (dayCycle.advance(frameTime))
             this.renderer.setDayCycle(dayCycle);
 

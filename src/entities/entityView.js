@@ -2,6 +2,7 @@ import { Settings } from "../settings.js";
 import { ENTITY_FLOATS, ENTITY_GONE_AFTER, ENTITY_GROUPS } from "./entities.js";
 import { ENTITY_LOOKS } from "./kinds.js";
 import { FALLING_KIND } from "../world/fallingBlocks.js";
+import { WORLD_CHANGE_FLOATS } from "../worker/common.js";
 
 /** states kept per entity: enough for the longest delay */
 const HISTORY = 32;
@@ -37,6 +38,8 @@ export class EntityState {
     walkAmount = 0;
     /** the update it was last in */
     seen = 0;
+    /** a falling block whose start isn't shown yet (EntityView.schedule): not drawn */
+    waiting = false;
 }
 
 /**
@@ -54,10 +57,30 @@ export class EntityView {
      * animals, not animated, nothing bumps into them)
      * @type {Map<number, EntityState>} */
     falling = new Map();
-    /** a falling block seen for the first time, falling (not landed): the cell it fell from (World: shown empty at
-     * once, not when its chunk's update comes)
-     * @type {((x: number, y: number, z: number) => void) | null} */
-    onFallingStart = null;
+    /** the world worker's changes (WorldChange) waiting for the time drawn to reach their tick, in order
+     * @type {Array<{tick: number, start: boolean, id: number, x: number, y: number, z: number, old: number, value: number, block: number}>} */
+    #changes = [];
+    /** the falling ones whose start isn't shown yet (their updates kept, not drawn) */
+    #waiting = new Set();
+    /** a change shown (its tick reached): its block's new value (World: the chunk editor's showChange)
+     * @type {((change: {start: boolean, id: number, x: number, y: number, z: number, old: number, value: number}) => void) | null} */
+    onChange = null;
+
+    /**
+     * The world worker's changes from a tick (WorldChange): shown when the time drawn reaches it, each block's change
+     * with its falling one (onChange; a start: the falling one drawn from then, an end: gone then), so the page shows
+     * both at once.
+     * @param {Float64Array} data WORLD_CHANGE_FLOATS each
+     * @param {number} tick
+     */
+    schedule(data, tick) {
+        for (let o = 0; o < data.length; o += WORLD_CHANGE_FLOATS) {
+            const [start, id, x, y, z, old, value, block] = data.subarray(o, o + WORLD_CHANGE_FLOATS);
+            this.#changes.push({ tick, start: start === 1, id, x, y, z, old, value, block });
+            if (start === 1)
+                this.#waiting.add(id);
+        }
+    }
     #updates = 0;
     #tickMs = 1000 / Settings.simulation.tickRate;
     /** local time minus the worker's tick time (ms): the earliest an update has come for its tick, slowly let go of */
@@ -89,14 +112,12 @@ export class EntityView {
             if (e === undefined) {
                 e = new EntityState();
                 into.set(id, e);
-                // a block starting to fall: gone from where it was, now (onFallingStart)
-                if (kind === FALLING_KIND && data[o + 8] > 0)
-                    this.onFallingStart?.(Math.floor(data[o + 2]), Math.floor(data[o + 3]), Math.round(data[o + 4]));
             }
             e.newest = (e.newest + 1) % HISTORY;
             e.ticks[e.newest] = tick;
             e.states.set(data.subarray(o + 2, o + 7), e.newest * 5);
             e.kind = kind;
+            e.waiting = this.#waiting.has(id);
             if (kind !== FALLING_KIND) {
                 const body = Settings.entities[ENTITY_LOOKS[kind].kind];
                 e.width = body.width;
@@ -106,10 +127,11 @@ export class EntityView {
             e.speed = data[o + 8];
             e.seen = seen;
         }
-        for (const entities of [this.all, this.falling])
-            for (const [id, e] of entities)
-                if (seen - e.seen >= ENTITY_GONE_AFTER)
-                    entities.delete(id);
+        // a falling one goes with its end (schedule), not by missing from updates (they stop as it lands, its end shown
+        // a few ticks later)
+        for (const [id, e] of this.all)
+            if (seen - e.seen >= ENTITY_GONE_AFTER)
+                this.all.delete(id);
     }
 
     /**
@@ -128,6 +150,9 @@ export class EntityView {
         const target = Math.min(MAX_DELAY_TICKS, Math.max(MIN_DELAY_TICKS, this.#lateness / this.#tickMs + 1)) * this.#tickMs;
         this.#delay += Math.max(-passed / 4, Math.min(passed / 4, target - this.#delay));
         const at = (now - this.#offset - this.#delay) / this.#tickMs;
+        // the worker's changes up to the time drawn: blocks and falling ones together
+        while (this.#changes.length > 0 && this.#changes[0].tick <= at)
+            this.#show(this.#changes.shift());
         for (const e of this.falling.values())
             this.#place(e, at);
         for (const e of this.all.values()) {
@@ -137,6 +162,28 @@ export class EntityView {
             e.walkPhase = (e.walkPhase + frameTime * e.speed / 0.8 * Math.PI) % (Math.PI * 2);
             e.walkAmount += (Math.min(1, e.speed / Settings.entities[ENTITY_LOOKS[e.kind].kind].speed) - e.walkAmount) * Math.min(1, frameTime * 6);
         }
+    }
+
+    /** a change shown: its block's value (onChange), its falling one drawn from now (a start) or gone (an end) */
+    #show(c) {
+        this.onChange?.(c);
+        if (!c.start) {
+            this.falling.delete(c.id);
+            return;
+        }
+        this.#waiting.delete(c.id);
+        let e = this.falling.get(c.id);
+        if (e === undefined) {
+            // no update of it yet: from where it starts
+            e = new EntityState();
+            e.kind = FALLING_KIND;
+            e.state = c.block;
+            e.newest = 0;
+            e.ticks[0] = c.tick;
+            e.states.set([c.x + 0.5, c.y + 0.5, c.z, 0, 0]);
+            this.falling.set(c.id, e);
+        }
+        e.waiting = false;
     }
 
     /**

@@ -1,4 +1,4 @@
-import { isSolid, MAX_BLOCK_ID } from "../blocks.js";
+import { isSolid } from "../blocks.js";
 import { ChunkDataExt } from "../chunk/extChunk.js";
 import { vec3 } from "../geom.js";
 import { UIntMeshData } from "../mesh/uIntMesh.js";
@@ -8,23 +8,17 @@ import { editMesher } from "../world/chunkEditor.js";
 const SIDE = 34;
 /** the block's cell in the chunk meshed: its neighbours round it inside the chunk too (their faces left out) */
 const AT = 1;
-/** ms a landed one is drawn at most, waiting for its block in the page's world */
-const LANDED_WAIT = 2000;
 /** the neighbourhood's cells (index: x fastest, then y, z) above and below the block */
 const ABOVE = 22, BELOW = 4;
 
 /**
- * Draws the falling blocks (world/fallingBlocks.js, EntityView.falling) as the blocks they are, with the cube program.
- * Each keeps one lighting all the way down: meshed once, when it's first seen, by the quick mesher with the
- * neighbourhood of the cell it starts from (the 3 × 3 × 3 blocks round it and their light, the page's world), only its
- * own faces kept, lit and shaded (AO) as the block was there; its top and bottom not hidden by the blocks over and
- * under that cell (it moves off them: they'd leave a hole), its top in the dark with a block over it (in the page's
- * world, or another falling block in its column: a column's middle covered as it was). As it starts, its block's gone
- * from the page's world at once (EntityView.onFallingStart: World). Once it's landed (the newest update's speed 0:
- * fallingBlocks.js), not drawn when its block's in its cell in the page's world (the chunk with it here): that block's
- * drawn there (both: fighting for depth); until then drawn where it landed (LANDED_WAIT at most), after it's gone from
- * the updates too: the worker sends a chunk again only so often (world.chunkUpdateInterval), so the one landing just
- * after another in the same chunk comes a while later (nothing there meanwhile).
+ * Draws the falling blocks (world/fallingBlocks.js, EntityView.falling) as the blocks they are, with the cube program,
+ * from their start to their end (EntityView.schedule: shown in step with their blocks, the block gone as its falling one
+ * appears and back). Each keeps one lighting all the way down: meshed once, when it's first drawn, by the quick mesher
+ * with the neighbourhood of the cell it starts from (the 3 × 3 × 3 blocks round it and their light, the page's world),
+ * only its own faces kept, lit and shaded (AO) as the block was there; its top and bottom not hidden by the blocks over
+ * and under that cell (it moves off them: they'd leave a hole), its top in the dark with a block over it (in the page's
+ * world, or another falling block in its column: a column's middle covered as it was).
  */
 export class FallingBlockRenderer {
     /** @type {import("../mesh/uIntMesh.js").UIntMeshHandler} */
@@ -37,9 +31,6 @@ export class FallingBlockRenderer {
     /** the neighbourhood being looked at: blocks, light (27 each, x fastest) */
     #blocks = new Uint32Array(27);
     #light = new Uint8Array(27);
-    /** the landed ones (by id) waiting for their block: where, which, since when (performance.now())
-     * @type {Map<number, {x: number, y: number, z: number, block: number, since: number}>} */
-    #landed = new Map();
 
     /** @param {import("../mesh/uIntMesh.js").UIntMeshHandler} handler */
     constructor(handler) {
@@ -53,29 +44,25 @@ export class FallingBlockRenderer {
      * @param {import("../mesh/uIntMesh.js").UIntMeshDrawer} drawer
      */
     draw(view, world, drawer) {
-        const now = performance.now(), there = (block, x, y, z) => ((world.blockAt(x, y, z) ^ block) & (MAX_BLOCK_ID - 1)) === 0;
         for (const [id, e] of view.falling) {
-            const block = e.state >>> 0, x = Math.floor(e.x), y = Math.floor(e.y);
-            // its cell in the newest update (not where it's drawn: a few ticks behind): where it starts, where it landed
-            const newestZ = Math.round(e.states[e.newest * 5 + 2]);
-            if (!this.#meshes.has(id))
-                this.#meshes.set(id, this.#mesh(block, world, x, y, newestZ, e.speed > 0, this.#coveredAbove(view, x, y, e.z)));
-            if (e.speed === 0 && !this.#landed.has(id))
-                this.#landed.set(id, { x, y, z: newestZ, block, since: now });
-            if (e.speed === 0 && there(block, x, y, newestZ))
+            if (e.waiting)
                 continue;
-            this.#drawAt(this.#meshes.get(id), x, y, e.z, drawer);
-        }
-        // landed, gone from the updates, its block not here yet: still drawn there
-        for (const [id, l] of this.#landed) {
-            if (there(l.block, l.x, l.y, l.z) || now - l.since > LANDED_WAIT)
-                this.#landed.delete(id);
-            else if (!view.falling.has(id))
-                this.#drawAt(this.#meshes.get(id), l.x, l.y, l.z, drawer);
+            const x = Math.floor(e.x), y = Math.floor(e.y);
+            let mesh = this.#meshes.get(id);
+            if (mesh === undefined) {
+                mesh = this.#mesh(e.state >>> 0, world, x, y, Math.round(e.z), this.#coveredAbove(view, x, y, e.z));
+                this.#meshes.set(id, mesh);
+            }
+            // the mesh's block at the chunk's cell AT: moved to where it's drawn
+            const t = mesh.mTranslation;
+            t.x = x - AT;
+            t.y = y - AT;
+            t.z = e.z - AT;
+            drawer.draw(mesh);
         }
         // the meshes of the ones gone
         for (const [id, mesh] of this.#meshes)
-            if (!view.falling.has(id) && !this.#landed.has(id)) {
+            if (!view.falling.has(id)) {
                 this.#meshes.delete(id);
                 this.#handler.dispose(mesh);
             }
@@ -90,34 +77,21 @@ export class FallingBlockRenderer {
         return false;
     }
 
-    /** a falling block's mesh drawn in column x, y at height z (its bottom) */
-    #drawAt(mesh, x, y, z, drawer) {
-        if (mesh === undefined)
-            return;
-        // the mesh's block at the chunk's cell AT: moved to where it's drawn
-        const t = mesh.mTranslation;
-        t.x = x - AT;
-        t.y = y - AT;
-        t.z = z - AT;
-        drawer.draw(mesh);
-    }
-
     /**
-     * A block's mesh in the neighbourhood of cell x, y, z.
-     * @param {boolean} moving its top and bottom not hidden by the blocks over and under the cell (it moves off them)
+     * A falling block's mesh in the neighbourhood of cell x, y, z: its top and bottom not hidden by the blocks over and
+     * under the cell (it moves off them).
      * @param {boolean} covered another falling block over it (its top dark)
      */
-    #mesh(block, world, x, y, z, moving, covered) {
+    #mesh(block, world, x, y, z, covered) {
         const blocks = this.#blocks, light = this.#light;
         for (let k = 0; k < 27; k++) {
             const dx = k % 3 - 1, dy = (k / 3 | 0) % 3 - 1, dz = (k / 9 | 0) - 1;
             blocks[k] = k === 13 ? block : world.blockAt(x + dx, y + dy, z + dz) >>> 0;
             light[k] = world.lightAt(x + dx, y + dy, z + dz);
         }
-        // over it a falling block or, moving, a block still in the world: its top in the dark (ownFaces), not hidden
-        const dark = covered || (moving && isSolid(blocks[ABOVE]));
-        if (moving)
-            blocks[ABOVE] = blocks[BELOW] = 0;
+        // over it a falling block or a block in the world: its top in the dark (ownFaces), not hidden
+        const dark = covered || isSolid(blocks[ABOVE]);
+        blocks[ABOVE] = blocks[BELOW] = 0;
         const chunk = this.#chunk, cellLight = this.#cellLight;
         for (let k = 0; k < 27; k++) {
             const cx = AT + k % 3 - 1, cy = AT + (k / 3 | 0) % 3 - 1, cz = AT + (k / 9 | 0) - 1;

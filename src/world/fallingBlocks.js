@@ -9,9 +9,6 @@ const MAX_SPEED = 40;
 /** seconds a block waits with nothing under it before it falls: a column comes apart one after another, 10 blocks a
  * second (Minecraft's: 2 of its ticks, 20 a second) */
 const FALL_DELAY = 0.1;
-/** ticks a landed one is still sent, standing where it landed (the clients, drawing a few ticks behind, would go on
- * along its fall into the ground otherwise) */
-const LANDED_TICKS = 3;
 
 /**
  * Whether a block holds up a falling block on it: anything one collides with (a cube, a slab, a fence); not air, water,
@@ -31,7 +28,10 @@ export function holdsUp(block) {
  * open, lit, with the next one still falling onto it). Woken by the world's block changes (onBlockChanged: the cell and the one above it), so placing sand in
  * the air drops it, and taking out what's under a column drops the column, one after another. Not generated ground: a
  * cave's sand ceiling stays until something there changes. Sent to the clients with the animals (snapshot: kind
- * FALLING_KIND, the block as its state), drawn as the block (render/fallingBlockRenderer.js).
+ * FALLING_KIND, the block as its state), drawn as the block (render/fallingBlockRenderer.js). A block becoming a falling
+ * one and a falling one becoming a block are changes (takeChanges: the block and the falling one together), for the
+ * clients to show both at once, in step with the entities (WorldChange: the block gone as its falling one appears, the
+ * falling one gone as its block appears).
  */
 export class FallingBlocks {
     /** @type {Map<number, {x: number, y: number, z: number, vz: number, block: number}>} id -> falling (x, y: its
@@ -40,9 +40,9 @@ export class FallingBlocks {
     /** landed, waiting for the ones falling above them in their column (put back with them): id -> where, which
      * @type {Map<number, {x: number, y: number, z: number, vz: number, block: number}>} */
     #settling = new Map();
-    /** the landed ones still sent (LANDED_TICKS: their ticks left as vz)
-     * @type {Map<number, {x: number, y: number, z: number, vz: number, block: number}>} */
-    #landed = new Map();
+    /** the changes since takeChanges: a block becoming a falling one (start) or the other way round (end)
+     * @type {Array<FallingChange>} */
+    #changes = [];
     /** cells to look at ("x,y,z" -> seconds left) */
     #waking = new Map();
     /** negative ids: an animal's are positive */
@@ -57,9 +57,19 @@ export class FallingBlocks {
         this.#world = world;
     }
 
-    /** how many are falling (and landed: settling, or just put back: still sent) */
+    /** how many are falling (and landed: settling) */
     get size() {
-        return this.#falling.size + this.#settling.size + this.#landed.size;
+        return this.#falling.size + this.#settling.size;
+    }
+
+    /**
+     * The changes since the last call (a block becoming a falling one, a falling one becoming a block), in order.
+     * @returns {Array<FallingChange>}
+     */
+    takeChanges() {
+        const changes = this.#changes;
+        this.#changes = [];
+        return changes;
     }
 
     /** a block changed: it and the one above it may fall now */
@@ -74,9 +84,6 @@ export class FallingBlocks {
     /** @param {number} tickTime seconds */
     tick(tickTime) {
         const world = this.#world;
-        for (const [id, f] of this.#landed)
-            if (--f.vz <= 0)
-                this.#landed.delete(id);
         // the ones waiting now (one woken meanwhile, by a block starting to fall, waits from the next tick)
         for (const [key, left] of [...this.#waking]) {
             // its time up this tick (a tick's rounding, 1e-9, not a tick more)
@@ -91,9 +98,11 @@ export class FallingBlocks {
             const block = world.blockAt(x, y, z);
             if (!falls(block) || holdsUp(world.blockAt(x, y, z - 1)))
                 continue;
-            this.#falling.set(this.#nextId--, { x, y, z, vz: 0, block });
+            const id = this.#nextId--, empty = removed(block);
+            this.#falling.set(id, { x, y, z, vz: 0, block });
+            this.#changes.push({ start: true, id, x, y, z, old: block, value: empty, block });
             // its cell empty: the one above it woken (onBlockChanged), a column falls
-            world.setBlock(x, y, z, removed(block));
+            world.setBlock(x, y, z, empty);
         }
         for (const [id, f] of this.#falling) {
             f.vz = Math.min(MAX_SPEED, f.vz + GRAVITY * tickTime);
@@ -151,11 +160,10 @@ export class FallingBlocks {
             this.#putBack(id, f);
     }
 
-    /** a landed one into the world, in its cell (still sent a few ticks: LANDED_TICKS) */
+    /** a landed one into the world, in its cell (whatever was there, a plant, the water, gone) */
     #putBack(id, f) {
         this.#settling.delete(id);
-        f.vz = LANDED_TICKS;
-        this.#landed.set(id, f);
+        this.#changes.push({ start: false, id, x: f.x, y: f.y, z: f.z, old: this.#world.blockAt(f.x, f.y, f.z), value: f.block, block: f.block });
         this.#world.setBlock(f.x, f.y, f.z, f.block);
     }
 
@@ -172,11 +180,16 @@ export class FallingBlocks {
             out.set([id, FALLING_KIND, f.x + 0.5, f.y + 0.5, f.z, 0, 0, f.block, f.vz], o);
             o += floats;
         }
-        for (const landed of [this.#settling, this.#landed])
-            for (const [id, f] of landed) {
-                out.set([id, FALLING_KIND, f.x + 0.5, f.y + 0.5, f.z, 0, 0, f.block, 0], o);
-                o += floats;
-            }
+        for (const [id, f] of this.#settling) {
+            out.set([id, FALLING_KIND, f.x + 0.5, f.y + 0.5, f.z, 0, 0, f.block, 0], o);
+            o += floats;
+        }
         return out;
     }
 }
+
+/**
+ * A block becoming a falling one (start: the cell's old value the block, value what's left: empty, its water) or a
+ * falling one becoming a block (the cell's old value, value the block); its falling one's id, the block.
+ * @typedef {{start: boolean, id: number, x: number, y: number, z: number, old: number, value: number, block: number}} FallingChange
+ */

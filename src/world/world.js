@@ -1,11 +1,11 @@
-import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, falls, getBlockById, isLiquid, modelState, isShaped, isSolid, isXQuads, modelConnections, removed } from "../blocks.js";
+import { BLOCK_HEIGHT_FULL, BLOCK_IDS, blockFacing, blockHeight, blockOctants, getBlockById, isLiquid, modelState, isShaped, isSolid, isXQuads, modelConnections } from "../blocks.js";
 import { Chunk, CHUNK_SIZE, CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK } from "../chunk/chunk.js";
 import { FVec3 } from "../geom.js";
 import { MeshHandler } from "../mesh/mesh.js";
 import { Settings } from "../settings.js";
 import { dayCycle } from "../sun.js";
 import { EntityView } from "../entities/entityView.js";
-import { PlayerBox } from "../worker/common.js";
+import { PlayerBox, WORLD_CHANGE_FLOATS } from "../worker/common.js";
 import { ChunkEditor } from "./chunkEditor.js";
 import { ChunkManager } from "./chunkManager.js";
 
@@ -31,11 +31,16 @@ export class World {
         this.#chunks = new ChunkManager(meshHandler, (entry, response) => this.#editor.onChunkData(entry, response));
         this.#editor = new ChunkEditor(this.#chunks, this.#chunks.worldClient, meshHandler);
         this.#chunks.worldClient.onEntities = (data, tick) => this.entities.onUpdate(data, tick, performance.now());
-        // a block starting to fall gone at once, its falling one there (atomic: not two messages a frame apart)
-        this.entities.onFallingStart = (x, y, z) => {
-            if (falls(this.blockAt(x, y, z)))
-                this.#editor.showChanged(x, y, z, removed(this.blockAt(x, y, z)));
+        // the worker's changes (falling blocks): each block's change kept by the editor, shown with its falling one when
+        // the entities' time reaches it (a block gone as its falling one appears, and back)
+        this.#chunks.worldClient.onWorldChange = (change) => {
+            for (let o = 0; o < change.changes.length; o += WORLD_CHANGE_FLOATS) {
+                const [start, id, x, y, z, old, value] = change.changes.subarray(o, o + WORLD_CHANGE_FLOATS);
+                this.#editor.addChange({ id, start: start === 1, x, y, z, old, value, version: change.version });
+            }
+            this.entities.schedule(change.changes, change.tick);
         };
+        this.entities.onChange = (c) => this.#editor.showChange(c);
     }
 
     /** the number of chunks in the render range */

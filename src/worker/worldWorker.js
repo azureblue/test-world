@@ -18,7 +18,7 @@ import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
 import { GeneratorPool } from "./generatorPool.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, PlayerBox, StartPoint, WorldSave, WorldSaved } from "./common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, PlayerBox, StartPoint, WORLD_CHANGE_FLOATS, WorldChange, WorldSave, WorldSaved } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
 // The world worker owns the world: the block data (generated, with every edit applied), the simulation (flowing
@@ -232,6 +232,11 @@ class WorldState {
      * @param {number} requestId 0 for an update
      * @param {Client | null} client null for every client
      */
+    /** the chunk updates' version so far (the last one sent: a WorldChange from now is in the next ones) */
+    get version() {
+        return this.#version;
+    }
+
     sendChunk(chunkPos, requestId, client) {
         const start = performance.now();
         const key = pos3ToKey(chunkPos.x, chunkPos.y, chunkPos.z);
@@ -512,8 +517,9 @@ class WorldSaver {
         this.#last = this.#last.catch(() => 0).then(async () => {
             if (!chunkDataLoader.hasChanges && entities === null)
                 return 0;
-            // none lost mid-fall: put down where they are
+            // none lost mid-fall: put down where they are (the clients told)
             world.falling.landAll();
+            sendWorldChanges();
             const chunks = chunkDataLoader.saveChanged();
             try {
                 await store.putChunks(worldId, chunks, entities?.save() ?? null);
@@ -593,11 +599,23 @@ function simulate() {
     const before = ticker.tick;
     ticker.advance((now - lastStep) / 1000, tick);
     lastStep = now;
-    // the entities first: a block that started falling is on the page (falling) before the chunk without it (a frame
-    // between the two messages would show neither)
+    // the falling blocks' changes before the chunk updates that have them (their version: the one before these)
+    sendWorldChanges();
     if (ticker.tick !== before)
         sendEntities();
     world.sendChanged(now);
+}
+
+/** the falling blocks' changes since the last time (WorldChange: the page shows each block and falling one at once) */
+function sendWorldChanges() {
+    const changes = world.falling.takeChanges();
+    if (changes.length === 0)
+        return;
+    for (const client of world.clients.values()) {
+        const data = new Float64Array(changes.length * WORLD_CHANGE_FLOATS);
+        changes.forEach((c, k) => data.set([c.start ? 1 : 0, c.id, c.x, c.y, c.z, c.old, c.value, c.block], k * WORLD_CHANGE_FLOATS));
+        WorldChange.toMessage(new WorldChange(data, ticker.tick, world.version)).post(client.connection.port);
+    }
 }
 setInterval(simulate, 1000 / Settings.simulation.tickRate);
 
