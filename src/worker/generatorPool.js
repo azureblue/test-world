@@ -80,7 +80,7 @@ export class GeneratorPool {
         return w.port !== null && w.busy + w.queue.length < IN_FLIGHT + QUEUED;
     }
 
-    /** each worker's state (a stall's report: worldWorker.js): connected, requests it has, waiting for it */
+    /** each worker's state (a stall's report: worldServer.js): connected, requests it has, waiting for it */
     describe() {
         return this.#workers.map((w, i) => `generator${i}: ${w.port === null ? "not connected" : "connected"}, busy ${w.busy}, queued ${w.queue.length}`).join("; ") +
             `; ${this.#pending.size} pending`;

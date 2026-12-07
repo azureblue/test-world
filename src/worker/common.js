@@ -311,6 +311,58 @@ export class ChunkResponse extends WorkerMessage {
 }
 
 /**
+ * A chunk from the world server (worker/worldServer.js) to a client worker (worker/clientWorker.js): a ChunkResponse
+ * without the mesh (the client worker meshes it: its data has its 1 block border from the neighbours, its light the
+ * border's too).
+ */
+export class ServerChunk extends WorkerMessage {
+
+    static get type() {
+        return "server_chunk";
+    }
+
+    /**
+     * @param {Vec3} chunkPos
+     * @param {ChunkData} chunkData
+     * @param {number} requestId the ChunkRequest's, 0 for an update
+     * @param {number} version
+     * @param {number} editAck
+     * @param {Uint8Array | null} light
+     * @param {boolean} dark
+     */
+    constructor(chunkPos, chunkData, requestId, version, editAck, light = null, dark = false) {
+        super();
+        this.chunkPos = chunkPos;
+        this.chunkData = chunkData;
+        this.requestId = requestId;
+        this.version = version;
+        this.editAck = editAck;
+        this.light = light;
+        this.dark = dark;
+    }
+
+    static toMessage(chunk) {
+        const tChunkData = CHUNK_DATA_TRANSFER.transfer(chunk.chunkData);
+        const light = chunk.light;
+        return new MessageTransportData(ServerChunk.type, {
+            chunkPos: chunk.chunkPos, chunkData: tChunkData.data, requestId: chunk.requestId, version: chunk.version,
+            editAck: chunk.editAck, light, dark: chunk.dark
+        }, [...tChunkData.transferList, ...(light === null ? [] : [light.buffer])]);
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {ServerChunk}
+     */
+    static from(message) {
+        checkType(this, message);
+        const data = message.data;
+        return new ServerChunk(toVec3(data.chunkPos), CHUNK_DATA_TRANSFER.createFrom(data.chunkData), data.requestId, data.version, data.editAck,
+            data.light ?? null, data.dark ?? false);
+    }
+}
+
+/**
  * The chunk the camera is in and the load range. The world worker processes pending requests nearest to this chunk
  * first and drops pending requests out of the range, by the same rule the requester uses to drop chunks that are
  * not loaded yet, so no cancel message is needed for them.

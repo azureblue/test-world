@@ -1,7 +1,7 @@
 # Water flow
 
 Status: done: water levels, source and flowing water like Minecraft's (`src/world/waterFlow.js`, run by the world
-worker `src/worker/worldWorker.js`, `Settings.water.flow`). Further ideas under Next.
+worker `src/worker/worldServer.js`, `Settings.water.flow`). Further ideas under Next.
 
 ## Done: water levels in the block data
 

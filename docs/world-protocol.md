@@ -1,19 +1,23 @@
 # World protocol
 
-How the client (the main thread) and the world worker (`src/worker/worldWorker.js`) talk. The world worker owns
-the world: block data with every edit, the simulation (flowing water) and the meshes. The client keeps a copy of the
-chunks around the camera for drawing, raycasts and physics, and predicts its own edits until the worker confirms
-them. The worker plays the role a server would have in multiplayer; over a network, the same messages would travel
-over a socket.
+How the client (the main thread) and the world talk. The world is the world server (`src/worker/worldServer.js`): block
+data with every edit, the light, the simulation (flowing water, animals, falling blocks), the save. Between them is the
+page's client worker (`src/worker/clientWorker.js`, docs/proposals/multiplayer.md): to the page it's the world (the
+messages below), the server's chunks (`ServerChunk`: blocks with their border, light, no mesh) meshed there and sent on
+as `ChunkResponse`, everything else passed through both ways. The client keeps a copy of the chunks around the camera
+for drawing, raycasts and physics, and predicts its own edits until the server confirms them. In single player the
+server is a worker of the client worker's; over a network, the same messages would travel over a socket.
 
 Code: `src/worker/common.js` (messages), `src/world/worldClient.js` (client side), `src/world/chunkManager.js` and
-`src/world/chunkEditor.js` (what the client does with the messages), `src/worker/worldWorker.js` (worker side).
+`src/world/chunkEditor.js` (what the client does with the messages), `src/worker/clientWorker.js` (meshing, passing
+on), `src/worker/worldServer.js` (the world).
 
 ## Connection
 
-`WorldClient` starts `worker/worldWorker.js` with the page's URL parameters (so `Settings` overrides apply on both
-sides) and connects to the `"world"` endpoint with the handshake in `src/worker/worker.js`. Each client gets its own
-`MessagePort`. Messages are `{type, data}`; chunk data and mesh buffers are transferred, not copied.
+`WorldClient` starts `worker/clientWorker.js` with the page's URL parameters (so `Settings` overrides apply on every
+side), which starts `worker/worldServer.js` with them; each connects to the other's `"world"` endpoint with the
+handshake in `src/worker/worker.js` (the client worker to the server once per page connection). Each client gets its
+own `MessagePort`. Messages are `{type, data}`; chunk data and mesh buffers are transferred, not copied.
 
 ## Messages
 

@@ -7,7 +7,7 @@ Status: proposed, partly done. Done so far:
   (not used yet, ready for the coordinator);
 - scheduling: request ids, nearest chunk first, out-of-range requests dropped
   (see [Chunk loading scheduler](#chunk-loading-scheduler-done));
-- the world worker (`src/worker/worldWorker.js`, formerly the chunk loader) owns the world: block data with all
+- the world worker (`src/worker/worldServer.js`, formerly the chunk loader) owns the world: block data with all
   edits, the simulation (flowing water), chunk updates after changes; the main thread predicts its own edits
   (see [Block edits](#block-edits-done));
 - generating in a pool of generator workers (see [Generator pool](#generator-pool-done)); the light and the meshes
@@ -34,7 +34,7 @@ All three designs touch commit `96ca241 new worker system` (2026-03-31).
 Each worker generated its chunk plus up to 26 neighbours (for the border data) and meshed it, with its own
 block cache, so neighbour chunks were generated again and again by different workers.
 
-**B: coordinator (started, never finished).** `worldWorker.js` with a shared block cache, asking
+**B: coordinator (started, never finished).** `worldServer.js` with a shared block cache, asking
 `generatorWorker.js` for missing chunks and `mesherWorker.js` for meshes. This is the intended architecture,
 but it was written against an older handshake (`WorkerReadyResponse`, `ConnectionPortRequest`,
 `ConnectionPortResponse`). Those classes were replaced by the current protocol and the three workers were never
@@ -216,7 +216,7 @@ Not done yet:
 1. ~~Fix the protocol issues; port the generator and mesher workers.~~ Done.
 2. ~~Scheduler: request ids, nearest first, drop out-of-range requests.~~ Done.
 3. ~~Move the chunk loader logic and its scheduler into a world worker that keeps the main thread API the same
-   (camera position in, meshes out), still single threaded inside.~~ Done: `worldWorker.js`, which also owns edits
+   (camera position in, meshes out), still single threaded inside.~~ Done: `worldServer.js`, which also owns edits
    and the simulation.
 4. ~~Use generator workers (N) behind the scheduler, with a limit on requests in progress per worker.~~ Done: the
    [generator pool](#generator-pool-done). Next: the light and the meshing in workers too (see
@@ -242,7 +242,7 @@ worker it held up everything else there: the simulation, the animals (jerking), 
   the pool for them (`ColumnTopsRequest`, to the column's worker: cheap there once the column's known) and the sky
   tops take them (`SkyTops.giveSolidTops`) instead of working the column out again on its own thread (it did, for
   every column the light reached).
-- **The scheduler** (`ChunkLoadScheduler` in `worldWorker.js`): a chunk is loaded once it and its 26 neighbours (its
+- **The scheduler** (`ChunkLoadScheduler` in `worldServer.js`): a chunk is loaded once it and its 26 neighbours (its
   border, its light) are at hand (`ChunkDataLoader.isReady`: cached or saved) and the tops of the 9 columns around it
   (`SkyTops.hasSolidTops`); what's missing of either is asked for (`requestChunk`, `requestColumn`). Each step loads the nearest ready one
   and asks the pool for what the 16 nearest waiting ones miss, where it has room (nearest first); with none

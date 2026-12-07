@@ -42,7 +42,7 @@ the cell's water is flowing, or a source). An octant its shape fills has 0.
   `setBlock` stay as they are, `getWater` / `setWater` (or the plane passed along with a block) for shaped blocks'
   cells. The extended data (the meshers' input with its 1-block border) copies the plane's border too
   (`updateAdjChunkData` and friends).
-- **Edits and the worker** (`src/worker/worldWorker.js`, `world.js`): an edit of a shaped block's cell carries its
+- **Edits and the worker** (`src/worker/worldServer.js`, `world.js`): an edit of a shaped block's cell carries its
   water word; chunk responses carry the plane when there is one. The main thread doesn't need it (collision and the
   ray cast use octants only), so it can stay in the world worker unless something on the main thread draws water.
 - **The water flow** (`src/world/waterFlow.js`): a shaped cell's state is its levels; `#flowingState` computes them by

@@ -24,7 +24,7 @@ same where it was played, without keeping old versions of the code in the reposi
 
 ## Where things are now
 
-- The world worker owns the world (`src/worker/worldWorker.js`): `ChunkDataLoader` (`src/chunk/chunk.js`) generates
+- The world worker owns the world (`src/worker/worldServer.js`): `ChunkDataLoader` (`src/chunk/chunk.js`) generates
   chunks on demand, keeps a cache of the last ~800, and keeps every edit (`#edits`, chunk key → cell → block value),
   applied again on top of each new generation of the chunk. The flowing water's changes are edits too.
 - The generator is chosen by name and seed (`Settings.world.generator`, `Settings.world.seed`, from the URL), made

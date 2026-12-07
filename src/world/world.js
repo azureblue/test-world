@@ -11,7 +11,7 @@ import { ChunkManager } from "./chunkManager.js";
 
 /**
  * The world as the rest of the game sees it: blocks to read and change, raycasts, the chunks to draw. It's the
- * client's copy: the world worker (worker/worldWorker.js) owns the world and runs the simulation (flowing water);
+ * client's copy: the world worker (worker/worldServer.js) owns the world and runs the simulation (flowing water);
  * chunks come from it through {@link ChunkManager}, the client's edits go to it through {@link ChunkEditor}, which
  * predicts them until the worker's chunk messages include them.
  *

@@ -7,7 +7,7 @@ import { pos3ToKey } from "./chunkEntry.js";
 
 /**
  * What the water flow needs from the world, chunk space coordinates (iz is the height). The world worker's world
- * implements it (worker/worldWorker.js); a server's world could too.
+ * implements it (worker/worldServer.js); a server's world could too.
  * @typedef {object} BlockAccess
  * @property {(ix: number, iy: number, iz: number) => number} blockAt
  * @property {(ix: number, iy: number, iz: number, value: number) => boolean} setBlock

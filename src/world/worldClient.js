@@ -9,7 +9,8 @@ import { ChunkEntry } from "./chunkEntry.js";
 const logger = new Logger("WorldClient");
 
 /**
- * The main thread's side of the world worker (worker/worldWorker.js), which owns the world: chunk requests and their
+ * The main thread's side of the world: its client worker (worker/clientWorker.js: the world server, worker/worldServer.js,
+ * behind it, which owns the world; the client worker meshes its chunks): chunk requests and their
  * ids, cancels, edits and the load center go out, chunk responses and updates come in. Messages posted before the
  * worker is connected are sent in order once it is.
  */
@@ -38,13 +39,14 @@ export class WorldClient {
     constructor(onChunk) {
         // the settings changed from their defaults (URL parameters, overrideSettings), so the worker has the same
         const params = settingsParams();
-        params.set("workerId", "world0");
+        params.set("workerId", "client0");
+        // the client worker (its world server behind it: docs/proposals/multiplayer.md)
         this.#workerClient = new WorkerClient(
-            new Worker(Resources.relativeToRoot(`./worker/worldWorker.js?${params}`), { type: "module" }),
+            new Worker(Resources.relativeToRoot(`./worker/clientWorker.js?${params}`), { type: "module" }),
             logger
         );
         this.#workerClient.connect("world").then((messagePort) => {
-            logger.info(() => "connected to world worker");
+            logger.info(() => "connected to the client worker");
             this.#port = messagePort;
             this.#port.onmessage = (message) => {
                 if (WorldSaved.isType(message.data))

@@ -10,7 +10,7 @@ sheep: it wanders, and sometimes eats grass (the grass block under it turns to d
 
 ## Where they run: the world worker
 
-The world worker owns the world (`worker/worldWorker.js`): the blocks with every edit, the water's simulation on its
+The world worker owns the world (`worker/worldServer.js`): the blocks with every edit, the water's simulation on its
 ticker. Entities run there too, on the same ticks: they read the authoritative blocks, change them (eating grass) like
 any edit, and later, with other players, every client sees the same animals. The main thread only draws them.
 

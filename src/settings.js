@@ -22,7 +22,7 @@ export const Settings = {
         generator: "climate",
         // the world's seed (an integer): every generator and scenario takes it; a saved world has its own
         seed: 1,
-        // the world worker meshes with the fast, unoptimized mesher
+        // the client worker (worker/clientWorker.js) meshes with the fast, unoptimized mesher
         fastMesher: false,
         // in chunks; chunks are loaded and drawn within this distance
         renderDistance: 8,

@@ -123,7 +123,7 @@ store its result.
 The meshers need only the face table: everything else (solid, liquid, x-quads, the height) is in the block value's
 bits. Instead of the `constexpr BLOCKS_TEXTURES`, the table is written into wasm memory once after instantiation (an
 exported `set_block_textures(ptr, count)`, or a fixed region before the input), in every place a mesher is created:
-`worker/mesherWorker.js`, `worker/worldWorker.js`, `world/chunkEditor.js`. The lookup is by a run-time block id
+`worker/mesherWorker.js`, `worker/worldServer.js`, `world/chunkEditor.js`. The lookup is by a run-time block id
 either way, so it costs the same. `BLOCK_WATER` and `WATER_TEXTURE` in `blocks.hpp` go: water is recognised by the
 liquid bit, its texture comes from the table.
 

@@ -3,7 +3,6 @@ import { ChunkExtDataFactory } from "../chunk/extChunk.js";
 import { ChunkGeneratorFactory } from "../gen/registry.js";
 import { Vec3 } from "../geom.js";
 import { Logger } from "../logging.js";
-import { UIntExtWasmMesher } from "../mesh/uIntWasmMesher.js";
 import { Settings } from "../settings.js";
 import { Ticker } from "../ticker.js";
 import { perfDiff } from "../utils.js";
@@ -18,13 +17,15 @@ import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
 import { GeneratorPool } from "./generatorPool.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, PlayerBox, StartPoint, WORLD_CHANGE_FLOATS, WorldChange, WorldSave, WorldSaved } from "./common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, EntityUpdate, PlayerBox, ServerChunk, StartPoint, WORLD_CHANGE_FLOATS, WorldChange, WorldSave, WorldSaved } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
-// The world worker owns the world: the block data (generated, with every edit applied), the simulation (flowing
-// water) and the meshes. Clients (the main thread now, players over the network later) request chunks, send their
-// edits and get chunk responses and updates; their own copy of the world only predicts their edits until an update
-// confirms them. Settings come from the same URL parameters as the page's (World passes them on).
+// The world server owns the world (docs/proposals/multiplayer.md): the block data (generated, with every edit
+// applied), the light, the simulation (flowing water, animals, falling blocks, random ticks) and the save. Its clients
+// (a client worker per player: worker/clientWorker.js, which meshes the chunks for its page) request chunks, send their
+// edits and get the chunks (ServerChunk: blocks with their border and light, no mesh) and updates; a page's own copy
+// of the world only predicts its edits until an update confirms them. In single player it's a worker of the client
+// worker's. Settings come from the same URL parameters as the page's (passed on).
 //
 // A saved world (Settings.world.id) is read from its database first: its record gives the generator and the seed,
 // its saved chunks are taken instead of generated; the chunks that change are saved whole when the page asks
@@ -32,7 +33,7 @@ import { WorkerConnection, WorkerServer } from "./worker.js";
 
 const workerId = new URL(self.location.href).searchParams.get("workerId");
 
-const logger = new Logger("world worker " + workerId);
+const logger = new Logger("world server " + workerId);
 
 const worldId = Settings.world.id;
 const store = worldId === "" ? null : await WorldStore.open();
@@ -48,8 +49,6 @@ const generator = await ChunkGeneratorFactory.createForName(worldInfo?.generator
     worldInfo?.seed ?? Settings.world.seed);
 
 const chunkDataLoader = new ChunkDataLoader(generator, new ChunkExtDataFactory(), savedChunks);
-const meshOptions = { cutout: Settings.render.cutoutLeaves, cutoutBuried: Settings.render.cutoutBuriedLeaves };
-const mesher = await (Settings.world.fastMesher ? UIntExtWasmMesher.createFastMesher(meshOptions) : UIntExtWasmMesher.createMesher(meshOptions));
 const skyTops = new SkyTops(chunkDataLoader, generator);
 // the saved chunks' highest blocks that stop the sky light, above the generator's tops where something was built: the
 // sky light's scan of their columns starts there
@@ -245,11 +244,11 @@ class WorldState {
         for (const target of targets) {
             const chunkData = chunkDataLoader.loadChunk(chunkPos);
             const light = lighting?.compute(chunkPos) ?? null;
-            const meshData = mesher.createMesh(chunkPos, chunkData, light);
-            // the light's own copy: the lighting's buffer is reused, the message's is transferred
-            const response = new ChunkResponse(chunkPos, chunkData, meshData, requestId, ++this.#version, target.editAck, light?.slice() ?? null,
+            // no mesh: the client worker meshes it (its data with its border, its light); the light's own copy (the
+            // lighting's buffer is reused, the message's is transferred)
+            const chunk = new ServerChunk(chunkPos, chunkData, requestId, ++this.#version, target.editAck, light?.slice() ?? null,
                 light === null && (lighting?.dark ?? false));
-            ChunkResponse.toMessage(response).post(target.connection.port);
+            ServerChunk.toMessage(chunk).post(target.connection.port);
         }
         logger.debug(() => `sent chunk (${chunkPos.x}, ${chunkPos.y}, ${chunkPos.z}) ${requestId === 0 ? "update" : "response"} in ${perfDiff(start)} ms`);
     }

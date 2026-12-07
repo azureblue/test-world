@@ -1,6 +1,6 @@
 # Multiplayer: a second player in the same world
 
-Status: proposed.
+Status: step 1 done (the world server and a client worker, in single player).
 
 ## Goal
 
@@ -25,7 +25,7 @@ no accounts, no cheating protection, a handful of players.
 
 ## Where things are now
 
-- **One authoritative world, already a server.** The world worker (`worker/worldWorker.js`) owns the blocks, the
+- **One authoritative world, already a server.** The world worker (now `worker/worldServer.js`) owns the blocks, the
   light, the water, the animals, the falling blocks and the save; the page (`world/worldClient.js`) talks to it only by
   messages (`worker/common.js`): `ChunkRequest`, `ChunkCancel`, `ChunkLoadCenter`, `BlockEdit`, `PlayerBox`,
   `WorldSave`, `StartPoint` from the page; `ChunkResponse`, `EntityUpdate`, `WorldChange`, `WorldSaved`, `StartPoint`
@@ -96,7 +96,7 @@ thousand a few MB: nothing on a LAN). Later, maybe, over the internet.
 
 ### 4. The world worker in Node (the server)
 
-The same `worldWorker.js` run by Node: a small entry (`server/server.js`) listens for WebSockets on a port, makes a
+The same `worldServer.js` run by Node: a small entry (`server/server.js`) listens for WebSockets on a port, makes a
 `Client` per connection; `worker_threads` instead of browser workers for the generators; the save in files instead of
 IndexedDB (a `WorldStore` with the same methods: `loadChunks`, `putChunks`, `loadAnimals`); the wasm read from disk. The
 host starts it (`node server/server.js --world <id> --port 8800`) and plays too, connecting to `localhost`.
@@ -150,3 +150,14 @@ position per player (by name).
 - The server sending meshes anyway on a LAN (no meshing on the client, much more data): measure both.
 - How often the players' states go out (the entities' 30 a second, ENTITY_GROUPS: fine on a LAN).
 - Players hitting each other, chat, a player list: later.
+
+## Done (step 1)
+
+- **The split:** `worker/worldWorker.js` is `worker/worldServer.js` (the world, no meshing: it sends `ServerChunk`,
+  a chunk's blocks with their border and its light); `worker/clientWorker.js` is new: the page's `WorldClient` starts
+  it, it starts the server (its worker, the same settings), connects to it once per page connection, meshes the
+  server's chunks (the meshers moved there) into `ChunkResponse`, passes everything else through both ways (the
+  page's messages kept until its connection to the server is up). The page unchanged but for the worker it starts.
+- Checked in a browser: chunks requested by the page come back meshed by the client worker, with their light; the
+  start point answered through both.
+
