@@ -31,7 +31,17 @@ export class WorldStore {
             if (!db.objectStoreNames.contains("animals"))
                 db.createObjectStore("animals");
         };
-        return new WorldStore(await done(request));
+        // a page or worker with an older version's connection open: this one waits until it's closed (below), said so
+        request.onblocked = () => console.warn(`the world database is open at an older version elsewhere (another tab, a page ` +
+            `not reloaded since the game was updated): waiting for it to close; reload or close it`);
+        const db = await done(request);
+        // a newer version opening it (the game updated, another tab reloaded): this connection out of its way, so it
+        // isn't stuck waiting; this page's saving stops working until it's reloaded too
+        db.onversionchange = () => {
+            db.close();
+            console.warn("the world database was upgraded by a newer version of the game: reload this page to keep saving");
+        };
+        return new WorldStore(db);
     }
 
     /**
