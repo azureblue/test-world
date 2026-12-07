@@ -122,3 +122,33 @@ numbers in `Settings.entities`.
 - Leads and pens: a fenced herd should stay; nothing to do (they're saved where they are), but the respawn rule
   shouldn't refill a pen the player emptied (it doesn't: it needs a used spot with no animals within 32 blocks; a pen
   far from any spot never respawns).
+
+## Done
+
+- **Freezing by column** (`Entities`): the simulated columns are those within `Settings.entities.simulationDistance`
+  chunks (4, at most `world.renderDistance`) of the load center, worked out once a second; the animals in other
+  columns are taken out of the simulation into a map by column (`Animal.freeze`: the brain back to idle, the body
+  stopped), and put back when their column is simulated again and their ground and room are loaded (all of a
+  column's, or none yet). No despawning (`despawnRadius` gone); `count` caps the simulated ones.
+- **The border**: `Senses.ground` sees a column that isn't simulated as unloaded (no spot, no step there), and after
+  each tick (moves and pushes) one outside is put back where it was (`Animal.stepBack`).
+- **Age only while simulated** (Minecraft's way).
+- **Drawn while frozen**: the snapshot sends the frozen ones within the render distance, standing still.
+- Tests (`entities.test.mjs`): frozen far away, standing still, not ageing, sent within the render distance and not
+  beyond, the same ones back; with one column simulated a herd pushed by a player never leaves it (it does without
+  the border).
+- **Herd spots used once** (step 2): a spot's herd spawns the first time the player comes within `spawnRadius` of it
+  in a simulated column (and something stood there: else tried again), then the spot is used (`Herd.used`); the
+  animals are animals like any after that. **The slow respawn** (`Settings.entities.respawn`: every 20 s, while fewer
+  than 8 are simulated, a 1 in 10 chance): a small herd (2 and a young one at most) at a used spot in a simulated
+  column with no animal within 32 blocks, farther than 24 from the player.
+- **The store** (step 3): `animals` in the IndexedDB (`DB_VERSION` 2), by `[world id, cx, cy]`: `Entities.save()` gives
+  a record per column with animals or used spots (`{version, herds, animals: [{kind, look, x, y, z, yaw, age}]}`, the
+  look by its texture's name) and the columns saved before that have neither now (deleted); written in the chunks'
+  transaction on every save (`WorldStore.putChunks`). At load (`loadAnimals`, `Entities.load`) they're frozen, put back
+  as their columns are simulated; the used spots kept for columns not asked about yet. A kind or look that's no more,
+  or a record of a newer version, left out with a warning. Deleting a world deletes its animals.
+- Tests: spots used once; the respawn (not in sight, at a used spot, not again with animals near); the round trip
+  (the same animals in look, place, facing; ages as saved, running only near; the used spots not spawning again; a
+  renamed look left out, warned; an emptied column deleted). The store checked in a real IndexedDB (headless Chrome):
+  written with the chunks, read back, a column deleted, a world's records with the world.

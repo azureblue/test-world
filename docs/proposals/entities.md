@@ -206,10 +206,10 @@ evenly over the grass.
   second, while there are fewer than `Settings.entities.count` animals, it picks a random spot within
   `spawnRadius` that has no herd alive and puts its herd there: `size` sheep on grass blocks with room above, within
   3 blocks of it (the spot's ground checked as it is now, edits included: no grass there, nothing spawns). A spot's
-  herd is alive while any of its sheep is; one farther than `despawnRadius` is removed, so a spot left behind gets its
-  herd again when the player comes back.
-- **Not saved:** a herd moved away or eaten (later) comes back at its spot. With saving (their chunk's), the spots
-  would be used once, at generation, as Minecraft does.
+  herd is alive while any of its sheep is. Animals are simulated only in the chunk columns within
+  `simulationDistance` chunks of the player and frozen beyond (saving-animals.md, step 1): kept where they are, so a
+  spot left behind has its herd as it was when the player comes back.
+- **Saved** (saving-animals.md): per chunk column with the chunks; each spot spawns its herd once, then a slow respawn.
 
 ## Later
 

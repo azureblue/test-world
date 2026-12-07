@@ -441,8 +441,9 @@ const pool = generatorWorkers === 0 ? null : (() => {
 })();
 
 /**
- * Writes the chunks changed since the last save, one save at a time (a save asked for while one is being written
- * waits for it, then writes what changed meanwhile). Chunks that couldn't be written are written by the next save.
+ * Writes the chunks changed since the last save and the animals (docs/proposals/saving-animals.md: every column's, in
+ * the same transaction), one save at a time (a save asked for while one is being written waits for it, then writes
+ * what changed meanwhile). Chunks that couldn't be written are written by the next save.
  */
 class WorldSaver {
     /** @type {Promise<number>} the save being written, resolves to the chunks written */
@@ -451,11 +452,11 @@ class WorldSaver {
     /** @returns {Promise<number>} the chunks written */
     save() {
         this.#last = this.#last.catch(() => 0).then(async () => {
-            if (!chunkDataLoader.hasChanges)
+            if (!chunkDataLoader.hasChanges && entities === null)
                 return 0;
             const chunks = chunkDataLoader.saveChanged();
             try {
-                await store.putChunks(worldId, chunks);
+                await store.putChunks(worldId, chunks, entities?.save() ?? null);
             } catch (err) {
                 chunkDataLoader.markChanged(chunks.map(c => c.position));
                 throw err;
@@ -474,6 +475,9 @@ if (saver !== null && Settings.world.saveInterval > 0)
 // slow changes at the surface (grass spreading) and the animals (docs/proposals/entities.md)
 const randomTicks = Settings.world.randomTicks.enabled ? new RandomTicks(world, skyTops, Settings.world.randomTicks) : null;
 const entities = Settings.entities.enabled ? new Entities(world, skyTops, generator) : null;
+// the saved ones (docs/proposals/saving-animals.md), frozen until their columns are simulated
+if (entities !== null && store !== null)
+    entities.load(await store.loadAnimals(worldId), (message) => logger.warn(() => message));
 /** the entity updates sent (the group's turn), the ones since there were none (sendEntities) */
 let entitiesSent = 0;
 let entitiesQuiet = Infinity;
@@ -501,7 +505,8 @@ function tick() {
 function sendEntities() {
     if (entities === null)
         return;
-    entitiesQuiet = entities.size > 0 ? 0 : entitiesQuiet + 1;
+    // the frozen ones too (sent standing still)
+    entitiesQuiet = entities.size + entities.frozenCount > 0 ? 0 : entitiesQuiet + 1;
     if (entitiesQuiet > ENTITY_GONE_AFTER)
         return;
     const group = entitiesSent++ % ENTITY_GROUPS;

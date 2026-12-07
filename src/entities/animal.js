@@ -37,6 +37,9 @@ export class Animal {
     #right = { x: 0, y: -1, z: 0 };
     /** what it ran into since the last tick (bumped) */
     #bumpedInto = null;
+    /** where it was before its tick (entities.js: put back if it's moved out of the simulated columns) */
+    lastX = 0;
+    lastY = 0;
 
     /**
      * @param {number} id
@@ -100,8 +103,24 @@ export class Animal {
         this.#bumpedInto = other;
     }
 
+    /** frozen (its chunk column out of the simulated ones: entities.js): stopped, idle (its head up) when it's on again */
+    freeze() {
+        this.brain.rest();
+        this.headDown = false;
+        this.body.vx = this.body.vy = this.body.vz = 0;
+    }
+
+    /** put back where it was before its tick (it moved into a column not simulated), stopped there */
+    stepBack() {
+        this.body.x = this.lastX;
+        this.body.y = this.lastY;
+        this.body.vx = this.body.vy = 0;
+    }
+
     /** @param {number} tickTime seconds */
     tick(tickTime) {
+        this.lastX = this.body.x;
+        this.lastY = this.body.y;
         this.age += tickTime;
         const input = this.input;
         input.forward = 0;

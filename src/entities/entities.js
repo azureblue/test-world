@@ -3,7 +3,7 @@ import { CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK, NO_TOP } from "../chunk/chunk.js";
 import { Settings } from "../settings.js";
 import { EntityGrid, separate } from "./entityGrid.js";
 import { Animal } from "./animal.js";
-import { KINDS } from "./kinds.js";
+import { ENTITY_LOOKS, KINDS } from "./kinds.js";
 
 const GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
 
@@ -35,39 +35,78 @@ function matchingLook(from, look, to) {
     return to.looks[from.looks.indexOf(look)] ?? to.looks[0];
 }
 
+/** a chunk column's key (Entities' frozen ones, herds): its coordinates in one number */
+function columnKey(cx, cy) {
+    return (cx + 0x8000) * 0x10000 + (cy + 0x8000);
+}
+
+/** a chunk column by its key (columnKey) */
+function columnOf(key) {
+    return { cx: Math.floor(key / 0x10000) - 0x8000, cy: key % 0x10000 - 0x8000 };
+}
+
+/** the version of the saved animals' records (Entities.save); one saved by a newer version is left out */
+const ANIMALS_VERSION = 1;
+
 /**
- * A herd spot (the generator's: gen/herds.js) and how many of its herd are alive (none: it can spawn again).
- * @typedef {{spot: import("../gen/herds.js").HerdSpot, alive: number}} Herd
+ * A chunk column's saved animals (save/worldStore.js "animals"): the herd spots used (indices in the generator's spots
+ * of the column), the animals in it (kind and look by name: the kind, the look's texture; feet, yaw, age).
+ * @typedef {{version: number, herds: number[], animals: Array<{kind: string, look: string, x: number, y: number,
+ *     z: number, yaw: number, age: number}>}} AnimalsRecord
  */
 
 /**
- * The world worker's entities (docs/proposals/entities.md): the animals, ticked with the world, kept around the load
- * center (up to Settings.entities.count, a herd at a time at the generator's herd spots within spawnRadius, on grass:
- * its kind's grown ones and young ones, one look for the herd; removed beyond despawnRadius); a young one grows up
- * (its kind's growsInto, after its growUp seconds: the same animal, grown); after moving, the ones overlapping (each
- * other, a player) pushed apart. Each can ask who's near (nearest).
+ * A herd spot (the generator's: gen/herds.js) and whether it's been used (its herd spawned: once, then they're animals
+ * like any, wherever they go; docs/proposals/saving-animals.md).
+ * @typedef {{spot: import("../gen/herds.js").HerdSpot, used: boolean}} Herd
+ */
+
+/**
+ * The world worker's entities (docs/proposals/entities.md): the animals, ticked with the world in the chunk columns
+ * near the load center (simulated: within Settings.entities.simulationDistance chunks, at most the render distance),
+ * frozen beyond (docs/proposals/saving-animals.md: taken out, kept by the column they're in, standing still, idle; put
+ * back when it's simulated again and their ground loaded); none walks out of the simulated columns. A herd at a time
+ * at the generator's herd spots within spawnRadius, on grass, while fewer than Settings.entities.count are simulated:
+ * its kind's grown ones and young ones, one look for the herd. A young one grows up (its kind's growsInto, after its
+ * growUp seconds simulated: the same animal, grown); after moving, the ones overlapping (each other, a player) pushed
+ * apart. Each can ask who's near (nearest: the simulated ones).
  */
 export class Entities {
-    /** @type {Map<number, Animal>} */
+    /** the simulated ones by id
+     * @type {Map<number, Animal>} */
     #all = new Map();
+    /** the frozen ones by the chunk column they're in (its key: columnKey)
+     * @type {Map<number, Array<Animal>>} */
+    #frozen = new Map();
+    /** the simulated columns: within #reach chunks of this one (Chebyshev) */
+    #centerCx = 0;
+    #centerCy = 0;
+    #reach = -1;
     #nextId = 1;
     #world;
     #skyTops;
     #generator;
-    /** chunk column key -> its herds (the generator's spots), for the columns near the center
-     * @type {Map<string, Array<Herd>>} */
+    /** chunk column key (columnKey) -> its herds (the generator's spots), for the columns asked about
+     * @type {Map<number, Array<Herd>>} */
     #herds = new Map();
-    /** entity id -> the herd it came with
-     * @type {Map<number, Herd>} */
-    #herdOf = new Map();
+    /** the saved used herd spots (load: their indices) of the columns not asked about yet (then in #herds)
+     * @type {Map<number, number[]>} */
+    #usedSaved = new Map();
+    /** the columns with a saved record (load, save): one left with no animals and no used spots is deleted */
+    #savedColumns = new Set();
     /** seconds to the next look at the count */
     #spawnIn = 0;
+    /** seconds (housekeeping rounds, one a second) to the next chance of a respawn */
+    #respawnIn = 0;
     #grid = new EntityGrid();
     /** the grid's boxes: the entities, then the players' (kept, their fields set every tick)
      * @type {Array<import("./entityGrid.js").Pushable>} */
     #boxes = [];
     /** @type {Array<import("./entityGrid.js").Pushable>} */
     #playerBoxes = [];
+    /** the ones a snapshot sends (kept)
+     * @type {Array<Animal>} */
+    #sent = [];
 
     /**
      * @param {import("../player.js").World & {setBlock: (ix: number, iy: number, iz: number, value: number) => boolean}} world
@@ -81,8 +120,22 @@ export class Entities {
         this.#generator = generator;
     }
 
+    /** the simulated ones */
     get size() {
         return this.#all.size;
+    }
+
+    /** the frozen ones */
+    get frozenCount() {
+        let n = 0;
+        for (const animals of this.#frozen.values())
+            n += animals.length;
+        return n;
+    }
+
+    /** whether the chunk column of a block column is simulated (its animals ticked; one can walk into it) */
+    simulated(x, y) {
+        return Math.max(Math.abs((x >> CHUNK_SIZE_BIT_LEN) - this.#centerCx), Math.abs((y >> CHUNK_SIZE_BIT_LEN) - this.#centerCy)) <= this.#reach;
     }
 
     /**
@@ -96,17 +149,61 @@ export class Entities {
         this.#spawnIn -= tickTime;
         if (this.#spawnIn <= 0) {
             this.#spawnIn = 1;
-            for (const [id, e] of this.#all)
-                if (Math.hypot(e.x - center.x, e.y - center.y, e.z - center.z) > s.despawnRadius)
-                    this.#remove(id);
-            this.#dropFarHerds(center, s.despawnRadius);
+            this.#centerCx = Math.floor(center.x) >> CHUNK_SIZE_BIT_LEN;
+            this.#centerCy = Math.floor(center.y) >> CHUNK_SIZE_BIT_LEN;
+            this.#reach = Math.min(s.simulationDistance, Settings.world.renderDistance);
+            this.#freezeFar();
+            this.#thawNear();
             if (this.#all.size < s.count)
                 this.#spawnHerd(center, s.spawnRadius);
+            this.#respawnIn -= 1;
+            if (this.#respawnIn <= 0) {
+                this.#respawnIn = s.respawn.interval;
+                this.#respawn(center);
+            }
         }
         for (const e of this.#all.values())
             e.tick(tickTime);
         this.#growUp();
         this.#bump(players, tickTime);
+        // none out of the simulated columns (walked or pushed: back where it was)
+        for (const e of this.#all.values())
+            if (!this.simulated(Math.floor(e.x), Math.floor(e.y)))
+                e.stepBack();
+    }
+
+    /** the simulated ones in columns no longer simulated frozen, kept by their column */
+    #freezeFar() {
+        for (const [id, e] of this.#all) {
+            const x = Math.floor(e.x), y = Math.floor(e.y);
+            if (this.simulated(x, y))
+                continue;
+            this.#all.delete(id);
+            e.freeze();
+            const key = columnKey(x >> CHUNK_SIZE_BIT_LEN, y >> CHUNK_SIZE_BIT_LEN);
+            const animals = this.#frozen.get(key);
+            if (animals === undefined)
+                this.#frozen.set(key, [e]);
+            else
+                animals.push(e);
+        }
+    }
+
+    /** the frozen ones in simulated columns back, a column's when all of their ground and room is loaded (else none
+     * of them yet: they'd fall) */
+    #thawNear() {
+        const world = this.#world;
+        for (const [key, animals] of this.#frozen) {
+            const e0 = animals[0];
+            if (!this.simulated(Math.floor(e0.x), Math.floor(e0.y)))
+                continue;
+            if (!animals.every(e => world.isLoaded(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z) - 1)
+                && world.isLoaded(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z + e.height))))
+                continue;
+            this.#frozen.delete(key);
+            for (const e of animals)
+                this.#all.set(e.id, e);
+        }
     }
 
     /**
@@ -175,39 +272,85 @@ export class Entities {
         }
     };
 
-    #remove(id) {
-        this.#all.delete(id);
-        const herd = this.#herdOf.get(id);
-        if (herd !== undefined) {
-            herd.alive--;
-            this.#herdOf.delete(id);
-        }
-    }
-
     /** the herds of a chunk column (asked of the generator once, kept while near) */
     #herdsIn(cx, cy) {
-        const key = `${cx},${cy}`;
+        const key = columnKey(cx, cy);
         let herds = this.#herds.get(key);
         if (herds === undefined) {
-            herds = this.#generator.herds(cx, cy).map(spot => ({ spot, alive: 0 }));
+            const used = this.#usedSaved.get(key) ?? [];
+            this.#usedSaved.delete(key);
+            herds = this.#generator.herds(cx, cy).map((spot, i) => ({ spot, used: used.includes(i) }));
             this.#herds.set(key, herds);
         }
         return herds;
     }
 
-    /** the herds of chunk columns far from the center forgotten, but not while any of a column's herds is alive (asked
-     * again, it'd spawn twice) */
-    #dropFarHerds(center, radius) {
-        const ccx = Math.floor(center.x) >> CHUNK_SIZE_BIT_LEN, ccy = Math.floor(center.y) >> CHUNK_SIZE_BIT_LEN;
-        const far = (radius >> CHUNK_SIZE_BIT_LEN) + 2;
-        for (const [key, herds] of this.#herds) {
-            const [cx, cy] = key.split(",").map(Number);
-            if (Math.max(Math.abs(cx - ccx), Math.abs(cy - ccy)) > far && herds.every(h => h.alive === 0))
-                this.#herds.delete(key);
+    /**
+     * The saved state (docs/proposals/saving-animals.md, save/worldStore.js "animals"): per chunk column with animals
+     * (the ones in it, simulated or frozen) or used herd spots a record; the columns saved before that have neither now
+     * (gone: their records to delete). Kinds and looks by name (the kind, the look's texture), so new ones don't shift
+     * them.
+     * @returns {{put: Array<{cx: number, cy: number, record: AnimalsRecord}>, gone: Array<{cx: number, cy: number}>}}
+     */
+    save() {
+        /** @type {Map<number, AnimalsRecord>} */
+        const records = new Map();
+        const recordOf = (key) => {
+            let record = records.get(key);
+            if (record === undefined)
+                records.set(key, record = { version: ANIMALS_VERSION, herds: [], animals: [] });
+            return record;
+        };
+        const saved = (e) => ({ kind: e.type.name, look: ENTITY_LOOKS[e.kind].texture, x: e.x, y: e.y, z: e.z, yaw: e.yaw, age: e.age });
+        for (const e of this.#all.values())
+            recordOf(columnKey(Math.floor(e.x) >> CHUNK_SIZE_BIT_LEN, Math.floor(e.y) >> CHUNK_SIZE_BIT_LEN)).animals.push(saved(e));
+        for (const [key, animals] of this.#frozen)
+            recordOf(key).animals.push(...animals.map(saved));
+        for (const [key, herds] of this.#herds)
+            herds.forEach((h, i) => { if (h.used) recordOf(key).herds.push(i); });
+        for (const [key, used] of this.#usedSaved)
+            recordOf(key).herds.push(...used);
+        const put = [...records].map(([key, record]) => ({ ...columnOf(key), record }));
+        const gone = [...this.#savedColumns].filter(key => !records.has(key)).map(columnOf);
+        this.#savedColumns = new Set(records.keys());
+        return { put, gone };
+    }
+
+    /**
+     * The saved animals and used herd spots (save), before the first tick: the animals frozen (put back as their columns
+     * are simulated). An animal of a kind or look that's no more is left out (warned of), as one of a newer version.
+     * @param {Array<{cx: number, cy: number, record: AnimalsRecord}>} records
+     * @param {(message: string) => void} warn
+     */
+    load(records, warn) {
+        for (const { cx, cy, record } of records) {
+            if (record.version > ANIMALS_VERSION) {
+                warn(`chunk column ${cx},${cy}: animals saved by a newer version (${record.version}), left out`);
+                continue;
+            }
+            const key = columnKey(cx, cy);
+            this.#savedColumns.add(key);
+            if (record.herds.length > 0)
+                this.#usedSaved.set(key, [...record.herds]);
+            const animals = [];
+            for (const a of record.animals) {
+                const kind = KINDS[a.kind], look = ENTITY_LOOKS.findIndex(l => l.kind === a.kind && l.texture === a.look);
+                if (kind === undefined || look < 0 || !kind.looks.includes(look)) {
+                    warn(`a saved ${a.kind} (${a.look}) isn't an animal any more, left out`);
+                    continue;
+                }
+                const e = new Animal(this.#nextId++, kind, this.#world, a.x, a.y, a.z, look, this);
+                e.yaw = a.yaw;
+                e.age = a.age;
+                animals.push(e);
+            }
+            if (animals.length > 0)
+                this.#frozen.set(key, animals);
         }
     }
 
-    /** a herd at a random spot within radius of the center with none of its herd alive: its size on grass around it */
+    /** a herd at a random spot not used yet within radius of the center, in a simulated column: its herd on grass
+     * around it, the spot used (once one stands there; none could: tried again later) */
     #spawnHerd(center, radius) {
         const candidates = [];
         const x0 = Math.floor(center.x - radius) >> CHUNK_SIZE_BIT_LEN, x1 = Math.floor(center.x + radius) >> CHUNK_SIZE_BIT_LEN;
@@ -215,28 +358,71 @@ export class Entities {
         for (let cy = y0; cy <= y1; cy++)
             for (let cx = x0; cx <= x1; cx++)
                 for (const herd of this.#herdsIn(cx, cy))
-                    if (herd.alive === 0 && Math.hypot(herd.spot.x + 0.5 - center.x, herd.spot.y + 0.5 - center.y) <= radius)
+                    if (!herd.used && Math.hypot(herd.spot.x + 0.5 - center.x, herd.spot.y + 0.5 - center.y) <= radius &&
+                        this.simulated(herd.spot.x, herd.spot.y))
                         candidates.push(herd);
         if (candidates.length === 0)
             return;
         const herd = candidates[Math.floor(Math.random() * candidates.length)];
-        const { spot } = herd, kind = KINDS[spot.kind], young = kind.young === undefined ? null : KINDS[kind.young];
-        // one look for the herd (a cow's colours)
+        herd.used = this.#placeHerd(herd.spot, herd.spot.size, herd.spot.young ?? 0, center.z - radius) > 0;
+    }
+
+    /**
+     * Now and then (Settings.entities.respawn: every interval seconds, while fewer than below are simulated, with a
+     * chance) a small herd again at a used spot in a simulated column with no animal within clear blocks, out of the
+     * player's sight (farther than hidden blocks from the center): a world emptied doesn't stay empty
+     * (docs/proposals/saving-animals.md, a slow respawn).
+     */
+    #respawn(center) {
+        const r = Settings.entities.respawn;
+        if (this.#all.size >= r.below || Math.random() >= r.chance)
+            return;
+        const candidates = [];
+        for (const herds of this.#herds.values())
+            for (const herd of herds) {
+                const { x, y } = herd.spot;
+                if (herd.used && this.simulated(x, y) && Math.hypot(x + 0.5 - center.x, y + 0.5 - center.y) > r.hidden && !this.#anyWithin(x + 0.5, y + 0.5, r.clear))
+                    candidates.push(herd);
+            }
+        if (candidates.length === 0)
+            return;
+        const { spot } = candidates[Math.floor(Math.random() * candidates.length)];
+        this.#placeHerd(spot, Math.min(spot.size, 2), Math.min(spot.young ?? 0, 1), center.z - Settings.entities.spawnRadius);
+    }
+
+    /** whether a simulated animal is within reach (blocks, on the ground) of a point */
+    #anyWithin(x, y, reach) {
+        for (const e of this.#all.values())
+            if ((e.x - x) ** 2 + (e.y - y) ** 2 <= reach * reach)
+                return true;
+        return false;
+    }
+
+    /**
+     * A herd at a spot: size of its kind and young of its young kind (if it has one), on grass blocks of simulated
+     * columns within HERD_SPREAD of it, one look for them (a cow's colours: its calves' matching).
+     * @param {import("../gen/herds.js").HerdSpot} spot
+     * @param {number} downTo how far down the columns' tops are looked for
+     * @returns {number} how many were placed
+     */
+    #placeHerd(spot, size, youngCount, downTo) {
+        const kind = KINDS[spot.kind], young = kind.young === undefined ? null : KINDS[kind.young];
         const look = kind.looks[Math.floor(Math.random() * kind.looks.length)];
-        const total = spot.size + (young === null ? 0 : spot.young ?? 0);
-        for (let tries = total * 6; tries > 0 && herd.alive < total; tries--) {
+        const total = size + (young === null ? 0 : youngCount);
+        let placed = 0;
+        for (let tries = total * 6; tries > 0 && placed < total; tries--) {
             const x = spot.x + Math.floor(Math.random() * (2 * HERD_SPREAD + 1)) - HERD_SPREAD;
             const y = spot.y + Math.floor(Math.random() * (2 * HERD_SPREAD + 1)) - HERD_SPREAD;
-            const z = this.#grassAt(x, y, center.z - radius);
+            const z = this.simulated(x, y) ? this.#grassAt(x, y, downTo) : null;
             if (z === null)
                 continue;
-            const id = this.#nextId++, grown = herd.alive < spot.size;
+            const id = this.#nextId++, grown = placed < size;
             const animal = grown ? new Animal(id, kind, this.#world, x + 0.5, y + 0.5, z, look, this)
                 : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, matchingLook(kind, look, young), this);
             this.#all.set(id, animal);
-            this.#herdOf.set(id, herd);
-            herd.alive++;
+            placed++;
         }
+        return placed;
     }
 
     /**
@@ -260,19 +446,30 @@ export class Entities {
 
     /**
      * The state of a group of them (ENTITY_GROUPS: the ones with id % ENTITY_GROUPS === group) for the clients:
-     * ENTITY_FLOATS each (doubles: positions far from the origin keep their precision).
+     * ENTITY_FLOATS each (doubles: positions far from the origin keep their precision). The simulated ones and the
+     * frozen ones within the render distance (standing still).
      * @param {number} [group] none: all of them
      * @returns {Float64Array}
      */
     snapshot(group = -1) {
-        let count = 0;
-        for (const id of this.#all.keys())
-            count += group < 0 || id % ENTITY_GROUPS === group ? 1 : 0;
-        const out = new Float64Array(count * ENTITY_FLOATS);
-        let o = 0;
-        for (const e of this.#all.values()) {
-            if (group >= 0 && e.id % ENTITY_GROUPS !== group)
+        const sent = this.#sent;
+        sent.length = 0;
+        for (const e of this.#all.values())
+            if (group < 0 || e.id % ENTITY_GROUPS === group)
+                sent.push(e);
+        const far = Settings.world.renderDistance;
+        for (const animals of this.#frozen.values()) {
+            const e0 = animals[0];
+            if (Math.max(Math.abs((Math.floor(e0.x) >> CHUNK_SIZE_BIT_LEN) - this.#centerCx),
+                Math.abs((Math.floor(e0.y) >> CHUNK_SIZE_BIT_LEN) - this.#centerCy)) > far)
                 continue;
+            for (const e of animals)
+                if (group < 0 || e.id % ENTITY_GROUPS === group)
+                    sent.push(e);
+        }
+        const out = new Float64Array(sent.length * ENTITY_FLOATS);
+        let o = 0;
+        for (const e of sent) {
             out[o++] = e.id;
             out[o++] = e.kind;
             out[o++] = e.x;

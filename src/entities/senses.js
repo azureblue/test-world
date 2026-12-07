@@ -50,7 +50,8 @@ export class Senses {
     ground(px, py, feet) {
         const world = this.#world;
         const ix = Math.floor(px), iy = Math.floor(py), quarter = (Math.floor(px * 2) & 1) | (Math.floor(py * 2) & 1) << 1;
-        if (!world.isLoaded(ix, iy, feet))
+        // a column not simulated (entities.js) as one not loaded: nowhere to step
+        if (!world.isLoaded(ix, iy, feet) || this.#animal.others?.simulated(ix, iy) === false)
             return null;
         for (let z = feet + 1; z >= feet - 3; z--) {
             const block = world.blockAt(ix, iy, z), octants = blockOctants(block);

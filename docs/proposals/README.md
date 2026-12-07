@@ -12,7 +12,7 @@ Each file describes the problem, the proposed design and a suggested order of wo
 | [Block models and orientations](block-models.md) | turned cubes (trunks along x, y), models of boxes in sixteenths with their own mesh and pass, light from models: the torch, fences (connecting parts, every wood, exact collision boxes), doors (two cells high, a hinge) done |
 | [Block state: properties in the block value](block-state.md) | done: the value's bits rearranged (one state field), properties (`state` in blocks.json), the fence gate |
 | [Entities: animals, the sheep first](entities.md) | in progress: the sheep in the world worker (the player's body, a brain, eating grass), grass growing back (random ticks), drawing |
-| [Saving animals](saving-animals.md) | proposed: saved per chunk column, simulated near the player and frozen beyond, herd spots used once, a slow respawn |
+| [Saving animals](saving-animals.md) | done: simulated near the player and frozen beyond, herd spots used once, a slow respawn, saved per chunk column with the chunks |
 | [Day and night: the sun, the moon, the stars](day-night.md) | done: the time of day (sky.dayLength), one twilight band, the light as three sources added up, the moon on the sun's path, stars, each sky part switchable |
 | [Water depth: how deep the water looks](water-depth.md) | done: the light dims, the surface's colour by the depth below, seeing into it (MSAA) |
 | [Water Fresnel: real face normals](water-fresnel.md) | proposed; now the sides follow the top |

@@ -11,6 +11,8 @@ export class Brain {
     #current;
     #priority = 0;
     #data = {};
+    /** the one it rests with (rest) */
+    #idle;
 
     /**
      * @param {import("./animal.js").Animal} animal
@@ -20,7 +22,15 @@ export class Brain {
     constructor(animal, behaviours, first) {
         this.#animal = animal;
         this.#behaviours = behaviours;
-        this.#current = first;
+        this.#current = this.#idle = first;
+        this.#data = { left: 1 };
+    }
+
+    /** the running behaviour ended, the first one (idle) started, as when it was made */
+    rest() {
+        this.#current.end?.(this.#animal, this.#data);
+        this.#current = this.#idle;
+        this.#priority = 0;
         this.#data = { left: 1 };
     }
 

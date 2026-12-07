@@ -1,12 +1,14 @@
 import { WorldInfo } from "./worldInfo.js";
 
 const DB_NAME = "test-world";
-const DB_VERSION = 1;
+// 2: the "animals" store
+const DB_VERSION = 2;
 
 /**
- * The saved worlds, in the browser's IndexedDB (works in the page and in workers). Two stores: "worlds", the records
- * (WorldInfo) by id; "chunks", the saved chunks (save/chunkCodec.js) by [world id, cx, cy, cz]. The page writes the
- * records, the world worker the chunks.
+ * The saved worlds, in the browser's IndexedDB (works in the page and in workers). Three stores: "worlds", the records
+ * (WorldInfo) by id; "chunks", the saved chunks (save/chunkCodec.js) by [world id, cx, cy, cz]; "animals", per chunk
+ * column its animals and used herd spots (entities/entities.js AnimalsRecord) by [world id, cx, cy]. The page writes the
+ * records, the world worker the chunks and the animals.
  */
 export class WorldStore {
     /** @type {IDBDatabase} */
@@ -26,6 +28,8 @@ export class WorldStore {
                 db.createObjectStore("worlds", { keyPath: "id" });
             if (!db.objectStoreNames.contains("chunks"))
                 db.createObjectStore("chunks");
+            if (!db.objectStoreNames.contains("animals"))
+                db.createObjectStore("animals");
         };
         return new WorldStore(await done(request));
     }
@@ -64,11 +68,12 @@ export class WorldStore {
         await committed(transaction);
     }
 
-    /** a world and all its chunks */
+    /** a world and all its chunks and animals */
     async deleteWorld(id) {
-        const transaction = this.#db.transaction(["worlds", "chunks"], "readwrite");
+        const transaction = this.#db.transaction(["worlds", "chunks", "animals"], "readwrite");
         transaction.objectStore("worlds").delete(id);
         transaction.objectStore("chunks").delete(chunkRange(id));
+        transaction.objectStore("animals").delete(chunkRange(id));
         await committed(transaction);
     }
 
@@ -86,15 +91,35 @@ export class WorldStore {
     }
 
     /**
-     * Writes chunks of a world, all or none.
+     * A world's saved animals, by chunk column.
+     * @param {string} worldId
+     * @returns {Promise<Array<{cx: number, cy: number, record: import("../entities/entities.js").AnimalsRecord}>>}
+     */
+    async loadAnimals(worldId) {
+        const store = this.#db.transaction("animals").objectStore("animals");
+        const [keys, values] = await Promise.all([done(store.getAllKeys(chunkRange(worldId))), done(store.getAll(chunkRange(worldId)))]);
+        return keys.map((key, i) => ({ cx: key[1], cy: key[2], record: values[i] }));
+    }
+
+    /**
+     * Writes chunks of a world and its animals' columns (Entities.save: put, gone deleted), all or none: blocks and
+     * animals saved together.
      * @param {string} worldId
      * @param {Array<{position: {x: number, y: number, z: number}, saved: import("./chunkCodec.js").SavedChunk}>} chunks
+     * @param {ReturnType<import("../entities/entities.js").Entities["save"]> | null} [animals]
      */
-    async putChunks(worldId, chunks) {
-        const transaction = this.#db.transaction("chunks", "readwrite");
+    async putChunks(worldId, chunks, animals = null) {
+        const transaction = this.#db.transaction(["chunks", "animals"], "readwrite");
         const store = transaction.objectStore("chunks");
         for (const { position, saved } of chunks)
             store.put(saved, [worldId, position.x, position.y, position.z]);
+        if (animals !== null) {
+            const animalStore = transaction.objectStore("animals");
+            for (const { cx, cy, record } of animals.put)
+                animalStore.put(record, [worldId, cx, cy]);
+            for (const { cx, cy } of animals.gone)
+                animalStore.delete([worldId, cx, cy]);
+        }
         await committed(transaction);
     }
 }
