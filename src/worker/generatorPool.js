@@ -80,6 +80,17 @@ export class GeneratorPool {
         return w.port !== null && w.busy + w.queue.length < IN_FLIGHT + QUEUED;
     }
 
+    /** each worker's state (a stall's report: worldWorker.js): connected, requests it has, waiting for it */
+    describe() {
+        return this.#workers.map((w, i) => `generator${i}: ${w.port === null ? "not connected" : "connected"}, busy ${w.busy}, queued ${w.queue.length}`).join("; ") +
+            `; ${this.#pending.size} pending`;
+    }
+
+    /** the worker index a chunk column goes to (a stall's report) */
+    workerIndex(cx, cy) {
+        return this.#workers.indexOf(this.#workerFor(cx, cy));
+    }
+
     /** whether a chunk (its posToKey3) or a column ("cx,cy") is being worked out, or waits for its worker */
     isPending(key) {
         return this.#pending.has(key);

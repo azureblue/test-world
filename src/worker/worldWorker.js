@@ -251,6 +251,9 @@ if (Settings.water.flow.enabled) {
     world.water = new WaterFlow(world, Math.max(1, Math.round(flow.interval * Settings.simulation.tickRate)), flow.maxUpdatesPerTick);
 }
 
+/** waiting for the pool, the scheduler looks again after this long (ms) even if it's not woken */
+const RECHECK_MS = 250;
+
 /**
  * Requests are not processed when they arrive. They wait in `pending`, and one chunk is loaded per step, nearest to
  * the latest load center first; requests out of the load range are dropped in the same pass. Between steps the worker
@@ -317,8 +320,16 @@ class ChunkLoadScheduler {
         this.#stepScheduled = false;
         simulate();
         const next = pool === null ? this.#takeNearest() : this.#takeReady();
-        if (next === undefined)
-            return; // waiting for the pool: it wakes the scheduler
+        if (next === undefined) {
+            // waiting for the pool: it wakes the scheduler; and a look again in a while, as what's missing may come
+            // without it (generated here, read by the simulation or another chunk's light: nothing wakes it then)
+            clearTimeout(this.#recheck);
+            this.#recheck = setTimeout(() => this.#scheduleStep(), RECHECK_MS);
+            this.#watchStall();
+            return;
+        }
+        this.#lastLoaded = performance.now();
+        this.#stallReported = false;
         if (next !== null) {
             try {
                 world.sendChunk(next.request.chunkPos, next.request.requestId, next.client);
@@ -328,6 +339,48 @@ class ChunkLoadScheduler {
             }
         }
         this.#scheduleStep();
+    }
+
+    /** the look again while waiting (#step) */
+    #recheck = 0;
+    /** when a chunk was last taken to load; whether the stall since was reported (#watchStall) */
+    #lastLoaded = performance.now();
+    #stallReported = false;
+    #stallTimer = 0;
+
+    /**
+     * Waiting for the pool with requests pending: if nothing's loaded for 3 s, reports once what the nearest waiting
+     * chunk misses and the pool's state (a stall: nothing comes back to wake the scheduler).
+     */
+    #watchStall() {
+        clearTimeout(this.#stallTimer);
+        this.#stallTimer = setTimeout(() => {
+            if (this.#stallReported || this.#pending.size === 0 || performance.now() - this.#lastLoaded < 3000)
+                return;
+            this.#stallReported = true;
+            const c = this.#center;
+            let nearest = null, best = Infinity;
+            for (const entry of this.#pending.values()) {
+                const p = entry.request.chunkPos, d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2;
+                if (d < best) { best = d; nearest = p; }
+            }
+            const missing = [];
+            for (let dz = -1; dz <= 1; dz++)
+                for (let dy = -1; dy <= 1; dy++)
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const n = new Vec3(nearest.x + dx, nearest.y + dy, nearest.z + dz), key = posToKey3(n.x, n.y, n.z);
+                        if (!chunkDataLoader.isReady(n))
+                            missing.push(`chunk ${key} (generator${pool.workerIndex(n.x, n.y)}: ${pool.isPending(key) ? "pending" : pool.hasRoom(n.x, n.y) ? "not asked" : "no room"})`);
+                    }
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const cx = nearest.x + dx, cy = nearest.y + dy, key = `${cx},${cy}`;
+                    if (!skyTops.hasSolidTops(cx, cy))
+                        missing.push(`tops ${key} (generator${pool.workerIndex(cx, cy)}: ${pool.isPending(key) ? "pending" : pool.hasRoom(cx, cy) ? "not asked" : "no room"})`);
+                }
+            logger.warn(() => `stalled ${((performance.now() - this.#lastLoaded) / 1000).toFixed(1)} s: ${this.#pending.size} requests, the nearest ` +
+                `(${nearest.x}, ${nearest.y}, ${nearest.z}) of center (${c.x}, ${c.y}, ${c.z}) misses ${missing.join(", ") || "nothing"}; ${pool.describe()}`);
+        }, 3200);
     }
 
     #takeNearest() {
