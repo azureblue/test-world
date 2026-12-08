@@ -2,7 +2,8 @@
 
 // Entities (render/entityRenderer.js, docs/proposals/entities.md): an instance per box of an animal's model, its 36
 // corners from gl_VertexID (6 faces of 2 triangles, no vertex buffer). a_m0..a_m2: the rows of its transform (the unit
-// cube to the world: its size, turn, place); a_box: its size in texels (W, L, H), the sky darkness at the animal (0..15,
+// cube to the world: its size, turn, place); a_box: the size its faces are laid out for in the texture (texels: W, L, H;
+// entityTexture.js textureSize: stretched over the box, whatever its size), the sky darkness at the animal (0..15,
 // smooth: World.smoothLightAt); a_uv: its unwrapped faces' corner in the texture (texels), the block light at the
 // animal (0..15, smooth).
 layout (location = 0) in vec4 a_m0;

@@ -4,6 +4,10 @@ import { Brain } from "./brain.js";
 import { Walk } from "./moves.js";
 import { headOf, Senses } from "./senses.js";
 
+/** radians its head turns down grazing (about its model's head hinge: the mouth near the grass, the head still joined
+ * to the body) */
+const GRAZING_TILT = 0.9;
+
 /**
  * An animal (docs/proposals/entities.md, the library), in the world worker: a body (the player's physics, with its
  * kind's sizes and speed: Settings.entities.<kind>) moved by a brain running its kind's behaviours, which see the world
@@ -130,7 +134,7 @@ export class Animal {
         this.#bumpedInto = null;
         this.brain.tick(tickTime);
         // the head: down grazing, up otherwise
-        const pitch = this.headDown ? -1.1 : 0;
+        const pitch = this.headDown ? -GRAZING_TILT : 0;
         this.headPitch += Math.max(-4 * tickTime, Math.min(4 * tickTime, pitch - this.headPitch));
         const c = Math.cos(this.yaw), s = Math.sin(this.yaw);
         this.#lookXY.x = this.#look.x = c;

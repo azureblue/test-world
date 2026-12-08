@@ -1,4 +1,4 @@
-import { ENTITY_TEXTURE_SIZE } from "../entities/entityTexture.js";
+import { ENTITY_TEXTURE_SIZE, textureSize } from "../entities/entityTexture.js";
 import { ENTITY_LOOKS } from "../entities/kinds.js";
 import { Program } from "../gl.js";
 import { Resources } from "../utils.js";
@@ -8,10 +8,12 @@ import { Resources } from "../utils.js";
 const INSTANCE_FLOATS = 19;
 /** each look's boxes as numbers (draw reads them every frame, no arrays made): per box its size (W, L, H), from, pivot
  * (sixteenths), how it turns (0 not, 1 the head, 2 a leg in phase 0, 3 a leg in phase 1), its texture corner (in the
- * texture of all the looks side by side: the look's own moved along by its place) */
-const BOX_FIELDS = 12;
+ * texture of all the looks side by side: the look's own moved along by its place), the size its faces are laid out for
+ * in the texture (textureSize) */
+const BOX_FIELDS = 15;
 const LOOK_BOXES = ENTITY_LOOKS.map((look, i) => Float64Array.from(look.model.flatMap(b => [...b.size, ...b.from,
-    ...(b.pivot ?? [0, 0, 0]), b.turn === "head" ? 1 : b.turn === "leg" ? 2 + (b.phase ?? 0) : 0, b.uv[0] + i * ENTITY_TEXTURE_SIZE, b.uv[1]])));
+    ...(b.pivot ?? [0, 0, 0]), b.turn === "head" ? 1 : b.turn === "leg" ? 2 + (b.phase ?? 0) : 0, b.uv[0] + i * ENTITY_TEXTURE_SIZE, b.uv[1],
+    ...textureSize(b)])));
 /** the texture of all the looks, side by side (texels) */
 const ATLAS_WIDTH = ENTITY_LOOKS.length * ENTITY_TEXTURE_SIZE;
 /** the entity texture's unit (0: the blocks, 1: the scene's depth, 2: the stars) */
@@ -137,9 +139,9 @@ export class EntityRenderer {
                 data[o + 9] = l * sa * k;
                 data[o + 10] = h * ca * k;
                 data[o + 11] = oz * k + e.z;
-                data[o + 12] = w;
-                data[o + 13] = l;
-                data[o + 14] = h;
+                data[o + 12] = BOXES[b + 12];
+                data[o + 13] = BOXES[b + 13];
+                data[o + 14] = BOXES[b + 14];
                 data[o + 15] = light.sky;
                 data[o + 16] = BOXES[b + 10];
                 data[o + 17] = BOXES[b + 11];

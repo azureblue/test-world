@@ -11,9 +11,20 @@ export const ENTITY_TEXTURE_SIZE = 64;
 /**
  * A box of a model: what part it is (a name: body, head, leg...), from, size in sixteenths (x width, y length, z height), its
  * unwrapped faces' corner in the texture, the point it turns about (sixteenths), which way it turns: "head" (pitched
- * down grazing), "leg" (swinging, in phase 0 or 1: diagonal pairs together), or none.
- * @typedef {{part: string, from: number[], size: number[], uv: number[], pivot?: number[], turn?: "head" | "leg", phase?: number}} EntityBox
+ * down grazing), "leg" (swinging, in phase 0 or 1: diagonal pairs together), or none; the size its faces are laid out
+ * for in the texture (texSize: whole texels; by default its size rounded up), stretched over the box (a size can be a
+ * fraction, a texel can't).
+ * @typedef {{part: string, from: number[], size: number[], uv: number[], texSize?: number[], pivot?: number[], turn?: "head" | "leg", phase?: number}} EntityBox
  */
+
+/**
+ * The size a box's faces are laid out for in its texture (texels): its texSize, or its size rounded up.
+ * @param {EntityBox} box
+ * @returns {number[]} W, L, H
+ */
+export function textureSize(box) {
+    return box.texSize ?? box.size.map(Math.ceil);
+}
 
 /**
  * The unwrapped faces of a box (entity.vert has the same): by face (up, down, right +x, front +y, left -x, back -y)

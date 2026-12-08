@@ -67,7 +67,7 @@
     </p>
     <div id="looks"></div>
     <script type="module">
-        import { boxFaces, ENTITY_TEXTURE_SIZE } from "../../entities/entityTexture.js";
+        import { boxFaces, ENTITY_TEXTURE_SIZE, textureSize } from "../../entities/entityTexture.js";
         import { ENTITY_LOOKS } from "../../entities/kinds.js";
 
         /** canvas pixels a texel */
@@ -86,8 +86,8 @@
                 if (seen.has(key))
                     continue;
                 seen.add(key);
-                boxFaces(box.size).forEach(([u, v, w, h], face) =>
-                    out.push({ part: box.part, face, x: box.uv[0] + u, y: box.uv[1] + v, w: Math.ceil(w), h: Math.ceil(h) }));
+                boxFaces(textureSize(box)).forEach(([u, v, w, h], face) =>
+                    out.push({ part: box.part, face, x: box.uv[0] + u, y: box.uv[1] + v, w, h }));
             }
             return out;
         }

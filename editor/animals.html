@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <link rel="icon" href="../favicon.png" type="image/png">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animal editor</title>
+    <style>
+        /* an animal's model seen from its right side (src/entities/*Model.js), its boxes editable live: the head tilted,
+           the legs swinging, the hinges and the head's joint shown; the boxes out as JS to paste back */
+        :root {
+            --bg: #1e2126;
+            --panel: #272b31;
+            --line: #3a4048;
+            --text: #d8dde3;
+            --dim: #8b949e;
+            --accent: #5aa0f0;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 16px;
+            font: 14px system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+        }
+
+        h1 {
+            font-size: 18px;
+            margin: 0 0 12px;
+        }
+
+        .top {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .main {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 16px;
+            align-items: flex-start;
+        }
+
+        canvas {
+            background: #9fc8f0;
+            border: 1px solid var(--line);
+            image-rendering: pixelated;
+            max-width: 100%;
+        }
+
+        table {
+            border-collapse: collapse;
+            background: var(--panel);
+        }
+
+        td,
+        th {
+            border: 1px solid var(--line);
+            padding: 2px 4px;
+            text-align: center;
+            font-weight: normal;
+        }
+
+        th {
+            color: var(--dim);
+        }
+
+        input[type=number] {
+            width: 52px;
+            background: var(--bg);
+            color: var(--text);
+            border: 1px solid var(--line);
+        }
+
+        tr.selected td {
+            background: #34404e;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 220px;
+            background: var(--panel);
+            color: var(--text);
+            border: 1px solid var(--line);
+            font: 12px ui-monospace, monospace;
+            margin-top: 12px;
+        }
+
+        .note {
+            color: var(--dim);
+            max-width: 760px;
+        }
+
+        .legend span {
+            margin-right: 12px;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Animal editor</h1>
+    <p class="note">The model seen from its right side (its +x faces, its front to the right), drawn from its boxes
+        (sixteenths of a block) and its texture. Change a box's numbers to see it at once; the head tilts about its
+        hinge as when grazing, the legs swing as when walking. Each box's texture is its face as the model lays it out
+        (its texSize, or its size rounded up), stretched to the box's size here, as the game does (the PNGs laid out
+        again for new sizes once they're settled). Copy the boxes below into the model's
+        file (src/entities/*Model.js); the head's tilt grazing is GRAZING_TILT in src/entities/animal.js.</p>
+    <div class="top">
+        <label>animal <select id="look"></select></label>
+        <label>head tilt <input type="range" id="tilt" min="0" max="1.6" step="0.01" value="0.9"> <span id="tiltValue"></span></label>
+        <label><input type="checkbox" id="graze"> grazing (head down and up)</label>
+        <label><input type="checkbox" id="walk"> walking (legs swinging)</label>
+        <label><input type="checkbox" id="texture" checked> texture</label>
+        <label>zoom <input type="range" id="zoom" min="8" max="32" step="1" value="18"></label>
+    </div>
+    <div class="legend note"><span>● red: a hinge</span><span>● yellow: the head's joint (its back bottom corner: inside the
+            body, no gap)</span><span>grey line: the body's front and top</span></div>
+    <div class="main">
+        <canvas id="view" width="720" height="560"></canvas>
+        <div>
+            <table id="boxes"></table>
+            <textarea id="out" spellcheck="false"></textarea>
+        </div>
+    </div>
+    <script type="module">
+        import { boxFaces, textureSize } from "../src/entities/entityTexture.js";
+        import { ENTITY_LOOKS } from "../src/entities/kinds.js";
+
+        const $ = (id) => document.getElementById(id);
+        const canvas = $("view"), g = canvas.getContext("2d");
+        // per look: its boxes (copies, edited here), its texture
+        const looks = ENTITY_LOOKS.map(look => ({ ...look, boxes: structuredClone(look.model), image: null }));
+        await Promise.all(looks.map(async look => {
+            const image = new Image();
+            image.src = `../src/images/entities/${look.texture}.png`;
+            await image.decode().catch(() => null);
+            look.image = image;
+        }));
+        looks.forEach((look, i) => $("look").add(new Option(`${look.kind} (${look.texture})`, i)));
+        // the looks of a kind share its boxes: edits to one show in the others
+        for (const look of looks)
+            look.boxes = looks.find(l => l.kind === look.kind).boxes;
+
+        let current = looks[0], selected = -1;
+
+        /** the boxes' table: a row a box, its from, size, hinge editable */
+        function table() {
+            const rows = ["<tr><th>part</th><th>from x</th><th>y</th><th>z</th><th>size x</th><th>y</th><th>z</th><th>hinge y</th><th>z</th><th>turns</th></tr>"];
+            current.boxes.forEach((b, i) => {
+                const n = (field, k) => `<td><input type="number" step="0.25" data-i="${i}" data-f="${field}" data-k="${k}" value="${b[field]?.[k] ?? ""}" ${b[field] ? "" : "disabled"}></td>`;
+                rows.push(`<tr data-i="${i}" class="${i === selected ? "selected" : ""}"><td>${b.part}</td>${n("from", 0)}${n("from", 1)}${n("from", 2)}` +
+                    `${n("size", 0)}${n("size", 1)}${n("size", 2)}${n("pivot", 1)}${n("pivot", 2)}<td>${b.turn ?? ""}${b.phase !== undefined ? " " + b.phase : ""}</td></tr>`);
+            });
+            $("boxes").innerHTML = rows.join("");
+        }
+        $("boxes").addEventListener("input", (e) => {
+            const t = e.target;
+            if (t.dataset.f === undefined || t.value === "")
+                return;
+            const b = current.boxes[+t.dataset.i], value = +t.value;
+            // a head's or a leg pair's hinge: the boxes turning together move their hinge together
+            if (t.dataset.f === "pivot" && b.turn === "head")
+                for (const o of current.boxes.filter(o => o.turn === "head"))
+                    o.pivot[+t.dataset.k] = value;
+            else
+                b[t.dataset.f][+t.dataset.k] = value;
+            if (t.dataset.f === "pivot")
+                table();
+            output();
+        });
+        $("boxes").addEventListener("click", (e) => {
+            const row = e.target.closest("tr[data-i]");
+            if (row === null)
+                return;
+            selected = +row.dataset.i === selected ? -1 : +row.dataset.i;
+            for (const r of $("boxes").querySelectorAll("tr[data-i]"))
+                r.classList.toggle("selected", +r.dataset.i === selected);
+        });
+
+        /** the boxes as the model file writes them */
+        function output() {
+            const num = (v) => String(Math.round(v * 1000) / 1000);
+            const list = (v) => `[${v.map(num).join(", ")}]`;
+            $("out").value = `// ${current.kind}\n[\n` + current.boxes.map(b => "    { " + [`part: "${b.part}"`, `from: ${list(b.from)}`, `size: ${list(b.size)}`,
+                `uv: ${list(b.uv)}`, ...(b.texSize ? [`texSize: ${list(b.texSize)}`] : []), ...(b.pivot ? [`pivot: ${list(b.pivot)}`] : []), ...(b.turn ? [`turn: "${b.turn}"`] : []),
+                ...(b.phase !== undefined ? [`phase: ${b.phase}`] : [])].join(", ") + " }").join(",\n") + "\n]";
+        }
+
+        /** a point (y, z) turned about (py, pz) by a (radians; the renderer's turn: down negative) */
+        const turn = (py, pz, y, z, a) => [py + (y - py) * Math.cos(a) - (z - pz) * Math.sin(a), pz + (y - py) * Math.sin(a) + (z - pz) * Math.cos(a)];
+
+        function draw(time) {
+            const s = +$("zoom").value, tilt = +$("tilt").value;
+            $("tiltValue").textContent = tilt.toFixed(2);
+            // the head: the slider's tilt, or down and up again (grazing); the legs: still or swinging (walking)
+            const head = $("graze").checked ? -tilt * (0.5 - 0.5 * Math.cos(time / 700)) : -tilt;
+            const swing = $("walk").checked ? Math.sin(time / 200) * 0.6 : 0;
+            g.setTransform(1, 0, 0, 1, 0, 0);
+            g.fillStyle = "#9fc8f0";
+            g.fillRect(0, 0, canvas.width, canvas.height);
+            // y (forward) to the right, z (up) up; the feet's middle at the ground, in the middle
+            const ox = canvas.width / 2, oy = canvas.height - 60;
+            const X = (y) => ox + y * s, Y = (z) => oy - z * s;
+            g.fillStyle = "#5c8f3c";
+            g.fillRect(0, oy, canvas.width, canvas.height - oy);
+            // the boxes, the far ones first (seen from +x: the larger x nearer)
+            const order = current.boxes.map((b, i) => i).sort((a, b) => (current.boxes[a].from[0] + current.boxes[a].size[0]) - (current.boxes[b].from[0] + current.boxes[b].size[0]));
+            for (const i of order) {
+                const b = current.boxes[i], [, l, h] = b.size, [fy, fz] = [b.from[1], b.from[2]];
+                const angle = b.turn === "head" ? head : b.turn === "leg" ? (b.phase === 1 ? -swing : swing) : 0;
+                const [py, pz] = b.pivot ? [b.pivot[1], b.pivot[2]] : [fy, fz];
+                g.save();
+                g.setTransform(1, 0, 0, 1, X(py), Y(pz));
+                g.rotate(-angle);
+                // the box's right face: y from fy, z from fz, relative to the hinge
+                const x0 = (fy - py) * s, y0 = -(fz + h - pz) * s, w = l * s, hh = h * s;
+                const far = b.from[0] + b.size[0] <= 0;
+                if ($("texture").checked && current.image?.naturalWidth) {
+                    // its right face's place in the texture as the model lays it out (textureSize, boxFaces: u along +y, v
+                    // down), stretched to the box as it's now (as the game does; a changed size doesn't read its
+                    // neighbours' texels)
+                    const original = current.model[i], [fu, fv, fw, fh] = boxFaces(textureSize(original))[2];
+                    g.imageSmoothingEnabled = false;
+                    g.drawImage(current.image, original.uv[0] + fu, original.uv[1] + fv, fw, fh, x0, y0, w, hh);
+                } else {
+                    g.fillStyle = b.turn === "head" ? "#c9a27a" : b.turn === "leg" ? "#8a6f55" : "#e6e1d8";
+                    g.fillRect(x0, y0, w, hh);
+                }
+                // the far side's boxes darker (behind)
+                if (far) {
+                    g.fillStyle = "rgba(0, 0, 0, 0.3)";
+                    g.fillRect(x0, y0, w, hh);
+                }
+                g.strokeStyle = i === selected ? "#ffd43b" : "rgba(0, 0, 0, 0.45)";
+                g.lineWidth = i === selected ? 3 : 1;
+                g.strokeRect(x0, y0, w, hh);
+                g.restore();
+            }
+            // the body's front and top; the hinges; the head's joint (its first box's back bottom corner)
+            const body = current.boxes.find(b => b.part === "body");
+            if (body) {
+                g.strokeStyle = "rgba(60, 60, 60, 0.8)";
+                g.setLineDash([6, 4]);
+                g.beginPath();
+                g.moveTo(X(body.from[1] + body.size[1]), Y(-2));
+                g.lineTo(X(body.from[1] + body.size[1]), Y(30));
+                g.moveTo(X(-30), Y(body.from[2] + body.size[2]));
+                g.lineTo(X(30), Y(body.from[2] + body.size[2]));
+                g.stroke();
+                g.setLineDash([]);
+            }
+            const dot = (y, z, color) => { g.fillStyle = color; g.beginPath(); g.arc(X(y), Y(z), 5, 0, Math.PI * 2); g.fill(); g.strokeStyle = "#000"; g.lineWidth = 1; g.stroke(); };
+            const seen = new Set();
+            for (const b of current.boxes)
+                if (b.pivot && !seen.has(b.pivot.join())) {
+                    seen.add(b.pivot.join());
+                    dot(b.pivot[1], b.pivot[2], "#ff4b4b");
+                }
+            const main = current.boxes.find(b => b.turn === "head");
+            if (main) {
+                const [jy, jz] = turn(main.pivot[1], main.pivot[2], main.from[1], main.from[2], head);
+                dot(jy, jz, "#ffd43b");
+            }
+            requestAnimationFrame(draw);
+        }
+
+        $("look").addEventListener("change", () => {
+            current = looks[+$("look").value];
+            selected = -1;
+            table();
+            output();
+        });
+        table();
+        output();
+        requestAnimationFrame(draw);
+    </script>
+</body>
+
+</html>
