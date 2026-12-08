@@ -123,9 +123,10 @@ export class Game {
         });
         this.#initInput(canvas);
         this.#restorePlayer();
-        // Esc releases the mouse (the browser does): the menu, the game paused
+        // Esc releases the mouse (the browser does): the menu, the game paused; not when the window lost its focus
+        // (alt-tab: the mouse released too): the game goes on, a click takes the mouse back (MouseInput)
         document.addEventListener("pointerlockchange", () => {
-            if (document.pointerLockElement === null && !this.#menu.visible && !this.#inventory.visible) {
+            if (document.pointerLockElement === null && document.hasFocus() && !this.#menu.visible && !this.#inventory.visible) {
                 this.paused = true;
                 this.#menu.show();
             }
@@ -340,7 +341,9 @@ export class Game {
         world.update();
         this.interaction.update(camPos, camera.direction);
         this.particles.update(frameTime, world);
-        if (dayCycle.advance(frameTime))
+        // the world's time (the world server's: going on while paused, as the world does); its own until it's told
+        const worldTime = world.worldTime(now);
+        if (dayCycle.advance(worldTime === null ? frameTime : worldTime - dayCycle.time))
             this.renderer.setDayCycle(dayCycle);
 
         const frameNumber = this.#fpsCounter.getCurrentFrame();

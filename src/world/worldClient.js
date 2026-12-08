@@ -2,7 +2,7 @@ import { Vec3 } from "../geom.js";
 import { Logger } from "../logging.js";
 import { settingsParams } from "../settings.js";
 import { Resources } from "../utils.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, PlayerBox, StartPoint, WorldChange, WorldSave, WorldSaved } from "../worker/common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, ChunkResponse, EntityUpdate, MessageTransportData, PlayerBox, StartPoint, WorldChange, WorldSave, WorldSaved, WorldTime } from "../worker/common.js";
 import { WorkerClient } from "../worker/worker.js";
 import { ChunkEntry } from "./chunkEntry.js";
 
@@ -32,6 +32,9 @@ export class WorldClient {
     /** gets the worker's changes shown in step with the entities (WorldChange: falling blocks)
      * @type {((change: WorldChange) => void) | null} */
     onWorldChange = null;
+    /** gets the world's time (WorldTime: seconds since the first noon)
+     * @type {((seconds: number) => void) | null} */
+    onWorldTime = null;
 
     /**
      * @param {(response: ChunkResponse) => void} onChunk
@@ -55,6 +58,8 @@ export class WorldClient {
                     this.#onStartPoint(StartPoint.from(message.data).point);
                 else if (WorldChange.isType(message.data))
                     this.onWorldChange?.(WorldChange.from(message.data));
+                else if (WorldTime.isType(message.data))
+                    this.onWorldTime?.(WorldTime.from(message.data).seconds);
                 else if (EntityUpdate.isType(message.data)) {
                     const update = EntityUpdate.from(message.data);
                     this.onEntities?.(update.entities, update.tick);

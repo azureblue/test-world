@@ -7,7 +7,8 @@ export class MouseInput {
         this.#movement = { x: 0, y: 0 };
 
         element.addEventListener("mousemove", (me) => {
-            if (this.pause)
+            // locking: not while it isn't (the window left: the mouse only moving over it)
+            if (this.pause || (pointerLocking && document.pointerLockElement !== element))
                 return;
             this.#movement.x += me.movementX;
             this.#movement.y += me.movementY;
@@ -15,7 +16,11 @@ export class MouseInput {
 
         if (pointerLocking) {
             element.addEventListener("mousedown", async (me) => {
-                element.requestPointerLock();
+                // not locked (the window left and back): the click only takes the mouse back
+                if (document.pointerLockElement !== element) {
+                    element.requestPointerLock();
+                    return;
+                }
                 if (this.#mouseDownHandler) {
                     this.#mouseDownHandler(me.button);
                 }
@@ -112,6 +117,12 @@ export class KeyboardInput {
             this.#keys[key] ??= { pressed: false, handler: null };
             this.#keys[key].handler = handler;
         }
+
+        // the window left (alt-tab): the keys held let go (their keyups go elsewhere)
+        window.addEventListener("blur", () => {
+            for (const key of Object.values(this.#keys))
+                key.pressed = false;
+        });
 
         // letters are tracked lower case: with Shift held "w" arrives as "W", and its keyup would otherwise be missed
         const keyOf = (ev) => ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;

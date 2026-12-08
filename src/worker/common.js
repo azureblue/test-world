@@ -850,6 +850,36 @@ export class WorldChange extends WorkerMessage {
 /** floats per change in a WorldChange */
 export const WORLD_CHANGE_FLOATS = 8;
 
+/**
+ * The world's time (the world server's: its ticks; seconds since the first noon, sun.js DayCycle), sent now and then:
+ * the page shows it, moved on by its own clock in between (paused, the world's time goes on as the world does).
+ */
+export class WorldTime extends WorkerMessage {
+
+    static get type() {
+        return "world_time";
+    }
+
+    /** @param {number} seconds */
+    constructor(seconds) {
+        super();
+        this.seconds = seconds;
+    }
+
+    static toMessage(time) {
+        return MessageTransportData.create(WorldTime.type, { seconds: time.seconds });
+    }
+
+    /**
+     * @param {MessageEvent} message
+     * @returns {WorldTime}
+     */
+    static from(message) {
+        checkType(this, message);
+        return new WorldTime(message.data.seconds);
+    }
+}
+
 export class PlayerBox extends WorkerMessage {
 
     static get type() {

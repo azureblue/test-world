@@ -41,6 +41,10 @@ export class World {
             this.entities.schedule(change.changes, change.tick);
         };
         this.entities.onChange = (c) => this.#editor.showChange(c);
+        this.#chunks.worldClient.onWorldTime = (seconds) => {
+            this.#worldTime = seconds;
+            this.#worldTimeAt = performance.now();
+        };
     }
 
     /** the number of chunks in the render range */
@@ -87,6 +91,19 @@ export class World {
             return;
         Object.assign(b, { x: player.x, y: player.y, z: player.z, width: player.width, height: player.height });
         this.#chunks.worldClient.setPlayer(b);
+    }
+
+    /** the world's time last told (WorldTime: the world server's), when it came; null: not told yet */
+    #worldTime = null;
+    #worldTimeAt = 0;
+
+    /**
+     * The world's time now: seconds since the first noon (sun.js DayCycle), the world server's moved on by the clock
+     * since it came; null before the first.
+     * @param {number} now performance.now()
+     */
+    worldTime(now) {
+        return this.#worldTime === null ? null : this.#worldTime + (now - this.#worldTimeAt) / 1000;
     }
 
     /**

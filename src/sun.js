@@ -131,6 +131,11 @@ export class DayCycle {
         this.set(Settings.sky.sunElevation, Settings.sky.sunAzimuth);
     }
 
+    /** seconds since the first noon */
+    get time() {
+        return this.#time;
+    }
+
     /** the time of day in hours, 0..24, noon 12 (the sun at its highest); with no day length always noon */
     get hours() {
         const length = Settings.sky.dayLength;

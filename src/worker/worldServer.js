@@ -17,7 +17,7 @@ import { WaterFlow } from "../world/waterFlow.js";
 import { SavedChunks } from "../save/savedChunks.js";
 import { WorldStore } from "../save/worldStore.js";
 import { GeneratorPool } from "./generatorPool.js";
-import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, EntityUpdate, PlayerBox, ServerChunk, StartPoint, WORLD_CHANGE_FLOATS, WorldChange, WorldSave, WorldSaved } from "./common.js";
+import { BlockEdit, ChunkCancel, ChunkLoadCenter, ChunkRequest, EntityUpdate, PlayerBox, ServerChunk, StartPoint, WORLD_CHANGE_FLOATS, WorldChange, WorldSave, WorldSaved, WorldTime } from "./common.js";
 import { WorkerConnection, WorkerServer } from "./worker.js";
 
 // The world server owns the world (docs/proposals/multiplayer.md): the block data (generated, with every edit
@@ -603,6 +603,15 @@ function simulate() {
     if (ticker.tick !== before)
         sendEntities();
     world.sendChanged(now);
+    // the world's time, once a second (the clients move it on themselves in between)
+    if (Math.floor(ticker.tick * ticker.tickTime) !== Math.floor(before * ticker.tickTime))
+        sendTime();
+}
+
+/** the world's time to every client (WorldTime: seconds since the first noon, by the ticks run) */
+function sendTime() {
+    for (const client of world.clients.values())
+        WorldTime.toMessage(new WorldTime(ticker.tick * ticker.tickTime)).post(client.connection.port);
 }
 
 /** the falling blocks' changes since the last time (WorldChange: the page shows each block and falling one at once) */
