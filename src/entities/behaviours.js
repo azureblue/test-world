@@ -120,8 +120,9 @@ export function stayNear(kind) {
             if (!o)
                 return false;
             d.other = o;
+            // steps (a block up or down) only to one on another level: else it keeps to its own, as the grown ones do
             const angle = Math.random() * Math.PI * 2, r = 1 + Math.random();
-            a.walk.start({ target: { x: o.x + Math.cos(angle) * r, y: o.y + Math.sin(angle) * r }, steps: true });
+            a.walk.start({ target: { x: o.x + Math.cos(angle) * r, y: o.y + Math.sin(angle) * r }, steps: Math.abs(o.z - a.z) > 0.55 });
         },
         tick(a, d, tickTime) {
             if (distance(a, d.other) < a.settings.near / 2)

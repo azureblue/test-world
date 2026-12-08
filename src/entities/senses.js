@@ -150,14 +150,15 @@ export class Senses {
 
     /**
      * A spot 2..7 blocks away it can walk to, the ground on the straight way there (every half block) looked at: no
-     * wall, drop of 2 or more or water on it; a step a block up or down on it only now and then (its kind's
-     * stepChance: then the walk takes its steps). Any way, or off a direction by from..to either side (away from it:
-     * 60°..180°, the default).
+     * wall, drop of 2 or more or water on it. A flat way if any of the ways tried is (it keeps to its level); only with
+     * a step on every one (a block up or down: hemmed in) one with a step, now and then (its kind's stepChance: then the
+     * walk takes its steps). Any way, or off a direction by from..to either side (away from it: 60°..180°, the default).
      * @param {number} [around] the yaw it's measured from
      * @returns {{target: {x: number, y: number}, steps: boolean} | null}
      */
     pickSpot(around = null, from = Math.PI / 3, to = Math.PI) {
         const a = this.#animal;
+        let stepped = null;
         for (let tries = 0; tries < 8; tries++) {
             const angle = around === null ? Math.random() * Math.PI * 2 :
                 around + (Math.random() < 0.5 ? -1 : 1) * (from + Math.random() * (to - from));
@@ -172,10 +173,12 @@ export class Senses {
                     height = top;
                 }
             }
-            if (ok && (!steps || Math.random() < a.settings.stepChance))
+            if (ok && !steps)
                 return { target: { x: a.x + c * d, y: a.y + s * d }, steps };
+            if (ok && stepped === null)
+                stepped = { target: { x: a.x + c * d, y: a.y + s * d }, steps };
         }
-        return null;
+        return stepped !== null && Math.random() < a.settings.stepChance ? stepped : null;
     }
 
     /** standing on a grass block or in a short grass plant */

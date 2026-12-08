@@ -36,6 +36,6 @@ export const ENTITY_STATES = ["idle", "wander", "eat"];
 export const KINDS = {
     sheep: { name: "sheep", model: SHEEP_BOXES, looks: [0], young: "lamb", behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] },
     lamb: { name: "lamb", model: LAMB_BOXES, looks: [1], growsInto: "sheep", behaviours: [getOutOfWater, stayNear("sheep"), wander, idle] },
-    cow: { name: "cow", model: COW_BOXES, looks: [2, 3], young: "calf", behaviours: [getOutOfWater, wander, graze({ eats: false }), idle] },
+    cow: { name: "cow", model: COW_BOXES, looks: [2, 3], young: "calf", behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] },
     calf: { name: "calf", model: CALF_BOXES, looks: [4, 5], growsInto: "cow", behaviours: [getOutOfWater, stayNear("cow"), wander, idle] }
 };

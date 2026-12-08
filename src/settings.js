@@ -214,14 +214,15 @@ export const Settings = {
         reappear: { interval: 20, below: 8, chance: 0.1, clear: 32, hidden: 24 },
         // each kind (entities/kinds.js): the body (as the player's: width, height, eyeHeight; walking speed, blocks per
         // second); grazing: the chance of starting to when it stops on grass, seconds head down; the chance it takes a
-        // step a block up or down it meets (else it turns away; never a wall or a bigger drop)
-        sheep: { width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2, stepChance: 0.25 },
+        // step a block up or down when every way it looked at has one (a flat way taken if there's any: it keeps to its
+        // level; never a wall or a bigger drop)
+        sheep: { width: 0.9, height: 1.3, eyeHeight: 1.1, speed: 1.2, eatChance: 0.3, eatTime: 2, stepChance: 0.1 },
         // a lamb: as near as this (blocks) to a grown sheep, walking to one when farther; grows into a sheep after growUp
         // seconds
-        lamb: { width: 0.6, height: 0.95, eyeHeight: 0.8, speed: 1.3, stepChance: 0.25, near: 4, growUp: 1800 },
-        cow: { width: 0.9, height: 1.4, eyeHeight: 1.25, speed: 1.0, eatChance: 0.35, eatTime: 3, stepChance: 0.2 },
+        lamb: { width: 0.6, height: 0.95, eyeHeight: 0.8, speed: 1.3, stepChance: 0.1, near: 4, growUp: 1800 },
+        cow: { width: 0.9, height: 1.4, eyeHeight: 1.25, speed: 1.0, eatChance: 0.35, eatTime: 3, stepChance: 0.1 },
         // a calf: as a lamb, near a grown cow
-        calf: { width: 0.6, height: 1.0, eyeHeight: 0.85, speed: 1.1, stepChance: 0.2, near: 4, growUp: 1800 }
+        calf: { width: 0.6, height: 1.0, eyeHeight: 0.85, speed: 1.1, stepChance: 0.1, near: 4, growUp: 1800 }
     },
 
     controls: {

@@ -112,7 +112,7 @@ with what settings (`entities/`):
   ```js
   sheep: { model: SHEEP_BOXES, looks: [0], young: "lamb", behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] }
   lamb:  { model: LAMB_BOXES, looks: [1], growsInto: "sheep", behaviours: [getOutOfWater, stayNear("sheep"), wander, idle] }
-  cow:   { model: COW_BOXES, looks: [2, 3], young: "calf", behaviours: [getOutOfWater, wander, graze({ eats: false }), idle] }
+  cow:   { model: COW_BOXES, looks: [2, 3], young: "calf", behaviours: [getOutOfWater, wander, graze({ eats: true }), idle] }
   calf:  { model: CALF_BOXES, looks: [4, 5], growsInto: "cow", behaviours: [getOutOfWater, stayNear("cow"), wander, idle] }
   ```
 
@@ -124,7 +124,7 @@ The kinds (`kinds.js` KINDS; each animal sends its look, an index into `ENTITY_L
   farther than twice that, it takes over from anything but swimming); grows into a sheep after `growUp` seconds (the
   same animal: its id, place, herd).
 - **cow** (`cowModel.js`): a long body high on long legs, a long head with a muzzle and small horns, a tail; white with
-  patches, black or brown (one colouring per herd: two looks); grazes without eating the grass; a herd of 2..4 with
+  patches, black or brown (one colouring per herd: two looks); grazes, eating the grass as the sheep do; a herd of 2..4 with
   0..2 calves.
 - **calf** (`calfModel.js`): a cow's young as a lamb is a sheep's: a small body high on long legs, the head big for it,
   no horns; its herd's colouring (a young kind's look matching its grown kind's by place in `looks`, and the same when
