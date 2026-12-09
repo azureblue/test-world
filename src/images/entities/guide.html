@@ -57,7 +57,8 @@
         Each animal's texture (<code>src/images/entities/&lt;name&gt;.png</code>, 64 × 64) magnified, with every box's
         faces outlined: the box's part and the face (top, bottom, right, front, left, back: the animal's own, its front
         the way it walks; on a small face only u (up: top), d (down: bottom), r, f, l, b). Boxes that share their place in the texture
-        (the legs) are painted once. Point at a texel for its coordinates. Reload after editing a PNG or a model's boxes
+        are painted once. A cow's or a calf's patches are pure magenta, (v, 0, v): the game paints them in each colouring
+        (<code>COLOURINGS</code> in <code>src/entities/kinds.js</code>), v their shade. Point at a texel for its coordinates. Reload after editing a PNG or a model's boxes
         (<code>src/entities/*Model.js</code>).
     </p>
     <p>
@@ -82,7 +83,7 @@
         function rectangles(look) {
             const seen = new Set(), out = [];
             for (const box of look.model) {
-                const key = box.uv.join();
+                const key = box.uv.join() + "/" + textureSize(box).join();
                 if (seen.has(key))
                     continue;
                 seen.add(key);
@@ -92,7 +93,9 @@
             return out;
         }
 
-        const views = await Promise.all(ENTITY_LOOKS.map(async look => {
+        // each texture once (a pattern's looks: one per colouring)
+        const textures = ENTITY_LOOKS.filter((look, i) => ENTITY_LOOKS.findIndex(l => l.texture === look.texture) === i);
+        const views = await Promise.all(textures.map(async look => {
             const image = new Image();
             image.src = `./${look.texture}.png?${Date.now()}`;
             await image.decode().catch(() => null);

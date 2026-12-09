@@ -132,20 +132,30 @@
         </div>
     </div>
     <script type="module">
-        import { boxFaces, textureSize } from "../src/entities/entityTexture.js";
-        import { ENTITY_LOOKS } from "../src/entities/kinds.js";
+        import { boxFaces, paintPatches, textureSize } from "../src/entities/entityTexture.js";
+        import { COLOURINGS, ENTITY_LOOKS } from "../src/entities/kinds.js";
 
         const $ = (id) => document.getElementById(id);
         const canvas = $("view"), g = canvas.getContext("2d");
         // per look: its boxes (copies, edited here), its texture
         const looks = ENTITY_LOOKS.map(look => ({ ...look, boxes: structuredClone(look.model), image: null }));
+        // its texture, its patches painted in its colouring (as the game does)
         await Promise.all(looks.map(async look => {
-            const image = new Image();
-            image.src = `../src/images/entities/${look.texture}.png`;
-            await image.decode().catch(() => null);
-            look.image = image;
+            const blob = await fetch(`../src/images/entities/${look.texture}.png`, { cache: "no-cache" }).then(r => r.blob()).catch(() => null);
+            if (blob === null)
+                return;
+            const image = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+            const canvas = document.createElement("canvas"), g = canvas.getContext("2d");
+            canvas.width = image.width;
+            canvas.height = image.height;
+            g.drawImage(image, 0, 0);
+            const pixels = g.getImageData(0, 0, image.width, image.height);
+            if (look.colouring !== null)
+                paintPatches(pixels.data, COLOURINGS[look.colouring]);
+            g.putImageData(pixels, 0, 0);
+            look.image = canvas;
         }));
-        looks.forEach((look, i) => $("look").add(new Option(`${look.kind} (${look.texture})`, i)));
+        looks.forEach((look, i) => $("look").add(new Option(`${look.kind} (${look.name})`, i)));
         // the looks of a kind share its boxes: edits to one show in the others
         for (const look of looks)
             look.boxes = looks.find(l => l.kind === look.kind).boxes;
@@ -224,7 +234,7 @@
                 // the box's right face: y from fy, z from fz, relative to the hinge
                 const x0 = (fy - py) * s, y0 = -(fz + h - pz) * s, w = l * s, hh = h * s;
                 const far = b.from[0] + b.size[0] <= 0;
-                if ($("texture").checked && current.image?.naturalWidth) {
+                if ($("texture").checked && current.image) {
                     // its right face's place in the texture as the model lays it out (textureSize, boxFaces: u along +y, v
                     // down), stretched to the box as it's now (as the game does; a changed size doesn't read its
                     // neighbours' texels)

@@ -18,6 +18,27 @@ export const ENTITY_TEXTURE_SIZE = 64;
  */
 
 /**
+ * A pattern's patches painted (in place): a patch pixel is pure magenta, (v, 0, v) with v > 0 (exactly: no other pixel
+ * is), its shade v / 255; it becomes the pigment times its shade, the shade varied by a texel's noise (the same for
+ * the texel every time).
+ * @param {Uint8ClampedArray | Uint8Array} data RGBA, ENTITY_TEXTURE_SIZE square
+ * @param {{pigment: number[], noise: number}} colouring
+ */
+export function paintPatches(data, { pigment, noise }) {
+    for (let i = 0; i < data.length; i += 4) {
+        const v = data[i];
+        if (v === 0 || data[i + 1] !== 0 || data[i + 2] !== v)
+            continue;
+        // the texel's noise: its index hashed, -1..1
+        let h = Math.imul(i / 4 + 1, 0x9e3779b1);
+        h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+        const shade = v / 255 * (1 + noise * (h / 0xffffffff * 2 - 1));
+        for (let c = 0; c < 3; c++)
+            data[i + c] = Math.min(255, Math.round(pigment[c] * shade));
+    }
+}
+
+/**
  * The size a box's faces are laid out for in its texture (texels): its texSize, or its size rounded up.
  * @param {EntityBox} box
  * @returns {number[]} W, L, H

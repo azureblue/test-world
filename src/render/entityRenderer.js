@@ -1,5 +1,5 @@
-import { ENTITY_TEXTURE_SIZE, textureSize } from "../entities/entityTexture.js";
-import { ENTITY_LOOKS } from "../entities/kinds.js";
+import { ENTITY_TEXTURE_SIZE, paintPatches, textureSize } from "../entities/entityTexture.js";
+import { COLOURINGS, ENTITY_LOOKS } from "../entities/kinds.js";
 import { Program } from "../gl.js";
 import { Resources } from "../utils.js";
 
@@ -40,22 +40,31 @@ export class EntityRenderer {
     #light = { sky: 0, block: 0 };
 
     /**
-     * The looks' textures (ENTITY_LOOKS' order: images/entities/<texture>.png), for the constructor.
-     * @returns {Promise<ImageBitmap[]>}
+     * The looks' textures (ENTITY_LOOKS' order: images/entities/<texture>.png, the patches painted in the look's
+     * colouring: paintPatches), for the constructor.
+     * @returns {Promise<ImageData[]>}
      */
     static loadTextures() {
         return Promise.all(ENTITY_LOOKS.map(async look => {
-            const image = await Resources.loadImage(`./images/entities/${look.texture}.png`);
+            const src = `./images/entities/${look.texture}.png`;
+            // its pixels as they are in the file (the patches' magenta exact: no colour space or alpha conversion)
+            const blob = await (await fetch(Resources.relativeToRoot(src))).blob();
+            const image = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
             if (image.width !== ENTITY_TEXTURE_SIZE || image.height !== ENTITY_TEXTURE_SIZE)
-                throw new Error(`images/entities/${look.texture}.png: ${image.width} x ${image.height}, not ${ENTITY_TEXTURE_SIZE} square`);
-            return image;
+                throw new Error(`images/${src.slice(9)}: ${image.width} x ${image.height}, not ${ENTITY_TEXTURE_SIZE} square`);
+            const canvas = new OffscreenCanvas(ENTITY_TEXTURE_SIZE, ENTITY_TEXTURE_SIZE), g = canvas.getContext("2d");
+            g.drawImage(image, 0, 0);
+            const pixels = g.getImageData(0, 0, ENTITY_TEXTURE_SIZE, ENTITY_TEXTURE_SIZE);
+            if (look.colouring !== null)
+                paintPatches(pixels.data, COLOURINGS[look.colouring]);
+            return pixels;
         }));
     }
 
     /**
      * @param {WebGL2RenderingContext} gl
      * @param {Program} program entity.vert / entity.frag
-     * @param {ImageBitmap[]} textures the looks' (loadTextures)
+     * @param {ImageData[]} textures the looks' (loadTextures)
      */
     constructor(gl, program, textures) {
         this.#gl = gl;

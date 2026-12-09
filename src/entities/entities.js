@@ -3,7 +3,7 @@ import { CHUNK_SIZE_BIT_LEN, CHUNK_SIZE_MASK, NO_TOP } from "../chunk/chunk.js";
 import { Settings } from "../settings.js";
 import { EntityGrid, separate } from "./entityGrid.js";
 import { Animal } from "./animal.js";
-import { ENTITY_LOOKS, KINDS } from "./kinds.js";
+import { ENTITY_LOOKS, KINDS, LOOK_RENAMES } from "./kinds.js";
 
 const GRASS = BLOCK_IDS.DIRT_GRASS >>> 0;
 
@@ -31,14 +31,14 @@ const HERD_ROOM_RADIUS = 8;
 const HERD_RETRY = 30;
 
 /**
- * The look of another kind matching one of this kind's by place (a black cow's calf black, and the calf grown a black
- * cow); its first if it has fewer.
- * @param {import("./kinds.js").AnimalKind} from
- * @param {number} look one of from's looks
- * @param {import("./kinds.js").AnimalKind} to
+ * A look of a kind with another look's colouring, its pattern at random (a black cow's calf black, and the calf grown a
+ * black cow; a herd's animals one colouring); its first if it has none of it.
+ * @param {import("./kinds.js").AnimalKind} kind
+ * @param {number} look any kind's look (ENTITY_LOOKS index)
  */
-function matchingLook(from, look, to) {
-    return to.looks[from.looks.indexOf(look)] ?? to.looks[0];
+function lookLike(kind, look) {
+    const colouring = ENTITY_LOOKS[look].colouring, like = kind.looks.filter(l => ENTITY_LOOKS[l].colouring === colouring);
+    return like.length === 0 ? kind.looks[0] : like[Math.floor(Math.random() * like.length)];
 }
 
 /** a chunk column's key (Entities' frozen ones, herds): its coordinates in one number */
@@ -56,7 +56,7 @@ const ANIMALS_VERSION = 1;
 
 /**
  * A chunk column's saved animals (save/worldStore.js "animals"): the herd spots used (indices in the generator's spots
- * of the column), the animals in it (kind and look by name: the kind, the look's texture; feet, yaw, age).
+ * of the column), the animals in it (kind and look by name: the kind, the look's name; feet, yaw, age).
  * @typedef {{version: number, herds: number[], animals: Array<{kind: string, look: string, x: number, y: number,
  *     z: number, yaw: number, age: number}>}} AnimalsRecord
  */
@@ -74,7 +74,7 @@ const ANIMALS_VERSION = 1;
  * frozen beyond (docs/proposals/saving-animals.md: taken out, kept by the column they're in, standing still, idle; put
  * back when it's simulated again and their ground loaded); none walks out of the simulated columns. A herd at a time
  * at the generator's herd spots within appearRadius, on grass, while fewer than Settings.entities.count are simulated:
- * its kind's grown ones and young ones, one look for the herd. A young one grows up (its kind's growsInto, after its
+ * its kind's grown ones and young ones, one colouring for the herd. A young one grows up (its kind's growsInto, after its
  * growUp seconds simulated: the same animal, grown); after moving, the ones overlapping (each other, a player) pushed
  * apart. Each can ask who's near (nearest: the simulated ones).
  */
@@ -242,7 +242,7 @@ export class Entities {
             const into = e.type.growsInto;
             if (into === undefined || e.age < e.settings.growUp)
                 continue;
-            const grown = new Animal(id, KINDS[into], this.#world, e.x, e.y, e.z, matchingLook(e.type, e.kind, KINDS[into]), this);
+            const grown = new Animal(id, KINDS[into], this.#world, e.x, e.y, e.z, lookLike(KINDS[into], e.kind), this);
             grown.yaw = e.yaw;
             this.#all.set(id, grown);
         }
@@ -298,7 +298,7 @@ export class Entities {
     /**
      * The saved state (docs/proposals/saving-animals.md, save/worldStore.js "animals"): per chunk column with animals
      * (the ones in it, simulated or frozen) or used herd spots a record; the columns saved before that have neither now
-     * (gone: their records to delete). Kinds and looks by name (the kind, the look's texture), so new ones don't shift
+     * (gone: their records to delete). Kinds and looks by name (the kind, the look's: ENTITY_LOOKS), so new ones don't shift
      * them.
      * @returns {{put: Array<{cx: number, cy: number, record: AnimalsRecord}>, gone: Array<{cx: number, cy: number}>}}
      */
@@ -311,7 +311,7 @@ export class Entities {
                 records.set(key, record = { version: ANIMALS_VERSION, herds: [], animals: [] });
             return record;
         };
-        const saved = (e) => ({ kind: e.type.name, look: ENTITY_LOOKS[e.kind].texture, x: e.x, y: e.y, z: e.z, yaw: e.yaw, age: e.age });
+        const saved = (e) => ({ kind: e.type.name, look: ENTITY_LOOKS[e.kind].name, x: e.x, y: e.y, z: e.z, yaw: e.yaw, age: e.age });
         for (const e of this.#all.values())
             recordOf(columnKey(Math.floor(e.x) >> CHUNK_SIZE_BIT_LEN, Math.floor(e.y) >> CHUNK_SIZE_BIT_LEN)).animals.push(saved(e));
         for (const [key, animals] of this.#frozen)
@@ -344,7 +344,8 @@ export class Entities {
                 this.#usedSaved.set(key, [...record.herds]);
             const animals = [];
             for (const a of record.animals) {
-                const kind = KINDS[a.kind], look = ENTITY_LOOKS.findIndex(l => l.kind === a.kind && l.texture === a.look);
+                const name = LOOK_RENAMES[a.look] ?? a.look;
+                const kind = KINDS[a.kind], look = ENTITY_LOOKS.findIndex(l => l.kind === a.kind && l.name === name);
                 if (kind === undefined || look < 0 || !kind.looks.includes(look)) {
                     warn(`a saved ${a.kind} (${a.look}) isn't an animal any more, left out`);
                     continue;
@@ -412,8 +413,9 @@ export class Entities {
 
     /**
      * A herd at a spot: size of its kind and young of its young kind (if it has one), on grass blocks within
-     * HERD_SPREAD of it that it can walk to, one look for them (a cow's colours: its calves' matching). None where the
-     * spot's grass can't be stood on, or with less than HERD_ROOM cells to walk about from it (#walkable).
+     * HERD_SPREAD of it that it can walk to, one colouring for them (a cow's colours: its calves' matching), each its
+     * pattern. None where the spot's grass can't be stood on, or with less than HERD_ROOM cells to walk about from it
+     * (#walkable).
      * @param {import("../gen/herds.js").HerdSpot} spot
      * @param {number} downTo how far down the columns' tops are looked for
      * @returns {number} how many were placed
@@ -439,8 +441,8 @@ export class Entities {
         for (let placed = 0; placed < total; placed++) {
             const i = cells[Math.floor(Math.random() * cells.length)], x = area[i], y = area[i + 1], z = area[i + 2];
             const id = this.#nextId++, grown = placed < size;
-            const animal = grown ? new Animal(id, kind, this.#world, x + 0.5, y + 0.5, z, look, this)
-                : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, matchingLook(kind, look, young), this);
+            const animal = grown ? new Animal(id, kind, this.#world, x + 0.5, y + 0.5, z, lookLike(kind, look), this)
+                : new Animal(id, young, this.#world, x + 0.5, y + 0.5, z, lookLike(young, look), this);
             this.#all.set(id, animal);
         }
         return total;

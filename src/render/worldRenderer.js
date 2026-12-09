@@ -226,7 +226,7 @@ export class WorldRenderer {
      * @param {Camera} camera
      * @param {MultisampleTarget | null} msaa the frames are drawn into it, null: into the canvas
      * @param {boolean} alphaToCoverage whether the cutout program is its alpha to coverage variant
-     * @param {ImageBitmap[]} entityTextures the animals' looks' textures (EntityRenderer.loadTextures)
+     * @param {ImageData[]} entityTextures the animals' looks' textures (EntityRenderer.loadTextures)
      */
     constructor(gl, programs, textures, camera, msaa, alphaToCoverage, entityTextures) {
         this.#gl = gl;
