@@ -21,6 +21,13 @@ itself.
   size (a new one 16 × 16, `TEXTURE_SIZE`). Its Save downloads the edited image's own pixels (`name.png`; its mask
   while the mask is painted, `name_mask.png`), so it loads back the same; the tools' save PNG is the image as it
   looks.
+- **Animals:** the animals' textures (`src/images/entities/*.png`, each once: a pattern's looks share it), painted
+  with the same tools, apart from the document (not in its JSON). Each box's faces are outlined (top red, bottom
+  orange, right green, front blue, left violet, back yellow), pointing at a pixel says whose it is; the view shows the
+  animal standing, its texture as it's painted, its patches (pure magenta) in the colouring chosen (shown), drag to
+  turn around it, the wheel to zoom. Save PNG downloads `name.png` (its own pixels, the patches magenta) to put in
+  `src/images/entities`; changed ones since are marked `*`. The images list's Load takes `name.png` of an animal's
+  texture too (undoable).
 - **The selected one:** its name (editable: an image's users follow), Delete (an image only when nothing uses it). An
   image: its mask, on or off, and the base under it. A block: one image on all faces, or top, sides and bottom apart, its model
   (cube or liquid); the face edited and its image. A cube can have a cutout version: textures with holes (transparent
@@ -28,8 +35,12 @@ itself.
   starts as copies of the block's images (`name_cutout`) to paint the holes into; normal and cutout choose which texture
   set is edited and shown (in 3 × 3 the faces between cutout blocks are drawn, as in the game). Turned off, the images
   stay. A plant: its image. The edited image's mask (a block's face's, a plant's) is under them.
-- **Tools** (left strip): pencil (B), fill (G, the connected pixels of one colour), fill all (A, the whole image), pick a colour (I, or Ctrl+click with any tool); the left button paints, the right one erases
-  (transparent; the tip under the image says so). Undo and redo (Ctrl+Z, Ctrl+Y), a stroke at a time, per image; the grid; save the edited image as a PNG (`name.png`, as it
+- **Tools** (left strip): pencil (B; its size under the pixels: pixels across, round, [ and ] change it; a stroke leaves no gaps, the pixels it covers shown under the pointer), fill (G, the connected pixels of one colour), fill all (A, the whole image), pick a colour (I, or Ctrl+click with any tool); the left button paints, the right one erases
+  (transparent; the tip under the image says so). Select (M): drag a rectangle; dragging inside it moves its pixels
+  (Alt: a copy of them), leaving transparent behind (black on a mask); they float over the image while selected (moved
+  off the edge, they come back), their transparent pixels showing what's under them; the arrows move it a pixel,
+  Delete erases it, Esc or Enter (a click outside it, another tool, any other change) drops it. Moving is one undo step. The pixels are in a window of a fixed size (no scroll bars), the image fitting it; Ctrl+wheel over them zooms in or out around the pointer, the middle button dragged moves around, the zoom kept for
+  images of that size (16 × 16, an animal's 64 × 64; tiled apart). Undo and redo (Ctrl+Z, Ctrl+Y), a stroke at a time, per image; the grid; save the edited image as a PNG (`name.png`, as it
   looks: a masked one composed; while its mask is painted, the mask: `name_mask.png`).
 - **Tiled** (T): the edited image shown 3 × 3 (smaller), the middle copy outlined; any copy can be painted (the pixel
   wraps round to the image's), so a seam is seen and painted across.

@@ -35,7 +35,7 @@
             overflow: hidden;
             display: grid;
             /* the editing column fixed: its rows wrap, the view beside it doesn't move */
-            grid-template-columns: 220px 48px 420px 1fr;
+            grid-template-columns: 220px 48px 620px 1fr;
             grid-template-rows: 100vh;
             background: var(--bg);
             color: var(--text);
@@ -211,11 +211,45 @@
             gap: 4px;
         }
 
+        /* the pixels' window: of a fixed size, the pixels zoomed (Ctrl+wheel) and moved (the middle button) in it, no
+           scroll bars; in its middle while they're smaller */
+        #pixelView {
+            width: 100%;
+            height: 560px;
+            overflow: hidden;
+            display: grid;
+            background: #16181c;
+            border: 1px solid var(--line);
+        }
+
+        #pixelStack {
+            position: relative;
+            margin: auto;
+        }
+
         #pixels {
             display: block;
             image-rendering: pixelated;
             cursor: crosshair;
             border: 1px solid var(--line);
+        }
+
+        /* the pencil's pixels under the pointer, over the pixels */
+        #brushCursor {
+            position: absolute;
+            left: 1px;
+            top: 1px;
+            pointer-events: none;
+        }
+
+        #brushRow input[type=number] {
+            width: 44px;
+            font: inherit;
+            color: var(--text);
+            background: var(--bg);
+            border: 1px solid var(--line);
+            border-radius: 4px;
+            padding: 2px 4px;
         }
 
         .swatches {
@@ -280,6 +314,29 @@
             touch-action: none;
         }
 
+        /* an animal (its texture edited): drawn at half the resolution, its texels sharp */
+        #skinView {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+            cursor: grab;
+            touch-action: none;
+            image-rendering: pixelated;
+            background: #9fc8f0;
+        }
+
+        #skinView[hidden],
+        #preview[hidden] {
+            display: none;
+        }
+
+        #details .hint {
+            color: var(--dim);
+            max-width: 390px;
+        }
+
         #previewBar {
             position: absolute;
             top: 10px;
@@ -338,6 +395,8 @@
         <ul id="blocks"></ul>
         <h2>Plants <button data-copy="plant" title="Copy the selected plant and its image">Copy</button></h2>
         <ul id="plants"></ul>
+        <h2>Animals</h2>
+        <ul id="skins"></ul>
     </aside>
 
     <nav id="tools">
@@ -349,6 +408,9 @@
         </button>
         <button data-tool="fillAll" title="Fill the whole image (A); right erases it all">
             <svg viewBox="0 0 24 24"><path d="M5 11l7-7 7 7-7 7z" /><path d="M5 11h14" /><circle cx="18" cy="16" r="1" /><circle cx="21" cy="19" r="1" /><circle cx="18" cy="21" r="1" /></svg>
+        </button>
+        <button data-tool="select" title="Select (M): drag a rectangle, then drag inside it to move its pixels (Alt: a copy); arrows move it a pixel, Delete erases it, Esc or Enter drops it">
+            <svg viewBox="0 0 24 24"><path d="M4 4h3M10 4h4M17 4h3v3M20 10v4M20 17v3h-3M14 20h-4M7 20H4v-3M4 14v-4M4 7V4" /><path d="M12 9v6M9 12h6" /></svg>
         </button>
         <button data-tool="picker" title="Pick a colour (I, or Ctrl+click with any tool)">
             <svg viewBox="0 0 24 24"><path d="M14 4l6 6" /><path d="M17 7l-9 9-3 1 1-3 9-9" /><path d="M4 20l2-2" /></svg>
@@ -382,7 +444,16 @@
 
     <main>
         <div id="details"></div>
-        <canvas id="pixels"></canvas>
+        <div id="pixelView">
+            <div id="pixelStack">
+                <canvas id="pixels"></canvas>
+                <canvas id="brushCursor"></canvas>
+            </div>
+        </div>
+        <div class="row" id="brushRow">
+            <label title="The pencil's size: pixels across, round ([ and ], or the wheel over it)">pencil size <input type="number" id="brush" min="1" max="16" step="1" value="1"></label>
+            <span style="color: var(--dim)">Ctrl+wheel zooms, the middle button moves around</span>
+        </div>
         <div id="paintHint">Left button draws, right button erases, Ctrl+click picks a colour.</div>
         <div id="maskHint" hidden>Painting the mask: left button white (the image shows), right button black (the base
             shows).</div>
@@ -415,9 +486,10 @@
 
     <section id="previewPane">
         <canvas id="preview"></canvas>
+        <canvas id="skinView" hidden></canvas>
         <div id="previewBar">
             <span id="shown"></span>
-            <label><input type="checkbox" id="patch"> 3 × 3</label>
+            <label id="patchLabel"><input type="checkbox" id="patch"> 3 × 3</label>
         </div>
     </section>
 </body>

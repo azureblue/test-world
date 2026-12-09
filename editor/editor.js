@@ -2,14 +2,21 @@
 // image), blocks (a cube's faces) and plants made of them, shown on dirt-grass in a 3D view of its own (preview.js).
 // Its document is one JSON file (Load, Save): the images as PNG data URLs, the blocks and plants by the images'
 // names. It starts from the game's textures and blocks (src/blocks.json), each texture an image as the game composes
-// it, one made by a mask kept masked. Nothing reaches the game by itself.
+// it, one made by a mask kept masked. Nothing reaches the game by itself. The animals' textures
+// (src/images/entities/*.png) are edited here too, apart from the document: each saved as its PNG, its boxes' faces
+// outlined, the animal shown in the view (skinView.js).
 import definitions from "../src/blocks.json" with { type: "json" };
 import { loadBlockTextures, TEXTURE_SIZE } from "../src/blockTextures.js";
+import { boxFaces, paintPatches, textureSize } from "../src/entities/entityTexture.js";
+import { COLOURINGS, ENTITY_LOOKS } from "../src/entities/kinds.js";
 import { Preview } from "./preview.js";
+import { SkinView } from "./skinView.js";
 
 const FORMAT = "texture-editor";
-const ZOOM = 24;
 const UNDO_LIMIT = 100;
+/** an animal's texture's faces' outlines, by face (boxFaces' order: top, bottom, right, front, left, back) */
+const FACE_COLOURS = ["#ff6b6b", "#ffa94d", "#69db7c", "#4dabf7", "#da77f2", "#ffd43b"];
+const FACE_NAMES = ["top", "bottom", "right", "front", "left", "back"];
 /** the cube faces in the preview's order (up, front, left, back, right, down), as a block's top, sides, bottom */
 const FACE_PARTS = ["top", "sides", "sides", "sides", "sides", "bottom"];
 
@@ -26,12 +33,22 @@ const FACE_PARTS = ["top", "sides", "sides", "sides", "sides", "bottom"];
  *   textures: Textures, cutout?: Textures}[], plants: {name: string, image: string}[]}}
  */
 let doc = { images: new Map(), masks: new Map(), blocks: [], plants: [] };
+/**
+ * the animals' textures (by name: src/images/entities/<name>.png, each once: a pattern's looks share it), not in the
+ * document; those changed since loaded or saved; the colouring each is shown in (a pattern's patches: COLOURINGS, null
+ * as they are, magenta)
+ * @type {Map<string, ImageData>}
+ */
+const skins = new Map();
+const skinsChanged = new Set();
+/** @type {Map<string, string | null>} */
+const skinColouring = new Map();
 /** what every image looks like: a masked one composed (composeAll), the others their own pixels */
 let composed = new Map();
 /**
- * what's selected: an image, a block (its texture set: the textures or the cutout ones, and the face part edited) or
+ * what's selected: an image, an animal's texture (skin, apart from the document), a block (its texture set: the textures or the cutout ones, and the face part edited) or
  * a plant; and of the image edited, whether its pixels or its mask are painted
- * @type {{kind: "image" | "block" | "plant", name: string, set: "textures" | "cutout", part: "top" | "sides" | "bottom",
+ * @type {{kind: "image" | "skin" | "block" | "plant", name: string, set: "textures" | "cutout", part: "top" | "sides" | "bottom",
  *   layer: "image" | "mask"}}
  */
 let selection = { kind: "image", name: "", set: "textures", part: "sides", layer: "image" };
@@ -42,6 +59,17 @@ let tool = "pencil";
 let grid = true;
 /** the image shown 3 × 3 (tiled, smaller): the seams seen, painted across (a pixel anywhere is the image's, wrapping) */
 let tiled = false;
+/** the pixels' size on screen chosen (Ctrl+wheel), by the image's size and whether tiled (none: to fit) */
+const zooms = new Map();
+/**
+ * the selection (the select tool): a rectangle of the edited pixels (key: target().key's). Moved, its pixels are lifted
+ * (float: base, the pixels without them; pixels, theirs) and drawn over the base where they aren't transparent, cut off
+ * at the edges but kept while they float; dropped (another tool's change, Esc, a click outside it), they stay where
+ * they are. Lifting is one undo step.
+ * @type {{key: string, x: number, y: number, w: number, h: number,
+ *   float: {base: Uint8ClampedArray, pixels: Uint8ClampedArray} | null} | null}
+ */
+let marquee = null;
 let color = [0x5a, 0x8a, 0x3c];
 /** the main colour: the variations are around it (choosing one of them doesn't move them) */
 let mainColor = color;
@@ -49,7 +77,9 @@ let dirty = false;
 
 const $ = (id) => document.getElementById(id);
 const pixels = /** @type {HTMLCanvasElement} */ ($("pixels"));
+const brushCursor = /** @type {HTMLCanvasElement} */ ($("brushCursor"));
 const preview = new Preview(/** @type {HTMLCanvasElement} */ ($("preview")));
+const skinView = new SkinView(/** @type {HTMLCanvasElement} */ ($("skinView")));
 
 // ---- the document
 
@@ -78,6 +108,37 @@ async function fromGame() {
             : { name: b.name, textures: structuredClone(b.textures) });
     const plants = definitions.blocks.filter(b => b.model === "x_quads").map(b => ({ name: b.name, image: b.textures }));
     return { images, masks, blocks, plants };
+}
+
+/** the animals' textures, their pixels as in the files (a patch's magenta exact) */
+async function loadSkins() {
+    for (const look of ENTITY_LOOKS) {
+        if (skins.has(look.texture))
+            continue;
+        const blob = await (await fetch(`../src/images/entities/${look.texture}.png`, { cache: "no-cache" })).blob();
+        const bitmap = await createImageBitmap(blob, { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+        const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d");
+        ctx.drawImage(bitmap, 0, 0);
+        skins.set(look.texture, ctx.getImageData(0, 0, bitmap.width, bitmap.height));
+        skinColouring.set(look.texture, look.colouring);
+    }
+}
+
+/** an animal's texture's model (its first look's: a texture's looks are of one kind) */
+const skinModel = (name) => ENTITY_LOOKS.find(l => l.texture === name).model;
+
+/** a texture's boxes' face rectangles in texels (each box's place once): part, face, x, y, width, height */
+function skinFaces(name) {
+    const seen = new Set(), out = [];
+    for (const box of skinModel(name)) {
+        const key = box.uv.join() + "/" + textureSize(box).join();
+        if (seen.has(key))
+            continue;
+        seen.add(key);
+        boxFaces(textureSize(box)).forEach(([u, v, w, h], face) =>
+            out.push({ part: box.part, face, x: box.uv[0] + u, y: box.uv[1] + v, w, h }));
+    }
+    return out;
 }
 
 function copyOf(image) {
@@ -213,6 +274,8 @@ const findItem = (kind, name) => (kind === "block" ? doc.blocks : doc.plants).fi
 
 /** the image being edited: the selected one, or the selected block's part's, or the plant's */
 function editedImage() {
+    if (selection.kind === "skin")
+        return null;
     if (selection.kind === "image")
         return selection.name;
     const item = findItem(selection.kind, selection.name);
@@ -221,6 +284,8 @@ function editedImage() {
 
 /** the pixels painted: the edited image's own, or its mask; key: its undo history's */
 function target() {
+    if (selection.kind === "skin")
+        return { key: "skin:" + selection.name, image: skins.get(selection.name) };
     const name = editedImage();
     if (selection.layer === "mask" && hasMask(name))
         return { key: name + "#mask", image: doc.masks.get(name).mask };
@@ -248,6 +313,8 @@ function copyImage(name, suffix = undefined) {
 
 /** a copy of the selected item of a list; a block's or plant's images are copied too, so the copy is edited apart */
 function copySelected(kind) {
+    if (kind === "image" && selection.kind === "skin")
+        return;
     if (kind === "image") {
         select("image", copyImage(editedImage()));
     } else {
@@ -355,9 +422,10 @@ function renderAll() {
     updatePreview();
 }
 
+/** an image's (by name) or these pixels' */
 function thumbnail(imageName) {
     const canvas = document.createElement("canvas");
-    const image = composed.get(imageName);
+    const image = typeof imageName === "string" ? composed.get(imageName) : imageName;
     if (image !== undefined) {
         canvas.width = image.width;
         canvas.height = image.height;
@@ -382,6 +450,7 @@ function renderLists() {
     $("blocks").replaceChildren(...doc.blocks.map(b => item("block", b.name, parts(b).sides,
         b.model === "liquid" ? " (liquid)" : b.cutout !== undefined ? " (cutout)" : "")));
     $("plants").replaceChildren(...doc.plants.map(p => item("plant", p.name, p.image)));
+    $("skins").replaceChildren(...[...skins].map(([n, image]) => item("skin", n, image, skinsChanged.has(n) ? " *" : "")));
 }
 
 function imageSelect(value, onChange) {
@@ -399,6 +468,8 @@ function renderDetails() {
     nameInput.onchange = () => rename(nameInput.value.trim());
     const del = Object.assign(document.createElement("button"), { textContent: "Delete" });
     del.onclick = deleteSelected;
+    if (kind === "skin")
+        return $("details").replaceChildren(...skinDetails(name));
     const rows = [row(Object.assign(document.createElement("b"), { textContent: kind }), nameInput, del)];
     if (kind === "block") {
         const block = findItem(kind, name);
@@ -467,6 +538,32 @@ function renderDetails() {
         rows.push(...maskDetails(plant.image));
     }
     $("details").replaceChildren(...rows);
+}
+
+/**
+ * an animal's texture: its name and kinds, Save (its PNG, to put in src/images/entities), the colouring it's shown in
+ * (a pattern's)
+ */
+function skinDetails(name) {
+    const looks = ENTITY_LOOKS.filter(l => l.texture === name);
+    const save = Object.assign(document.createElement("button"), { textContent: "Save PNG", title: `Download ${name}.png (to put in src/images/entities)` });
+    save.onclick = () => savePng(false);
+    const rows = [row(Object.assign(document.createElement("b"), { textContent: "animal" }), ` ${name}.png (${[...new Set(looks.map(l => l.kind))].join(", ")}) `, save)];
+    const colourings = [...new Set(looks.map(l => l.colouring))];
+    if (colourings.some(c => c !== null)) {
+        const choose = document.createElement("select");
+        choose.title = "The colouring its patches (pure magenta) are shown in, in the view";
+        choose.append(new Option("none (magenta)", ""), ...colourings.filter(c => c !== null).map(c => new Option(c, c)));
+        choose.value = skinColouring.get(name) ?? "";
+        choose.onchange = () => {
+            skinColouring.set(name, choose.value || null);
+            updatePreview();
+        };
+        rows.push(row("shown ", choose));
+    }
+    rows.push(row(Object.assign(document.createElement("span"), { className: "hint",
+        textContent: "Each box's faces outlined (top red, bottom orange, right green, front blue, left violet, back yellow); point at a pixel to see whose it is. A pattern's patches: pure magenta (v, 0, v), v their shade." })));
+    return rows;
 }
 
 /**
@@ -580,36 +677,56 @@ function maskDetails(name) {
     return [maskRow];
 }
 
-/** the pixels' size on screen: ZOOM, smaller tiled (3 × 3 in about the same room) */
+/** the pixels' size on screen: chosen (Ctrl+wheel), or the image (tiled: 3 × 3 of it) fitting its window */
 function zoom() {
     const { image } = target();
-    return tiled ? Math.max(4, Math.floor(ZOOM * 16 / (3 * Math.max(image.width, image.height, 16)))) : ZOOM;
+    const chosen = zooms.get(zoomKey());
+    if (chosen !== undefined)
+        return chosen;
+    const view = $("pixelView"), room = Math.min(view.clientWidth, view.clientHeight) - 2;
+    return Math.max(2, Math.floor(room / (Math.max(image.width, image.height) * (tiled ? 3 : 1))));
+}
+
+/** what a chosen zoom is kept for: the image's size, tiled or not */
+function zoomKey() {
+    const { image } = target();
+    return `${image.width}x${image.height}${tiled ? " tiled" : ""}`;
 }
 
 function renderPixels() {
     const { image } = target(), z = zoom(), copies = tiled ? 3 : 1;
     const w = image.width, h = image.height;
-    pixels.width = w * z * copies;
-    pixels.height = h * z * copies;
+    if (pixels.width !== w * z * copies || pixels.height !== h * z * copies) {
+        pixels.width = brushCursor.width = w * z * copies;
+        pixels.height = brushCursor.height = h * z * copies;
+    }
     const ctx = pixels.getContext("2d");
-    // a checkerboard under the erased pixels
-    for (let y = 0; y < h * 2 * copies; y++)
-        for (let x = 0; x < w * 2 * copies; x++) {
-            ctx.fillStyle = (x + y) % 2 ? "#3a3a3a" : "#2a2a2a";
-            ctx.fillRect(x * z / 2, y * z / 2, z / 2, z / 2);
+    // a checkerboard under the erased pixels: a pattern of 2 × 2 half pixels
+    const cell = new OffscreenCanvas(z, z), cg = cell.getContext("2d");
+    cg.fillStyle = "#2a2a2a";
+    cg.fillRect(0, 0, z, z);
+    cg.fillStyle = "#3a3a3a";
+    cg.fillRect(z / 2, 0, z / 2, z / 2);
+    cg.fillRect(0, z / 2, z / 2, z / 2);
+    ctx.fillStyle = ctx.createPattern(cell, "repeat");
+    ctx.fillRect(0, 0, pixels.width, pixels.height);
+    // the pixels scaled up at once (any not erased drawn solid)
+    const solid = new ImageData(w, h), d = image.data, s = solid.data;
+    for (let i = 0; i < d.length; i += 4)
+        if (d[i + 3] !== 0) {
+            s[i] = d[i];
+            s[i + 1] = d[i + 1];
+            s[i + 2] = d[i + 2];
+            s[i + 3] = 255;
         }
-    const d = image.data;
+    const small = new OffscreenCanvas(w, h);
+    small.getContext("2d").putImageData(solid, 0, 0);
+    ctx.imageSmoothingEnabled = false;
     for (let ty = 0; ty < copies; ty++)
         for (let tx = 0; tx < copies; tx++)
-            for (let y = 0; y < h; y++)
-                for (let x = 0; x < w; x++) {
-                    const i = (y * w + x) * 4;
-                    if (d[i + 3] === 0)
-                        continue;
-                    ctx.fillStyle = `rgb(${d[i]},${d[i + 1]},${d[i + 2]})`;
-                    ctx.fillRect((tx * w + x) * z, (ty * h + y) * z, z, z);
-                }
-    if (grid) {
+            ctx.drawImage(small, tx * w * z, ty * h * z, w * z, h * z);
+    // (too dense to see the pixels through below 4 screen pixels a pixel)
+    if (grid && z >= 4) {
         ctx.strokeStyle = "rgba(0,0,0,0.25)";
         ctx.beginPath();
         for (let x = 1; x < w * copies; x++) {
@@ -626,6 +743,30 @@ function renderPixels() {
         // the middle copy outlined: the image itself (the others are it again)
         ctx.strokeStyle = "rgba(255,255,255,0.5)";
         ctx.strokeRect(w * z + 0.5, h * z + 0.5, w * z - 1, h * z - 1);
+    }
+    if (selection.kind === "skin") {
+        // its boxes' faces outlined, tiled on the middle copy
+        const o = tiled ? 1 : 0;
+        ctx.lineWidth = 1;
+        for (const q of skinFaces(selection.name)) {
+            ctx.strokeStyle = FACE_COLOURS[q.face];
+            ctx.strokeRect((q.x + o * w) * z + 0.5, (q.y + o * h) * z + 0.5, q.w * z - 1, q.h * z - 1);
+        }
+    }
+    if (marquee !== null && marquee.key !== target().key)
+        marquee = null;
+    if (marquee !== null) {
+        // dashed, white over black (seen on any colour); tiled, on the middle copy
+        const o = tiled ? 1 : 0, m = marquee;
+        const rect = [(m.x + o * w) * z + 0.5, (m.y + o * h) * z + 0.5, m.w * z - 1, m.h * z - 1];
+        ctx.lineWidth = 1;
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "#000";
+        ctx.strokeRect(...rect);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = "#fff";
+        ctx.strokeRect(...rect);
+        ctx.setLineDash([]);
     }
 }
 
@@ -704,6 +845,18 @@ function setColor(c, main = true) {
 
 /** the preview: the selected block or plant; an image upright on its own */
 function updatePreview() {
+    const skin = selection.kind === "skin";
+    $("preview").hidden = skin;
+    $("skinView").hidden = !skin;
+    $("patchLabel").hidden = skin;
+    if (skin) {
+        // the animal, its patches in the colouring chosen
+        const image = copyOf(skins.get(selection.name)), colouring = skinColouring.get(selection.name);
+        if (colouring !== null)
+            paintPatches(image.data, COLOURINGS[colouring]);
+        $("shown").textContent = selection.name;
+        return skinView.show(skinModel(selection.name), image);
+    }
     const names = [...doc.images.keys()];
     preview.setTextures(names.map(n => composed.get(n)));
     const layer = (image) => Math.max(0, names.indexOf(image));
@@ -738,6 +891,9 @@ function changed() {
 // ---- painting
 
 function snapshot({ key, image }) {
+    // another change to them: floating pixels stay where they are (placing them again would undo it)
+    if (marquee?.float && marquee.key === key)
+        dropFloat();
     if (!history.has(key))
         history.set(key, { undo: [], redo: [] });
     const h = history.get(key);
@@ -753,12 +909,24 @@ function undoRedo(from, to) {
     const data = h?.[from].pop();
     if (data === undefined)
         return;
+    marquee = null;
     h[to].push(image.data.slice());
     image.data.set(data);
     afterPaint();
 }
 
+/** a stroke or a drag going on (the button held): only the pixels redrawn, the rest when it's let go (deferred) */
+let holding = false, deferred = false;
+
 function afterPaint() {
+    if (selection.kind === "skin")
+        skinsChanged.add(selection.name);
+    if (holding) {
+        renderPixels();
+        deferred = true;
+        return;
+    }
+    deferred = false;
     composeAll();
     changed();
     renderPixels();
@@ -810,6 +978,127 @@ function apply(x, y, toolName, erase) {
         d.set(paint, i);
     }
     return true;
+}
+
+// ---- the selection (marquee)
+
+/** what a selection leaves behind: transparent, black on a mask (the base) */
+function hole() {
+    return target().key.endsWith("#mask") ? [0, 0, 0, 255] : [0, 0, 0, 0];
+}
+
+/** the selection's pixels lifted (copy: they stay where they were too); one undo step */
+function lift(copy) {
+    const t = target(), m = marquee, W = t.image.width, d = t.image.data;
+    snapshot(t);
+    const base = d.slice(), pixels = new Uint8ClampedArray(m.w * m.h * 4), empty = hole();
+    for (let y = 0; y < m.h; y++)
+        for (let x = 0; x < m.w; x++) {
+            const j = ((m.y + y) * W + m.x + x) * 4;
+            pixels.set(d.subarray(j, j + 4), (y * m.w + x) * 4);
+            if (!copy)
+                base.set(empty, j);
+        }
+    m.float = { base, pixels };
+}
+
+/** the floating pixels over the base, at the selection's place (those off the image cut off) */
+function place() {
+    const { image } = target(), m = marquee, W = image.width, H = image.height, d = image.data;
+    const { base, pixels } = m.float;
+    d.set(base);
+    for (let y = 0; y < m.h; y++)
+        for (let x = 0; x < m.w; x++) {
+            const X = m.x + x, Y = m.y + y, k = (y * m.w + x) * 4;
+            if (X >= 0 && Y >= 0 && X < W && Y < H && pixels[k + 3] !== 0)
+                d.set(pixels.subarray(k, k + 4), (Y * W + X) * 4);
+        }
+    afterPaint();
+}
+
+/** the selection moved by dx, dy; its pixels lifted first (copy: a copy of them) */
+function moveMarquee(dx, dy, copy = false) {
+    if (dx === 0 && dy === 0)
+        return;
+    if (marquee.float === null)
+        lift(copy);
+    marquee.x += dx;
+    marquee.y += dy;
+    place();
+}
+
+/** the floating pixels left where they are; the selection what of it is on the image (none: no selection) */
+function dropFloat() {
+    const m = marquee, { image } = target();
+    m.float = null;
+    const x0 = Math.max(0, m.x), y0 = Math.max(0, m.y);
+    const x1 = Math.min(image.width, m.x + m.w), y1 = Math.min(image.height, m.y + m.h);
+    marquee = x1 > x0 && y1 > y0 ? { ...m, x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** the selection's pixels erased (floating: they're gone) */
+function eraseMarquee() {
+    const m = marquee;
+    if (m.float !== null) {
+        m.float.pixels.fill(0);
+        place();
+        return;
+    }
+    const t = target(), W = t.image.width, empty = hole();
+    snapshot(t);
+    for (let y = 0; y < m.h; y++)
+        for (let x = 0; x < m.w; x++)
+            t.image.data.set(empty, ((m.y + y) * W + m.x + x) * 4);
+    afterPaint();
+}
+
+/** no selection (floating pixels stay where they are) */
+function deselect() {
+    marquee = null;
+    renderPixels();
+}
+
+/** the pencil's size: pixels across */
+function brushSize() {
+    return Math.max(1, Math.min(16, Math.round(Number($("brush").value)) || 1));
+}
+
+/**
+ * the pencil's pixels around the one pointed at (offsets): a circle size across, round as pixels go (3: a plus, 2: a
+ * square), an even one's middle at the pixel's lower right corner
+ */
+function brushOffsets(size) {
+    const c = (size - 1) / 2, k = Math.floor(c), r2 = Math.max(0, size * size / 4 - 0.5), out = [];
+    for (let j = 0; j < size; j++)
+        for (let i = 0; i < size; i++)
+            if ((i - c) ** 2 + (j - c) ** 2 <= r2)
+                out.push([i - k, j - k]);
+    return out;
+}
+
+/**
+ * the pencil at a pixel of the shown pixels (tiled: any copy's; its pixels wrapping round to the image's, otherwise
+ * those off it left out); whether the image changed
+ */
+function paintBrush(px, py, erase) {
+    const { image } = target(), w = image.width, h = image.height;
+    let painted = false;
+    for (const [dx, dy] of brushOffsets(brushSize())) {
+        const x = px + dx, y = py + dy;
+        painted = apply(tiled ? (x % w + w) % w : x, tiled ? (y % h + h) % h : y, "pencil", erase) || painted;
+    }
+    return painted;
+}
+
+/** the pencil's pixels at the pointer (on the pixels shown), over them; none (null) */
+function showBrush(px, py) {
+    const ctx = brushCursor.getContext("2d"), z = zoom();
+    ctx.clearRect(0, 0, brushCursor.width, brushCursor.height);
+    if (px === null)
+        return;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+    for (const [dx, dy] of brushOffsets(brushSize()))
+        ctx.fillRect((px + dx) * z, (py + dy) * z, z, z);
 }
 
 /** the image shown 3 × 3 or once */
@@ -876,12 +1165,73 @@ function initPixelInput() {
     let stroke = null;
     // the image's pixel under the pointer (tiled: any copy's, wrapping round to the image)
     const at = (e) => {
-        const { image } = target(), z = zoom();
-        const x = Math.floor(e.offsetX / z), y = Math.floor(e.offsetY / z);
+        const { image } = target(), [x, y] = shownAt(e);
         return tiled ? [x % image.width, y % image.height] : [x, y];
     };
+    // the shown pixel under the pointer (tiled: of the 3 × 3)
+    const shownAt = (e) => {
+        const z = zoom();
+        return [Math.floor(e.offsetX / z), Math.floor(e.offsetY / z)];
+    };
+    /**
+     * the select tool's drag: a new rectangle from a pixel, or the selection moved (copy: Alt, a copy of its pixels);
+     * the pixel it's at
+     */
+    let drag = null;
+    // the image's pixel under the pointer, not wrapped (tiled: the middle copy's, off it outside the image), and kept
+    // on the image
+    const point = (e) => {
+        const { image } = target(), z = zoom();
+        const x = Math.floor(e.offsetX / z) - (tiled ? image.width : 0), y = Math.floor(e.offsetY / z) - (tiled ? image.height : 0);
+        return { x, y, cx: Math.min(image.width - 1, Math.max(0, x)), cy: Math.min(image.height - 1, Math.max(0, y)) };
+    };
+    const inMarquee = ({ x, y }) => marquee !== null && x >= marquee.x && y >= marquee.y && x < marquee.x + marquee.w && y < marquee.y + marquee.h;
     pixels.addEventListener("contextmenu", (e) => e.preventDefault());
+    // Ctrl+wheel: zoom in or out (2 to 64 screen pixels a pixel), the pixel under the pointer kept under it (the column
+    // scrolled)
+    pixels.addEventListener("wheel", (e) => {
+        if (!e.ctrlKey)
+            return;
+        e.preventDefault();
+        const before = zoom(), next = Math.max(2, Math.min(64, e.deltaY < 0 ? Math.ceil(before * 1.25) : Math.floor(before / 1.25)));
+        if (next === before)
+            return;
+        zooms.set(zoomKey(), next);
+        const r = pixels.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+        const width = pixels.width, height = pixels.height;
+        renderPixels();
+        const view = $("pixelView");
+        view.scrollLeft += fx * (pixels.width - width);
+        view.scrollTop += fy * (pixels.height - height);
+        showBrush(...(tool === "pencil" ? shownAt(e) : [null, null]));
+    }, { passive: false });
+    /** the middle button held: the pixels' window scrolled with the pointer (where it was) */
+    let pan = null;
+    // not the browser's own scrolling (autoscroll) on the middle button
+    pixels.addEventListener("mousedown", (e) => {
+        if (e.button === 1)
+            e.preventDefault();
+    });
     pixels.addEventListener("pointerdown", (e) => {
+        if (e.button === 1) {
+            pan = { x: e.clientX, y: e.clientY };
+            pixels.setPointerCapture(e.pointerId);
+            pixels.style.cursor = "grabbing";
+            return;
+        }
+        holding = true;
+        if (tool === "select" && !e.ctrlKey) {
+            const p = point(e);
+            pixels.setPointerCapture(e.pointerId);
+            if (e.button === 0 && inMarquee(p)) {
+                drag = { move: true, x: p.x, y: p.y, copy: e.altKey };
+            } else {
+                // a click outside it drops it; dragged, a new one
+                drag = e.button === 0 ? { move: false, x: p.cx, y: p.cy } : null;
+                deselect();
+            }
+            return;
+        }
         const erase = e.button === 2;
         const [x, y] = at(e);
         const painted = target();
@@ -889,25 +1239,73 @@ function initPixelInput() {
         const used = e.ctrlKey ? "picker" : tool;
         if (used !== "picker")
             snapshot(painted);
-        if (apply(x, y, used, erase))
+        // the pencil: its pixels around the shown one (a stroke follows the shown pixels: tiled, across the copies)
+        const [sx, sy] = shownAt(e);
+        if (used === "pencil" ? paintBrush(sx, sy, erase) : apply(x, y, used, erase))
             afterPaint();
         else if (used !== "picker")
             history.get(painted.key).undo.pop();
-        stroke = used === "pencil" ? { erase, x, y } : null;
+        stroke = used === "pencil" ? { erase, x: sx, y: sy } : null;
         pixels.setPointerCapture(e.pointerId);
     });
     pixels.addEventListener("pointermove", (e) => {
-        if (stroke === null)
+        if (pan !== null) {
+            const view = $("pixelView");
+            view.scrollLeft -= e.clientX - pan.x;
+            view.scrollTop -= e.clientY - pan.y;
+            pan = { x: e.clientX, y: e.clientY };
             return;
-        const [x, y] = at(e);
-        if (x === stroke.x && y === stroke.y)
+        }
+        if (drag !== null) {
+            const p = point(e);
+            if (drag.move) {
+                moveMarquee(p.x - drag.x, p.y - drag.y, drag.copy);
+                drag.x = p.x;
+                drag.y = p.y;
+            } else if (p.cx !== drag.x || p.cy !== drag.y || marquee !== null) {
+                marquee = { key: target().key, x: Math.min(drag.x, p.cx), y: Math.min(drag.y, p.cy),
+                    w: Math.abs(p.cx - drag.x) + 1, h: Math.abs(p.cy - drag.y) + 1, float: null };
+                renderPixels();
+            }
             return;
+        }
+        const [x, y] = shownAt(e);
+        showBrush(...(tool === "pencil" && !e.ctrlKey ? [x, y] : [null, null]));
+        if (stroke === null || (x === stroke.x && y === stroke.y))
+            return;
+        // every pixel from the last one to this one (a fast stroke leaves no gaps)
+        const steps = Math.max(Math.abs(x - stroke.x), Math.abs(y - stroke.y));
+        let painted = false;
+        for (let k = 1; k <= steps; k++)
+            painted = paintBrush(Math.round(stroke.x + (x - stroke.x) * k / steps), Math.round(stroke.y + (y - stroke.y) * k / steps), stroke.erase) || painted;
         stroke.x = x;
         stroke.y = y;
-        if (apply(x, y, "pencil", stroke.erase))
+        if (painted)
             afterPaint();
     });
-    pixels.addEventListener("pointerup", () => stroke = null);
+    pixels.addEventListener("pointerleave", () => showBrush(null, null));
+    // an animal's texture: whose face the pixel pointed at is
+    pixels.addEventListener("mousemove", (e) => {
+        if (selection.kind !== "skin")
+            return;
+        const { cx: x, cy: y } = point(e);
+        const hit = skinFaces(selection.name).find(q => x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h);
+        status(`${x}, ${y}` + (hit ? `: ${hit.part} ${FACE_NAMES[hit.face]} (${x - hit.x}, ${y - hit.y} of ${hit.w} × ${hit.h})` : ""));
+    });
+    const release = () => {
+        if (pan !== null) {
+            pan = null;
+            pixels.style.cursor = "";
+            return;
+        }
+        stroke = null;
+        drag = null;
+        holding = false;
+        if (deferred)
+            afterPaint();
+    };
+    pixels.addEventListener("pointerup", release);
+    pixels.addEventListener("pointercancel", release);
 }
 
 // ---- colours
@@ -938,6 +1336,8 @@ function hslToRgb(h, s, l) {
 
 function setTool(name) {
     tool = name;
+    if (name !== "select" && marquee !== null)
+        deselect();
     for (const b of document.querySelectorAll("#tools [data-tool]"))
         b.classList.toggle("active", b.dataset.tool === name);
 }
@@ -955,12 +1355,18 @@ function download(name, blob) {
  */
 async function savePng(asItLooks = true) {
     const { key, image } = target();
-    const shown = key.endsWith("#mask") || !asItLooks ? image : composed.get(key);
+    const skin = selection.kind === "skin";
+    // an animal's: its own pixels (its patches magenta)
+    const shown = key.endsWith("#mask") || !asItLooks || skin ? image : composed.get(key);
     const canvas = new OffscreenCanvas(shown.width, shown.height);
     canvas.getContext("2d").putImageData(shown, 0, 0);
-    const name = key.replace("#mask", "_mask") + ".png";
+    const name = (skin ? selection.name : key.replace("#mask", "_mask")) + ".png";
     download(name, await canvas.convertToBlob({ type: "image/png" }));
-    status(`saved ${name}`);
+    if (skin) {
+        skinsChanged.delete(selection.name);
+        renderLists();
+    }
+    status(skin ? `saved ${name}: put it in src/images/entities` : `saved ${name}`);
 }
 
 /**
@@ -976,6 +1382,17 @@ async function loadImages(files) {
             if (!/^\w+$/.test(name))
                 throw new Error("names: letters, digits and _");
             const image = await imageDataOf(file);
+            if (skins.has(name)) {
+                // an animal's texture
+                const old = skins.get(name);
+                if (image.width !== old.width || image.height !== old.height)
+                    throw new Error(`${image.width} × ${image.height}, not ${old.width} × ${old.height}`);
+                snapshot({ key: "skin:" + name, image: old });
+                old.data.set(image.data);
+                skinsChanged.add(name);
+                loaded.push("skin:" + name);
+                continue;
+            }
             const maskOf = name.replace(/_mask$/, "");
             const key = maskOf !== name && doc.masks.has(maskOf) ? maskOf + "#mask" : name;
             const old = key === name ? doc.images.get(name) : doc.masks.get(maskOf).mask;
@@ -998,13 +1415,13 @@ async function loadImages(files) {
         changed();
         // the last one loaded is edited: an image, or its mask
         const key = loaded.at(-1);
-        select("image", key.replace("#mask", ""));
+        select(key.startsWith("skin:") ? "skin" : "image", key.replace("#mask", "").replace("skin:", ""));
         if (key.endsWith("#mask")) {
             selection.layer = "mask";
             renderAll();
         }
     }
-    status(failed.length > 0 ? failed.join("; ") : `loaded ${loaded.map(k => k.replace("#mask", "_mask")).join(", ")}`,
+    status(failed.length > 0 ? failed.join("; ") : `loaded ${loaded.map(k => k.replace("#mask", "_mask").replace("skin:", "")).join(", ")}`,
         failed.length > 0);
 }
 
@@ -1028,7 +1445,7 @@ function initControls() {
         setColor([n >> 16, n >> 8 & 255, n & 255]);
     };
     $("patch").onchange = updatePreview;
-    for (const id of ["rows", "cols", "hueStep", "lightStep", "seamBand"]) {
+    for (const id of ["rows", "cols", "hueStep", "lightStep", "seamBand", "brush"]) {
         const input = /** @type {HTMLInputElement} */ ($(id));
         input.oninput = renderColors;        
         input.addEventListener("wheel", (e) => {
@@ -1078,14 +1495,26 @@ function initControls() {
     window.addEventListener("keydown", (e) => {
         if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement)
             return;
-        if ((e.ctrlKey || e.metaKey) && e.key === "z")
+        const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+        if (marquee !== null && arrows[e.key]) {
+            e.preventDefault();
+            moveMarquee(...arrows[e.key]);
+        } else if (marquee !== null && (e.key === "Delete" || e.key === "Backspace")) {
+            eraseMarquee();
+        } else if (marquee !== null && (e.key === "Escape" || e.key === "Enter")) {
+            deselect();
+        } else if ((e.ctrlKey || e.metaKey) && e.key === "z")
             undoRedo("undo", "redo");
         else if ((e.ctrlKey || e.metaKey) && (e.key === "y" || e.key === "Z"))
             undoRedo("redo", "undo");
         else if (!e.ctrlKey && !e.metaKey) {
-            const keys = { b: "pencil", g: "fill", a: "fillAll", i: "picker" };
+            const keys = { b: "pencil", g: "fill", a: "fillAll", m: "select", i: "picker" };
             if (keys[e.key])
                 setTool(keys[e.key]);
+            else if (e.key === "[")
+                $("brush").stepDown();
+            else if (e.key === "]")
+                $("brush").stepUp();
             else if (e.key === "o")
                 offsetHalf();
             else if (e.key === "t")
@@ -1103,4 +1532,5 @@ function initControls() {
 // ---- start: last, after every declaration above (the consts among them aren't there before their line runs)
 
 initControls();
+await loadSkins();
 setDocument(await fromGame());
