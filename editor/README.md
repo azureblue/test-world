@@ -35,7 +35,7 @@ itself.
   starts as copies of the block's images (`name_cutout`) to paint the holes into; normal and cutout choose which texture
   set is edited and shown (in 3 × 3 the faces between cutout blocks are drawn, as in the game). Turned off, the images
   stay. A plant: its image. The edited image's mask (a block's face's, a plant's) is under them.
-- **Tools** (left strip): pencil (B; its size under the pixels: pixels across, round, [ and ] change it; a stroke leaves no gaps, the pixels it covers shown under the pointer), fill (G, the connected pixels of one colour), fill all (A, the whole image), pick a colour (I, or Ctrl+click with any tool); the left button paints, the right one erases
+- **Tools** (left strip): pencil (B; each tool's settings under the pixels, the pencil's size: pixels across, round, [ and ] change it; a stroke leaves no gaps, the pixels it covers shown under the pointer), fill (G, the connected pixels of one colour), fill all (A, the whole image), pick a colour (I, or Ctrl+click with any tool); the left button paints, the right one erases
   (transparent; the tip under the image says so). Select (M): drag a rectangle; dragging inside it moves its pixels
   (Alt: a copy of them), leaving transparent behind (black on a mask); they float over the image while selected (moved
   off the edge, they come back), their transparent pixels showing what's under them; the arrows move it a pixel,
@@ -44,13 +44,14 @@ itself.
   looks: a masked one composed; while its mask is painted, the mask: `name_mask.png`).
 - **Tiled** (T): the edited image shown 3 × 3 (smaller), the middle copy outlined; any copy can be painted (the pixel
   wraps round to the image's), so a seam is seen and painted across.
-- **Seamless:** along x and y, or only along x (the left and right edges: a texture that tiles sideways, its top and
-  bottom kept, a strip of grass over dirt), or only y (along, under the colours). Offset (O) shifts the edited pixels
+- **Seams** (the seams button: their settings under the pixels, where the tool's are; a tool chosen, its own again):
+  along x and y, or only along x (the left and right edges: a texture that tiles sideways, its top and
+  bottom kept, a strip of grass over dirt), or only y (along). Offset (O) shifts the edited pixels
   (the image, or its mask while it's painted) by half its size along them, wrapping round: the edges, where it meets
   its neighbours when tiled, come to the middle (a cross, or a line), to paint over; again, and it's back (no colour
   changes). Make seamless (S) blends each pixel with the one half the size away along them, by how near it is to
-  those edges: at them mostly the shifted one (it tiles without seams), from the seam's width in (seam, under the
-  colours: pixels, 2 by default) all its own, smoothly between; it makes in-between colours near the edges (touch them
+  those edges: at them mostly the shifted one (it tiles without seams), from the seam's width in (width:
+  pixels, 2 by default) all its own, smoothly between; it makes in-between colours near the edges (touch them
   up with the offset), transparency stays all or nothing. Both undoable.
 - **Colours:** the current one (click it for the system picker); the main colour's variations, lighter and darker
   (rows) with the hue a little turned (columns); under them the image's own colours, most used first. Choosing a
@@ -60,7 +61,7 @@ itself.
   touches (or a fill reaches) takes one of them at random.
 - **View:** the selected block or plant on 11 × 11 dirt-grass, or 3 × 3 of it; a selected image upright on its own,
   through the middle (like one of a plant's quads, facing you), its holes see-through. Drag to turn around it, the wheel to zoom; it circles slowly when left
-  alone. The faces have the game's shading by the sun's direction, plants none; a liquid is 7/8 high and see-through (the
+  alone (unless turn is off; ground off: the block or plant alone, its bottom seen; both remembered in the browser). The faces have the game's shading by the sun's direction, plants none; a liquid is 7/8 high and see-through (the
   game's water opacity), drawn last.
 - **Load, Save:** the whole document, one JSON file (`textures.json`):
 

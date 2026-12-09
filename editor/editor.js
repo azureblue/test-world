@@ -848,7 +848,7 @@ function updatePreview() {
     const skin = selection.kind === "skin";
     $("preview").hidden = skin;
     $("skinView").hidden = !skin;
-    $("patchLabel").hidden = skin;
+    $("patchLabel").hidden = $("groundLabel").hidden = $("spinLabel").hidden = skin;
     if (skin) {
         // the animal, its patches in the colouring chosen
         const image = copyOf(skins.get(selection.name)), colouring = skinColouring.get(selection.name);
@@ -862,7 +862,7 @@ function updatePreview() {
     const layer = (image) => Math.max(0, names.indexOf(image));
     const ground = findItem("block", "DIRT_GRASS");
     const g = ground !== undefined ? parts(ground) : null;
-    const groundLayers = g !== null ? [layer(g.top), layer(g.sides), layer(g.bottom)] : [0, 0, 0];
+    const groundLayers = !$("ground").checked ? null : g !== null ? [layer(g.top), layer(g.sides), layer(g.bottom)] : [0, 0, 0];
     let object;
     if (selection.kind === "block") {
         const block = findItem("block", selection.name);
@@ -1334,8 +1334,16 @@ function hslToRgb(h, s, l) {
 
 // ---- controls
 
+/** the settings shown under the pixels: a tool's, or the seams' (the seams button) */
+function showOptions(name) {
+    for (const span of document.querySelectorAll("#toolOptions [data-for]"))
+        span.hidden = span.dataset.for !== name;
+    $("seams").classList.toggle("active", name === "seams");
+}
+
 function setTool(name) {
     tool = name;
+    showOptions(name);
     if (name !== "select" && marquee !== null)
         deselect();
     for (const b of document.querySelectorAll("#tools [data-tool]"))
@@ -1445,6 +1453,22 @@ function initControls() {
         setColor([n >> 16, n >> 8 & 255, n & 255]);
     };
     $("patch").onchange = updatePreview;
+    // the view's ground and turning, remembered in this browser
+    for (const id of ["ground", "spin"]) {
+        try {
+            const kept = localStorage.getItem("editor." + id);
+            if (kept !== null)
+                $(id).checked = kept === "true";
+        } catch { /* no storage: the defaults */ }
+        $(id).addEventListener("change", () => {
+            try {
+                localStorage.setItem("editor." + id, String($(id).checked));
+            } catch { /* not kept */ }
+        });
+    }
+    preview.spin = $("spin").checked;
+    $("spin").addEventListener("change", () => preview.spin = $("spin").checked);
+    $("ground").addEventListener("change", updatePreview);
     for (const id of ["rows", "cols", "hueStep", "lightStep", "seamBand", "brush"]) {
         const input = /** @type {HTMLInputElement} */ ($(id));
         input.oninput = renderColors;        
@@ -1460,6 +1484,8 @@ function initControls() {
     $("tiled").onclick = toggleTiled;
     $("offset").onclick = offsetHalf;
     $("seamless").onclick = makeSeamless;
+    // the seams' settings, or the tool's again
+    $("seams").onclick = () => showOptions($("seams").classList.contains("active") ? tool : "seams");
     $("savePng").onclick = () => savePng();
     $("saveImage").onclick = () => savePng(false);
     $("loadImages").onclick = () => $("imageFiles").click();

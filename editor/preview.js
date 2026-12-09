@@ -73,8 +73,10 @@ export class Preview {
     #texture = null;
     #textureSize = 0;
     #textureLayers = 0;
-    /** the ground's layers: dirt-grass up, sides, down */
+    /** the ground's layers: dirt-grass up, sides, down; none (null): no ground */
     #groundLayers = [0, 0, 0];
+    /** whether it circles when left alone */
+    spin = true;
     /** @type {PreviewObject | null} */
     #object = null;
 
@@ -132,7 +134,7 @@ export class Preview {
     }
 
     /**
-     * @param {number[]} groundLayers dirt-grass's layers: up, sides, down
+     * @param {number[] | null} groundLayers dirt-grass's layers: up, sides, down; null: no ground
      * @param {PreviewObject | null} object
      */
     setScene(groundLayers, object) {
@@ -143,9 +145,10 @@ export class Preview {
 
     #build() {
         const v = [];
-        const [up, side, down] = this.#groundLayers;
+        const ground = this.#groundLayers !== null;
+        const [up, side, down] = this.#groundLayers ?? [0, 0, 0];
         // the ground: its top at z = 0, its outer sides and bottom (seen from below the edge)
-        for (let x = -GROUND; x <= GROUND; x++)
+        for (let x = -GROUND; ground && x <= GROUND; x++)
             for (let y = -GROUND; y <= GROUND; y++)
                 for (let f = 0; f < 6; f++) {
                     const [nx, ny] = FACE_NORMALS[f];
@@ -166,7 +169,7 @@ export class Preview {
                     for (let f = 0; f < 6; f++) {
                         const [nx, ny, nz] = FACE_NORMALS[f];
                         // hidden between blocks of a patch (not cutout ones), and the bottom on the ground
-                        const neighbour = nz === -1 || (o.patch && !o.cutout && nz === 0 && Math.abs(x + nx) <= 1 && Math.abs(y + ny) <= 1);
+                        const neighbour = (nz === -1 && ground) || (o.patch && !o.cutout && nz === 0 && Math.abs(x + nx) <= 1 && Math.abs(y + ny) <= 1);
                         if (neighbour)
                             continue;
                         if (o.model === "liquid")
@@ -210,7 +213,7 @@ export class Preview {
         const now = performance.now();
         const dt = Math.min(0.1, (now - this.#lastFrame) / 1000);
         this.#lastFrame = now;
-        if (now - this.#lastDrag > IDLE_BEFORE_SPIN * 1000)
+        if (this.spin && now - this.#lastDrag > IDLE_BEFORE_SPIN * 1000)
             this.#yaw += SPIN_SPEED * dt;
         this.#draw();
         requestAnimationFrame(() => this.#frame());
