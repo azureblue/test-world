@@ -97,7 +97,9 @@ export const Settings = {
         // vertical, degrees
         fieldOfView: 64,
         near: 0.1,
-        far: 640,
+        // the far plane: past the terrain (world.renderDistance) and the clouds (clouds.distance), so neither is cut off
+        // (the depth's precision is set by near, hardly by far)
+        far: 1000,
         // degrees per pixel of mouse movement
         mouseSensitivity: 0.2
     },
@@ -389,8 +391,9 @@ export const Settings = {
         // how much of the blocks' shading by face they take (0: every face as bright as the top, 1: as a block's: the
         // bottoms dark)
         shading: 0.5,
-        // how far they're drawn (blocks, sideways from the camera), fading out over the last fadeShare of it
-        distance: 600,
+        // how far they're drawn (blocks, sideways from the camera; within camera.far, or they're cut off), fading out
+        // over the last fadeShare of it
+        distance: 1000,
         fadeShare: 0.1
     },
 

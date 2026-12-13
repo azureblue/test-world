@@ -12,7 +12,8 @@ function formatK(n) {
 
 /**
  * Draw calls and triangles per pass of the chunk meshes (solid, cutout leaves, the far leaves drawn opaque, water with
- * its pre-pass, plants, models) and of the entities (one instanced draw, 12 triangles a box before culling), and their
+ * its pre-pass, plants, models), of the entities (one instanced draw, 12 triangles a box before culling) and of the
+ * clouds (their pre-pass and colour pass), and their
  * sums, a line each; the sky and the block outline aren't counted. The triangles' line also the model blocks, particles
  * and entities drawn.
  * @param {import("./mesh/uIntMesh.js").DrawStats} d
@@ -22,7 +23,7 @@ function drawStatsLines(d) {
     const passes = [
         ["solid", d.solidDraws, d.solidTris], ["cutout", d.cutoutDraws, d.cutoutTris], ["leaves opaque", d.opaqueCutoutDraws, d.opaqueCutoutTris],
         ["water", d.waterDraws, d.waterTris], ["plants", d.xQuadDraws, d.xQuadTris], ["models", d.modelDraws, d.modelTris],
-        ["entities", d.entityDraws, d.entityTris]
+        ["entities", d.entityDraws, d.entityTris], ["clouds", d.cloudDraws, d.cloudTris]
     ];
     const draws = passes.reduce((sum, p) => sum + p[1], 0), tris = passes.reduce((sum, p) => sum + p[2], 0);
     return [`draws ${passes.map(([name, n]) => `${name}:${n}`).join(" ")} all:${draws}`,

@@ -124,6 +124,7 @@ export class CloudRenderer {
      * Draws them (after everything else; blending's function the renderer's: premultiplied).
      * @param {{x: number, y: number, z: number}} camPos
      * @param {number} time the world's, seconds (their drift)
+     * @returns {number} the triangles drawn (in each of the two passes)
      */
     draw(camPos, time) {
         const gl = this.#gl, c = Settings.clouds, cell = c.cellSize, tile = this.#tile, r = this.#radius;
@@ -138,7 +139,7 @@ export class CloudRenderer {
             this.#worker.postMessage({ ...this.#asked, n: (2 * r + 1) * tile });
         }
         if (this.#indices === 0)
-            return;
+            return 0;
         this.#program.use();
         gl.uniform3f(this.#origin, m.x0 * cell + drift, m.y0 * cell + c.offset, c.height);
         gl.uniform2f(this.#size, cell, c.thickness);
@@ -161,5 +162,6 @@ export class CloudRenderer {
         if (inside)
             gl.enable(gl.CULL_FACE);
         gl.bindVertexArray(null);
+        return this.#indices / 3;
     }
 }

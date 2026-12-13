@@ -388,6 +388,9 @@ export class DrawStats {
     entities = 0;
     entityDraws = 0;
     entityTris = 0;
+    /** the clouds: their pre-pass and their colour pass, the triangles of both */
+    cloudDraws = 0;
+    cloudTris = 0;
 
     reset() {
         this.solidDraws = 0;
@@ -407,6 +410,8 @@ export class DrawStats {
         this.entities = 0;
         this.entityDraws = 0;
         this.entityTris = 0;
+        this.cloudDraws = 0;
+        this.cloudTris = 0;
     }
 }
 

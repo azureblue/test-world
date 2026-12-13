@@ -614,8 +614,11 @@ export class WorldRenderer {
         gl.depthMask(true);
         gl.cullFace(gl.BACK);
         // the clouds last, over the water too (seen from above them it's behind them); under water no sky
-        if (this.#clouds !== null && !inWater)
-            this.#clouds.draw(camPos, time);
+        if (this.#clouds !== null && !inWater) {
+            const cloudTris = this.#clouds.draw(camPos, time);
+            meshDrawer.stats.cloudDraws = cloudTris > 0 ? 2 : 0;
+            meshDrawer.stats.cloudTris = cloudTris * 2;
+        }
         this.#msaa?.resolve();
         return { chunksInRange, chunksDrawn, inWater };
     }
