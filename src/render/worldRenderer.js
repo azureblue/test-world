@@ -13,6 +13,7 @@ import { GenericBuffer, Resources, writeVoxelWireframe } from "../utils.js";
 import { PARTICLE_FLOATS, PARTICLE_INSTANCE, Particles } from "../world/particles.js";
 import { World } from "../world/world.js";
 import { MultisampleTarget } from "./multisampleTarget.js";
+import { CloudRenderer } from "./cloudRenderer.js";
 import { EntityRenderer } from "./entityRenderer.js";
 import { FallingBlockRenderer } from "./fallingBlockRenderer.js";
 import { SkyRenderer } from "./skyRenderer.js";
@@ -99,7 +100,7 @@ function waterState(colorScale, alpha, fresnelStrength) {
 /**
  * Draws the world from the camera: the opaque blocks, the cutout blocks (leaves with holes, alpha tested, their own
  * program so only they discard), the particles (block fragments, one instanced draw), the sky, the selected block's outline, plants, then water (blended, with an optional
- * depth pre-pass). Owns the shader programs, the block textures and the Camera and Fog uniform
+ * depth pre-pass), then the clouds (blended, with their depth pre-pass). Owns the shader programs, the block textures and the Camera and Fog uniform
  * blocks (shaders/README.md) shared by them.
  */
 export class WorldRenderer {
@@ -213,7 +214,8 @@ export class WorldRenderer {
             particles: await program("particles.vert", "particles.frag"),
             sky: await program("sky.vert", "sky.frag", SkyRenderer.defines()),
             // the animals (docs/proposals/entities.md)
-            entities: await program("entity.vert", "entity.frag", { LIGHT_FALLOFF: Settings.light.falloff })
+            entities: await program("entity.vert", "entity.frag", { LIGHT_FALLOFF: Settings.light.falloff }),
+            clouds: await program("clouds.vert", "clouds.frag")
         };
         return new WorldRenderer(gl, programs, textures, camera, msaa, alphaToCoverage, await EntityRenderer.loadTextures());
     }
@@ -299,6 +301,7 @@ export class WorldRenderer {
 
         this.#sky = new SkyRenderer(gl, programs.sky, fieldOfView, aspect);
         this.#entities = new EntityRenderer(gl, programs.entities, entityTextures);
+        this.#clouds = Settings.clouds.enabled ? new CloudRenderer(gl, programs.clouds, Settings.world.seed) : null;
         this.setDayCycle(dayCycle);
 
         this.#locations.waterColor = water.getUniformLocation("water_color");
@@ -403,6 +406,7 @@ export class WorldRenderer {
     setDayCycle(day) {
         const gl = this.#gl;
         this.#sky.setLook(day);
+        this.#clouds?.setDayCycle(day);
         this.#skyLight[0] = day.skyLight;
         gl.bindBuffer(gl.UNIFORM_BUFFER, this.#cameraBuffer);
         gl.bufferSubData(gl.UNIFORM_BUFFER, this.#cameraOffsets.sun, this.#skyLight);
@@ -419,6 +423,17 @@ export class WorldRenderer {
      * overdraw.frag: setting it does nothing) */
     #faceLightsAt;
 
+    /** the clouds (Settings.clouds.enabled), or none */
+    #clouds;
+
+    /**
+     * The clouds' map from the world's seed (a saved world has its own).
+     * @param {number} seed
+     */
+    setCloudSeed(seed) {
+        this.#clouds?.setSeed(seed);
+    }
+
     /** setDayCycle's cam_sun, written into the Camera buffer */
     #skyLight = new Float32Array(1);
 
@@ -429,9 +444,10 @@ export class WorldRenderer {
      *   model's box: World.raycasti's)
      * @param {boolean} sampleOverdraw with Settings.debug.overdraw: read back this frame's overdraw
      * @param {Particles} [particles] the block fragments to draw (updated for this frame)
+     * @param {number} [time] the world's time, seconds (the clouds' drift)
      * @returns {FrameStats}
      */
-    render(world, highlight, sampleOverdraw, particles = null) {
+    render(world, highlight, sampleOverdraw, particles = null, time = 0) {
         const gl = this.#gl;
         const { cubeSolid, cubeCutout, cubeCutoutFar, xQuads, water, waterDepth, blockHighlight, models } = this.#programs;
         const camera = this.#camera;
@@ -597,6 +613,9 @@ export class WorldRenderer {
         gl.depthFunc(gl.LESS);
         gl.depthMask(true);
         gl.cullFace(gl.BACK);
+        // the clouds last, over the water too (seen from above them it's behind them); under water no sky
+        if (this.#clouds !== null && !inWater)
+            this.#clouds.draw(camPos, time);
         this.#msaa?.resolve();
         return { chunksInRange, chunksDrawn, inWater };
     }

@@ -19,6 +19,8 @@ const _heap_base = instance.exports.__heap_base;
 const open_simplex_2_noise_fbm = instance.exports.open_simplex_2_noise_fbm;
 const open_simplex_2_noise = instance.exports.open_simplex_2_noise;
 const open_simplex_2_noise_fill = instance.exports.open_simplex_2_noise_fill;
+const open_simplex_2_noise3 = instance.exports.open_simplex_2_noise3;
+const open_simplex_2_noise3_fill = instance.exports.open_simplex_2_noise3_fill;
 
 
 export const OPEN_SIMPLEX_NOISE_2D_SOURCE = open_simplex_2_noise;
@@ -110,7 +112,6 @@ export class SimplexNoise {
      * @param {Float64Array} out 
      */
     static fill(seed, x, y, xs, ys, step, out) {
-        console.log("fill");
         const len = xs * ys;
         open_simplex_2_noise_fill(_heap_base, len, seed, x, y, xs, ys, step);
         const wrapped = new Float64Array(mem.buffer, _heap_base, len);
@@ -119,5 +120,32 @@ export class SimplexNoise {
 
     static get(seed, x, y) {
         return open_simplex_2_noise(seed, x, y);
+    }
+}
+
+/**
+ * 3D OpenSimplex2S noise (noise3_ImproveXY: the xy plane's look the best), about -1..1: a 2D field changing in time
+ * as noise3(x, y, time).
+ */
+export class SimplexNoise3 {
+    static get(seed, x, y, z) {
+        return open_simplex_2_noise3(seed, x, y, z);
+    }
+
+    /**
+     * The noise over a grid at one z: xs × ys points, step apart from (x, y), row by row.
+     * @param {number} seed an integer
+     * @param {number} x
+     * @param {number} y
+     * @param {number} z
+     * @param {number} xs
+     * @param {number} ys
+     * @param {number} step
+     * @param {Float64Array} out at least xs × ys long
+     */
+    static fill(seed, x, y, z, xs, ys, step, out) {
+        const len = xs * ys;
+        open_simplex_2_noise3_fill(_heap_base, len, seed, x, y, z, xs, ys, step);
+        out.set(new Float64Array(mem.buffer, _heap_base, len));
     }
 }

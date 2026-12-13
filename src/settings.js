@@ -352,6 +352,48 @@ export const Settings = {
         fogStart: 0.5
     },
 
+    // a layer of blocky, semi-transparent clouds (render/cloudRenderer.js; meshed by worker/cloudWorker.js where
+    // gen/collection/clouds.js says: a node graph, the inspector shows it, gen/inspector/index.html?gen=clouds),
+    // drifting with the world's time
+    clouds: {
+        enabled: true,
+        // the layer's bottom (z, blocks; the sea at 0: the highest mountains reach into it; a third of a block off the
+        // blocks' faces, so where a mountain reaches into it no face of it is at a block face's height: no z-fighting)
+        // and its thickness
+        height: 128 + 1 / 3,
+        thickness: 5,
+        // a cell, blocks across: each a cloud or open sky (their blocky look)
+        cellSize: 10,
+        // the cells moved along x and y by this (blocks): their sides off the blocks' faces too (no z-fighting where a
+        // mountain reaches into the layer; along x the drift moves them anyway, but it can stop on a whole block)
+        offset: 1 / 3,
+        // the clouds' sizes (cells): cumulus (large puffy clouds, well apart), altocumulus (small round cloudlets,
+        // evenly spread), stratocumulus (a layer of long thin rolls along the wind, packed close: their width); the
+        // scale of the noise choosing which the sky has where
+        cumulusSize: 40,
+        altocumulusSize: 8,
+        stratocumulusSize: 14,
+        typeSize: 160,
+        // the weather: a much larger noise (its scale, cells) making the clouds larger where it's high, smaller where
+        // it's low (its weight: how much), so the sky is overcast in places, clear in others (0: the same everywhere)
+        weatherSize: 300,
+        weather: 0.75,
+        // how much of the sky is cloud, 0..1
+        coverage: 0.3,
+        // how fast they drift (along +x), blocks a second
+        speed: 0.6,
+        // their colour in full daylight (shaded by face and the time of day as the blocks are), how much they hide
+        // what's behind them
+        color: "#ffffff",
+        opacity: 0.8,
+        // how much of the blocks' shading by face they take (0: every face as bright as the top, 1: as a block's: the
+        // bottoms dark)
+        shading: 0.5,
+        // how far they're drawn (blocks, sideways from the camera), fading out over the last fadeShare of it
+        distance: 600,
+        fadeShare: 0.1
+    },
+
     water: {
         // how much the water hides what's behind it, 0..1, looking straight down (the water shader's alpha, see fresnel)
         opacity: 0.76,

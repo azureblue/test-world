@@ -7,6 +7,7 @@ import { hash01, mix32 } from "../../noise/hash.js";
 import { DomainProcessor, DomainWrap, Noise, Processor } from "../../noise/noise.js";
 import { SimplexNoise } from "../../noise/opensimplex2.js";
 import { LinearCurve, point, SmoothCurve, TerraceCurve } from "../curve.js";
+import { NodeGraph } from "../graph.js";
 import { CurveNode, GenericNode, GenNode } from "../node.js";
 import { SPECIES, TreeBuilder } from "../trees/treeBuilder.js";
 import { LruCache } from "../../utils.js";
@@ -209,14 +210,10 @@ Object.freeze(BIOME_COLORS);
  * their borders and every generation is the same.
  */
 export class ClimateGenerator extends ChunkGenerator {
-    /** @type {import("../inspector/layerView.js").Layer[]} in the order the inspector shows them */
-    layers;
-    /** for the inspector: heights below are the sea */
-    seaLevel = SEA_LEVEL;
+    /** its layers, as the inspector shows them (graph.js) */
+    #graph = new NodeGraph();
     /** the layers by node name */
     #nodes;
-    // iteration ids for the nodes' caches: one per column evaluated, never repeated
-    #iteration = 0;
     // the graph is evaluated this far from the asked column: noise is 0 at the origin, every layer would be there
     #offsetX;
     #offsetY;
@@ -257,11 +254,10 @@ export class ClimateGenerator extends ChunkGenerator {
             }), name);
         // the layers the inspector shows, in the order declared: view "height", "temperature", "humidity",
         // "categories" (with more, e.g. names), or a range [min, max] (grey)
-        this.layers = [];
-        const show = (node, view, about, more = {}) => {
-            this.layers.push(Array.isArray(view) ? { node, view: "grey", range: view, about } : { node, view, about, ...more });
-            return node;
-        };
+        const graph = this.#graph;
+        graph.seaLevel = SEA_LEVEL;
+        graph.about = "the world from above, a pixel scale blocks";
+        const show = graph.show.bind(graph);
 
         const continentalness = show(noise("continentalness", 1, { frequency: 0.00045, octaves: 6, warp: [101, 0.001, 200] }),
             [-1, 1], "oceans (low) and continents (high)");
@@ -477,6 +473,19 @@ export class ClimateGenerator extends ChunkGenerator {
         return new ClimateGenerator(seed);
     }
 
+    /** the inspector's (inspector/README.md): its graph's layers, the sea level */
+    get layers() {
+        return this.#graph.layers;
+    }
+
+    get seaLevel() {
+        return this.#graph.seaLevel;
+    }
+
+    get about() {
+        return this.#graph.about;
+    }
+
     /**
      * Evaluates every layer at a column; their nodes' gen(x, y, iteration) then read the values from their caches
      * (x and y aren't used again: the graph is evaluated at the seed's offset).
@@ -487,10 +496,7 @@ export class ClimateGenerator extends ChunkGenerator {
         y += this.#offsetY;
         // the lake's level is from the graph at other columns: before this column's iteration
         this.#lakeAt(x, y);
-        const iteration = ++this.#iteration;
-        for (const layer of this.layers)
-            layer.node.gen(x, y, iteration);
-        return iteration;
+        return this.#graph.evaluate(x, y);
     }
 
     /**
@@ -524,7 +530,7 @@ export class ClimateGenerator extends ChunkGenerator {
             const n = this.#nodes;
             let min = Infinity, max = -Infinity, suits = true;
             for (const [dx, dy] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
-                const it = ++this.#iteration;
+                const it = this.#graph.nextIteration();
                 const h = n["raw height"].gen(x + dx, y + dy, it);
                 min = Math.min(min, h);
                 max = Math.max(max, h);

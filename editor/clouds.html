@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <link rel="icon" href="../favicon.png" type="image/png">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clouds</title>
+    <style>
+        /* the clouds from above (src/render/cloudField.js, Settings.clouds: the game's, URL parameters too, e.g.
+           ?clouds.cumulusSize=24), a pixel a cell, from cell (0, 0) */
+        body {
+            margin: 0;
+            background: #1e2126;
+        }
+
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="clouds"></canvas>
+    <script type="module">
+        import { CloudField } from "../src/render/cloudField.js";
+        import { Settings } from "../src/settings.js";
+
+        const size = 1024, canvas = document.getElementById("clouds");
+        canvas.width = canvas.height = size;
+        const cells = new CloudField(Settings.world.seed | 0, Settings.clouds).cells(0, 0, size, size);
+        const image = new ImageData(size, size);
+        cells.forEach((cloud, i) => image.data.set(cloud ? [245, 245, 245, 255] : [77, 143, 242, 255], i * 4));
+        canvas.getContext("2d").putImageData(image, 0, 0);
+    </script>
+</body>
+
+</html>

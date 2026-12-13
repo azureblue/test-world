@@ -1,14 +1,16 @@
-import { ChunkGeneratorFactory } from "../registry.js";
+import { GENERATOR_NAMES } from "../generatorNames.js";
+import { GRAPHS } from "../graphs.js";
 import { CurveNode } from "../node.js";
+import { ChunkGeneratorFactory } from "../registry.js";
 import { renderTerrain } from "../test/terrainRenderer.js";
 import { CurvePlot } from "./curvePlot.js";
 import { renderLayers } from "./layerView.js";
 
 /**
- * The inspector page (index.html) of a generator of the registry (?gen=): the plots of its curve nodes, every layer of
- * its graph over the same area, the values of all of them under the mouse, a legend of the categories layers, the
- * height in 3D. The generator has to be inspectable (README.md). The settings are kept in the URL
- * (?gen=&seed=&x=&y=&scale=&size=).
+ * The inspector page (index.html) of a node graph (?gen=: a graph of gen/graphs.js, a generator of the registry, or a
+ * module's path): the plots of its curve nodes, every layer of it over the same area, the values of all of them under
+ * the mouse, a legend of the categories layers, the height in 3D. It has to be inspectable (README.md). The settings
+ * are kept in the URL (?gen=&seed=&x=&y=&scale=&size=).
  */
 
 const $ = (id) => document.getElementById(id);
@@ -28,8 +30,13 @@ async function render() {
     const { gen, seed, x, y, scale, size } = settings();
     history.replaceState(null, "", "?" + FIELDS.map(f => `${f}=${encodeURIComponent($(f).value)}`).join("&"));
     if (generatorKey !== gen + "/" + seed) {
-        generator = await ChunkGeneratorFactory.createForName(gen, seed);
+        generator = await inspectable(gen, seed);
         generatorKey = gen + "/" + seed;
+        $("about").textContent = generator.about ?? "";
+        if (!params.has("scale") && generator.scale !== undefined) {
+            $("scale").value = generator.scale;
+            return render();
+        }
         if (!Array.isArray(generator.layers) || typeof generator.evaluate !== "function") {
             $("probe").textContent = `"${gen}" isn't inspectable: it has no layers and evaluate() (see README.md)`;
             return;
@@ -63,7 +70,25 @@ async function render() {
     });
     renderCurves();
     $("probe").textContent = `${generator.layers.length} layers, ${size}×${size} columns in ${ms.toFixed(0)} ms ` +
-        `(${(size * scale).toFixed(0)} blocks across, centre ${x}, ${y})`;
+        `(${(size * scale).toFixed(0)} across, centre ${x}, ${y})`;
+}
+
+/** the page's own URL parameters at the start (a graph's starting scale only when the URL gives none) */
+const params = new URLSearchParams(location.search);
+
+/**
+ * What ?gen= names: a graph of gen/graphs.js, a module's path (ending in .js) whose graph(seed) makes one (or whose
+ * world(seed) makes a generator), or a generator of the registry.
+ */
+async function inspectable(name, seed) {
+    if (Object.hasOwn(GRAPHS, name))
+        return await GRAPHS[name](seed);
+    if (name.endsWith(".js")) {
+        const module = await import(new URL(name, location.href).href);
+        if (typeof module.graph === "function")
+            return await module.graph(seed);
+    }
+    return await ChunkGeneratorFactory.createForName(name, seed);
 }
 
 /** the world column under the mouse */
@@ -101,6 +126,7 @@ function renderCurves() {
         }
     curvePlots = curveLayers.map((layer, k) => new CurvePlot(layer.node, samples[k]));
     $("curves").replaceChildren(...curvePlots.map(p => p.figure));
+    $("curvesTitle").hidden = curvePlots.length === 0;
 }
 
 /** the legends of the categories layers */
@@ -140,7 +166,7 @@ function render3d() {
 }
 
 export function start() {
-    const params = new URLSearchParams(location.search);
+    $("names").replaceChildren(...[...Object.keys(GRAPHS), ...GENERATOR_NAMES].map(name => new Option(name, name)));
     for (const f of FIELDS)
         if (params.has(f))
             $(f).value = params.get(f);

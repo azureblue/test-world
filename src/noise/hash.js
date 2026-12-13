@@ -29,6 +29,20 @@ export function mix32(x) {
 }
 
 /**
+ * A noise's seed from the world's and the noise's name ("clouds", "weather"): each name its own, unrelated to the
+ * others' and to nearby seeds' (the name's FNV-1a hash, mixed with the seed).
+ * @param {number} seed an integer
+ * @param {string} name
+ * @returns {number} a 32-bit integer
+ */
+export function namedSeed(seed, name) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < name.length; i++)
+        h = Math.imul(h ^ name.charCodeAt(i), 0x01000193);
+    return mix32(mix32(seed) ^ h) | 0;
+}
+
+/**
  * Hash integer cell coords + seed into float [0,1).
  * @param {number} seed unsigned-ish
  * @param {number} ix integer

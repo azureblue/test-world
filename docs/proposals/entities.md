@@ -222,6 +222,16 @@ evenly over the grass.
 - Saving them with their chunk (saving-animals.md); more kinds (a shared brain with parameters); hitting them (knockback, a red flash),
   drops when there are items; shearing (wool regrowing when it eats).
 - Many entities: the worker sends only the ones near each client, and less often far away.
+- Drawing many: now each box is an instance of 19 floats (`entityRenderer.js`: its 3 × 4 transform, worked out on the
+  CPU every frame from the animal's yaw, head pitch and legs' swing; its texture's size and corner, which never
+  change; the light), about 76 KB and a loop over ~1000 boxes a frame for 100 animals: well under a millisecond, so
+  not yet. With thousands (or players as entities: multiplayer.md) the boxes go to the GPU once (a uniform buffer or
+  a small texture: each look's boxes' size, from, pivot, turn, uv, texture size) and each frame only the animals are
+  sent, ~8 floats each (place, yaw, head pitch, swing, light): `entity.vert` finds its box (`gl_InstanceID` within its
+  look, a draw per look or the look's first box sent along) and turns it itself, as the draw loop does now. About 20
+  times less sent, the per-box trigonometry off the CPU. (The faces' `if` chain in `entity.vert` stays: a few
+  assignments per vertex, 36 a box, too few to matter; a table of the faces' axes would be no faster and harder to
+  read.)
 - Spreading out: in a closed space (a pen) the sheep crowd in the middle. A spot (`Senses.pickSpot`) is kept only with
   the whole straight way there clear, so from near a wall most spots are thrown away and the ones kept lie towards
   the middle (random waypoints' bias); and nothing keeps them apart but bumping. So: a blocked way stops short (the

@@ -52,6 +52,11 @@
             display: block;
         }
 
+        #about {
+            color: #999;
+            margin-bottom: 4px;
+        }
+
         #probe {
             white-space: pre;
             font-family: ui-monospace, monospace;
@@ -88,6 +93,12 @@
             cursor: default;
         }
 
+        /* hidden until asked for (the canvases' display: block would show it) */
+        canvas[hidden],
+        h3[hidden] {
+            display: none;
+        }
+
         #terrain {
             width: 800px;
             height: 600px;
@@ -97,19 +108,21 @@
 
 <body>
     <div class="controls">
-        <label>generator <input id="gen" value="climate"></label>
+        <label>graph <input id="gen" value="climate" list="names"></label>
+        <datalist id="names"></datalist>
         <label>seed <input id="seed" type="number" value="1"></label>
         <label>x <input id="x" type="number" value="0"></label>
         <label>y <input id="y" type="number" value="0"></label>
-        <label>blocks per pixel <input id="scale" type="number" value="4" min="0.25" step="any"></label>
+        <label>scale <input id="scale" type="number" value="4" min="0.25" step="any"></label>
         <label>pixels <input id="size" type="number" value="256" min="32" step="32"></label>
         <button id="render">render</button>
         <button id="render3d">3D terrain</button>
         <span>click a map to move there; hover to read every layer</span>
     </div>
+    <div id="about"></div>
     <div id="probe"></div>
     <div class="legend" id="legend"></div>
-    <h3>Curves <small>(the input's values in the view as a histogram; the mouse's on the maps as a line)</small></h3>
+    <h3 id="curvesTitle">Curves <small>(the input's values in the view as a histogram; the mouse's on the maps as a line)</small></h3>
     <div class="curves" id="curves"></div>
     <h3>Layers</h3>
     <div class="layers" id="layers"></div>

@@ -64,6 +64,8 @@ export class Game {
     #fpsCounter = new FPSCounter();
     #lastFrameTime = performance.now();
     #lastFrame = null;
+    /** the world's time, seconds (World.worldTime: the server's; the page's own until it's known) */
+    #time = 0;
 
     /**
      * Starts the game in the page: a canvas filling the window in the container, the item bar, the stats overlay
@@ -107,6 +109,7 @@ export class Game {
         this.camera.changeYaw(cameraSettings.startYaw);
         this.camera.changePitch(cameraSettings.startPitch);
         this.renderer = await WorldRenderer.create(gl, textures, this.camera);
+        this.renderer.setCloudSeed(this.#openWorld?.info.seed ?? Settings.world.seed);
         this.world = new World(this.renderer.meshHandler);
         this.player = new Player(this.world, cameraSettings.startPosition);
         this.ticker = new Ticker(Settings.simulation.tickRate, Settings.simulation.maxTicksPerFrame);
@@ -345,10 +348,12 @@ export class Game {
         const worldTime = world.worldTime(now);
         if (dayCycle.advance(worldTime === null ? frameTime : worldTime - dayCycle.time))
             this.renderer.setDayCycle(dayCycle);
+        // the clouds drift by it (the page's own until the server's is known)
+        this.#time = worldTime ?? this.#time + frameTime;
 
         const frameNumber = this.#fpsCounter.getCurrentFrame();
         this.#lastFrame = this.renderer.render(world, this.interaction.target,
-            frameNumber % Settings.debug.overdrawSampleInterval === 0, this.particles);
+            frameNumber % Settings.debug.overdrawSampleInterval === 0, this.particles, this.#time);
         this.#stats.update(frameNumber, {
             camera, player, world, renderer: this.renderer, frame: this.#lastFrame,
             fps: this.#fpsCounter.fps(), target: this.interaction.target,
