@@ -114,6 +114,15 @@ const RAIN_SHADOW_DISTANCE = 500;
 const COLUMN_CACHE_SIZE = 64;
 
 /**
+ * The floor under water, by the soil (no bare dirt or grass under water): gravel where it's lowest, clay where it's
+ * highest, sand between.
+ * @returns {number} the block
+ */
+function floorOf(soil) {
+    return soil < -0.35 ? B.GRAVEL : soil > 0.3 ? B.CLAY : B.SAND;
+}
+
+/**
  * The patch a land column is in: the biome's (by the soil), a rock outcrop (lowest soil, not in sand), or null.
  * @returns {number | null} the block
  */
@@ -577,7 +586,7 @@ export class ClimateGenerator extends ChunkGenerator {
         const raw = new Int32Array(R * R);
         const biomes = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE);
         const soils = new Float32Array(CHUNK_SIZE * CHUNK_SIZE);
-        const waters = new Int32Array(CHUNK_SIZE * CHUNK_SIZE);
+        const waters = new Int32Array(CHUNK_SIZE * CHUNK_SIZE), wets = new Int32Array(CHUNK_SIZE * CHUNK_SIZE);
         const nodes = this.#nodes;
         for (let y = -2; y <= CHUNK_SIZE + 1; y++)
             for (let x = -2; x <= CHUNK_SIZE + 1; x++) {
@@ -587,7 +596,9 @@ export class ClimateGenerator extends ChunkGenerator {
                 if (x >= 0 && y >= 0 && x < CHUNK_SIZE && y < CHUNK_SIZE) {
                     biomes[y * CHUNK_SIZE + x] = nodes.biome.gen(wx, wy, it);
                     soils[y * CHUNK_SIZE + x] = nodes.soil.gen(wx, wy, it);
-                    waters[y * CHUNK_SIZE + x] = biomes[y * CHUNK_SIZE + x] === BIOMES.LAKE ? nodes["lake level"].gen(wx, wy, it) : SEA_LEVEL;
+                    const lakeLevel = nodes["lake level"].gen(wx, wy, it);
+                    waters[y * CHUNK_SIZE + x] = biomes[y * CHUNK_SIZE + x] === BIOMES.LAKE ? lakeLevel : SEA_LEVEL;
+                    wets[y * CHUNK_SIZE + x] = Math.max(SEA_LEVEL, lakeLevel);
                 }
             }
         const E = CHUNK_SIZE + 2;
@@ -602,6 +613,9 @@ export class ClimateGenerator extends ChunkGenerator {
         const column = {
             heights: new Int32Array(size), tops: new Uint32Array(size), fillers: new Uint32Array(size),
             depths: new Uint8Array(size), plants: new Uint32Array(size), waters, trees: this.#trees(startX, startY),
+            // the water a column's sides can face (its own, or a lake's next to it: the lake level near one) and its
+            // floor block (floorOf): dirt below that water is the floor's
+            wets, floors: new Uint32Array(size),
             // the sandstone under the filler (SANDSTONE_DEPTH), blocks
             sandstone: new Uint8Array(size),
             // per stone (STONES), per block column: its bands' height offset, their thickness
@@ -626,13 +640,13 @@ export class ClimateGenerator extends ChunkGenerator {
                 const look = BIOME_LOOKS[biome];
                 const soil = soils[i], water = waters[i], wx = startX + x, wy = startY + y;
                 let top = look.top, filler = look.filler, depth = look.depth;
-                // the sea, river and lake floor: patches of gravel (most in the deep) and of dirt (not deep)
+                // the sea, river and lake floor: patches of gravel (most in the deep) and of clay (not deep)
                 if (biome === BIOMES.OCEAN || biome === BIOMES.RIVER || biome === BIOMES.LAKE) {
                     const deep = h < water - 14;
                     if (soil < (deep ? 0.15 : -0.35))
                         top = filler = B.GRAVEL;
                     else if (!deep && soil > 0.3)
-                        top = filler = B.DIRT;
+                        top = filler = B.CLAY;
                     else if (biome === BIOMES.RIVER && soil > -0.05)
                         top = B.SAND;
                 }
@@ -668,13 +682,18 @@ export class ClimateGenerator extends ChunkGenerator {
                     const [least, most] = biome === BIOMES.DESERT ? DESERT_SANDSTONE_DEPTH : SANDSTONE_DEPTH;
                     column.sandstone[i] = least + Math.floor(hash01(this.seed ^ 0x5a2d, wx, wy) * (most - least + 1));
                 }
+                // no bare dirt under water: a top below the water's level (sunk, or by a lake) the floor's block (the
+                // filler below it too: #fill)
+                column.floors[i] = floorOf(soil);
+                if ((top === B.DIRT || top === B.DIRT_GRASS) && h - 1 < wets[i])
+                    top = column.floors[i];
                 column.heights[i] = h;
                 column.tops[i] = top;
                 column.fillers[i] = filler;
                 column.depths[i] = depth;
-                // plants: the biome's on its top block; under shallow water, on dirt and a few on sand
+                // plants: the biome's on its top block; under shallow water, on clay and a few on sand
                 const plants = h >= water ? (top === look.top ? look.plants ?? 0 : 0)
-                    : h > water - 14 && h < water - 1 ? (top === B.DIRT ? 0.35 : top === B.SAND ? 0.05 : 0) : 0;
+                    : h > water - 14 && h < water - 1 ? (top === B.CLAY ? 0.35 : top === B.SAND ? 0.05 : 0) : 0;
                 if (hash01(this.seed ^ 0x5eed, wx, wy) < plants)
                     column.plants[i] = hash01(this.seed ^ 0x9a17, wx, wy) < 0.5 ? B.GRASS_SHORT_0 : B.GRASS_SHORT_1;
             }
@@ -784,7 +803,7 @@ export class ClimateGenerator extends ChunkGenerator {
         const chunk = new ChunkBlockData();
         const column = this.#column(chunkPos.x, chunkPos.y);
         const startH = chunkPos.z * CHUNK_SIZE, endH = startH + CHUNK_SIZE;
-        const { heights, tops, fillers, depths, plants, waters } = column;
+        const { heights, tops, fillers, depths, plants, waters, wets, floors } = column;
         // a band's patches in this chunk (by stone and band), worked out when first needed
         const patches = new Map();
         const patched = (n, band, i) => {
@@ -818,7 +837,10 @@ export class ClimateGenerator extends ChunkGenerator {
                 // or filler of rock too
                 const fillerFrom = ground - 1 - depths[i], sandstoneFrom = fillerFrom - column.sandstone[i];
                 for (let h = startH; h < Math.min(ground, endH); h++) {
-                    const block = h === ground - 1 ? tops[i] : h >= fillerFrom ? fillers[i] : h >= sandstoneFrom ? B.SANDSTONE : B.ROCK;
+                    let block = h === ground - 1 ? tops[i] : h >= fillerFrom ? fillers[i] : h >= sandstoneFrom ? B.SANDSTONE : B.ROCK;
+                    // no dirt below the water around (its sides can face it): the floor's
+                    if (block === B.DIRT && h < wets[i])
+                        block = floors[i];
                     chunk.setHXY(h - startH, x, y, block === B.ROCK ? rockAt(i, h) : block);
                 }
                 // a plant on the ground
