@@ -36,10 +36,16 @@ class CellularGenerator extends Generator {
     }
 }
 
+/**
+ * The cellular noise at (x, y): a feature point in each unit cell (placed by the seed), F1 and F2 the squared distances
+ * to the nearest two; operator(F1, F2, nx, ny) makes the value, (nx, ny) the cell of the nearest point (which point
+ * it is: the same over its whole Voronoi cell).
+ */
 export function worley(seed, x, y, operator = WorleyOperators.defaultF1DistOperator) {
 
     let F1 = Infinity;
     let F2 = Infinity;
+    let nx = 0, ny = 0;
 
     const cx = Math.floor(x);
     const cy = Math.floor(y);
@@ -59,12 +65,14 @@ export function worley(seed, x, y, operator = WorleyOperators.defaultF1DistOpera
             if (d2 < F1) {
                 F2 = F1;
                 F1 = d2;
+                nx = ix;
+                ny = iy;
             } else if (d2 < F2) {
                 F2 = d2;
             }
         }
     }
-    return operator(F1, F2);
+    return operator(F1, F2, nx, ny);
 }
 
 export class WorleyOperators {

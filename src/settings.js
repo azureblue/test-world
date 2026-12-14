@@ -384,10 +384,10 @@ export const Settings = {
         coverage: 0.3,
         // how fast they drift (along +x), blocks a second
         speed: 0.6,
-        // their colour in full daylight (shaded by face and the time of day as the blocks are), how much they hide
-        // what's behind them
+        // their colour in full daylight (shaded by face and the time of day as the blocks are), how much the most opaque
+        // ones hide what's behind them (each cloud a share of it: gen/collection/clouds.js, OPACITY)
         color: "#ffffff",
-        opacity: 0.8,
+        opacity: 0.95,
         // how much of the blocks' shading by face they take (0: every face as bright as the top, 1: as a block's: the
         // bottoms dark)
         shading: 0.5,

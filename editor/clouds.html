@@ -26,12 +26,18 @@
     <script type="module">
         import { CloudField } from "../src/render/cloudField.js";
         import { Settings } from "../src/settings.js";
+        import { OPACITY_LEVELS } from "../src/gen/collection/clouds.js";
 
         const size = 1024, canvas = document.getElementById("clouds");
         canvas.width = canvas.height = size;
         const cells = new CloudField(Settings.world.seed | 0, Settings.clouds).cells(0, 0, size, size);
         const image = new ImageData(size, size);
-        cells.forEach((cloud, i) => image.data.set(cloud ? [245, 245, 245, 255] : [77, 143, 242, 255], i * 4));
+        // a cloud over the sky as much as it's opaque (its level's share of Settings.clouds.opacity)
+        const sky = [77, 143, 242], cloud = [245, 245, 245];
+        cells.forEach((level, i) => {
+            const a = level / OPACITY_LEVELS * Settings.clouds.opacity;
+            image.data.set([...sky.map((c, k) => c + (cloud[k] - c) * a), 255], i * 4);
+        });
         canvas.getContext("2d").putImageData(image, 0, 0);
     </script>
 </body>

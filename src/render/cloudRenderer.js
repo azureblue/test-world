@@ -15,7 +15,8 @@ const TILE_BLOCKS = 192;
  *
  * Semi-transparent, drawn last (over the water too) with a depth pre-pass, as the water: their depth first, then their
  * colour where they're the nearest, so a pixel blends only the nearest cloud face (no box's top seen through its own
- * side, no darker seams). Shaded by face as the blocks (the day's face lights), fading out at the far end.
+ * side, no darker seams). Shaded by face as the blocks (the day's face lights); each cloud its own opacity (a share of
+ * Settings.clouds.opacity: the generator's, in the vertices); fading out at the far end.
  */
 export class CloudRenderer {
     /** @type {WebGL2RenderingContext} */
@@ -77,8 +78,11 @@ export class CloudRenderer {
         // the settings changed from their defaults (URL parameters), so the worker has the same
         this.#worker = new Worker(Resources.relativeToRoot(`./worker/cloudWorker.js?${settingsParams()}`), { type: "module" });
         this.#worker.onmessage = ({ data }) => {
-            if (data.ready)
+            if (data.ready) {
                 this.#workerReady = true;
+                program.use();
+                gl.uniform1f(program.getUniformLocation("u_opacity_step"), 1 / data.opacityLevels);
+            }
             else
                 this.#onMesh(data);
         };
