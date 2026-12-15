@@ -1,4 +1,4 @@
-import { canGoFullscreen, enterFullscreen, openedFullscreen } from "./screenMode.js";
+import { canGoFullscreen, enterFullscreen, exitFullscreen, isFullscreen, openedFullscreen } from "./screenMode.js";
 import { Settings } from "./settings.js";
 
 /**
@@ -32,6 +32,8 @@ export function touchControlsWanted() {
  *   slower near its centre), pushed past Settings.touch.sprintBeyond times its radius: sprint;
  * - a touch anywhere else looks around as it's dragged;
  * - a tap anywhere (a touch not dragged): a jump;
+ * - a touch pulled in from an edge of the screen (Settings.touch.edgeExit: where the phone's bars are swiped in, which
+ *   the system hides again in a moment) leaves fullscreen: the game's menu, the bars staying;
  * - three buttons: break, place, jump (held: jumping on, flying up, swimming up; tapped twice quickly: fly on or off);
  *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
  *   leaving fullscreen opens the menu).
@@ -57,6 +59,9 @@ export class TouchControls {
     /** the finger looking around: its pointer id, where it is and started, whether it was dragged
      * @type {{id: number, x: number, y: number, startX: number, startY: number, moved: boolean} | null} */
     #lookTouch = null;
+    /** a finger that went down at an edge of the screen: its pointer id, where it started; null: none
+     * @type {{id: number, x: number, y: number} | null} */
+    #edgeTouch = null;
     /** CSS pixels dragged since the last takeLook */
     #look = { x: 0, y: 0 };
     /** the jump button held */
@@ -133,6 +138,7 @@ export class TouchControls {
 
     /** lets go of everything held: the joystick, looking, jumping */
     release() {
+        this.#edgeTouch = null;
         this.#endStick();
         this.#lookTouch = null;
         this.#jumpHeld = false;
@@ -194,7 +200,15 @@ export class TouchControls {
         e.preventDefault();
         if (this.#pause)
             return;
-        const onLeft = e.clientX < this.#root.clientWidth * 0.4;
+        // at an edge, fullscreen: the phone's bars being swiped in (no joystick, no looking)
+        const edge = Settings.touch.edgeExit, w = this.#root.clientWidth, h = this.#root.clientHeight;
+        if (edge > 0 && this.#edgeTouch === null && isFullscreen()
+            && (e.clientX < edge || e.clientY < edge || e.clientX > w - edge || e.clientY > h - edge)) {
+            this.#root.setPointerCapture(e.pointerId);
+            this.#edgeTouch = { id: e.pointerId, x: e.clientX, y: e.clientY };
+            return;
+        }
+        const onLeft = e.clientX < w * 0.4;
         if (onLeft && this.#stickTouch === null) {
             this.#root.setPointerCapture(e.pointerId);
             this.#stickTouch = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
@@ -210,6 +224,14 @@ export class TouchControls {
 
     /** @param {PointerEvent} e */
     #pointerMove(e) {
+        const edge = this.#edgeTouch;
+        if (edge?.id === e.pointerId) {
+            if (Math.hypot(e.clientX - edge.x, e.clientY - edge.y) > Settings.touch.tapDistance) {
+                this.#edgeTouch = null;
+                exitFullscreen();
+            }
+            return;
+        }
         if (this.#stickTouch?.id === e.pointerId) {
             this.#moveStick(e.clientX, e.clientY);
             return;
@@ -233,6 +255,13 @@ export class TouchControls {
      * @param {boolean} lifted the finger lifted (not cancelled by the browser)
      */
     #pointerUp(e, lifted) {
+        if (this.#edgeTouch?.id === e.pointerId) {
+            this.#edgeTouch = null;
+            // cancelled: the system took the swipe (its bars shown)
+            if (!lifted)
+                exitFullscreen();
+            return;
+        }
         let tapped = false;
         if (this.#stickTouch?.id === e.pointerId) {
             tapped = !this.#stickTouch.moved;

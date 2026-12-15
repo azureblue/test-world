@@ -267,6 +267,10 @@ export const Settings = {
         // a touch not dragged further than this (CSS pixels): a tap, a jump held this many seconds
         tapDistance: 10,
         tapJumpTime: 0.15,
+        // CSS pixels: a touch starting this near an edge of the screen (where the phone's bars are swiped in) and
+        // pulled inward further than tapDistance, or taken by the system, leaves fullscreen: the menu, the phone's
+        // bars staying; 0: off
+        edgeExit: 16,
         // seconds: the jump button pressed again within it: fly on or off
         doubleTapTime: 0.3,
         // the canvas drawn at the screen's own pixels (devicePixelRatio: sharp) up to this many per CSS pixel; a phone's
