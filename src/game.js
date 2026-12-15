@@ -12,11 +12,12 @@ import { Player, PlayerInput } from "./player.js";
 import { WorldRenderer } from "./render/worldRenderer.js";
 import { WorldInfo } from "./save/worldInfo.js";
 import { WorldStore } from "./save/worldStore.js";
+import { canGoFullscreen, enterFullscreen, isFullscreen, onFullscreenChange } from "./screenMode.js";
 import { Settings } from "./settings.js";
 import { StatsOverlay } from "./statsOverlay.js";
 import { dayCycle } from "./sun.js";
 import { Ticker } from "./ticker.js";
-import { canGoFullscreen, enterFullscreen, isFullscreen, onFullscreenChange, TouchControls, touchControlsWanted } from "./touch.js";
+import { TouchControls, touchControlsWanted } from "./touch.js";
 import { Particles } from "./world/particles.js";
 import { World } from "./world/world.js";
 

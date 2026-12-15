@@ -1,8 +1,10 @@
+import { canGoFullscreen, enterFullscreen, exitFullscreen, isFullscreen, onFullscreenChange } from "../screenMode.js";
 import { button, element } from "./dom.js";
 import { worldUrl } from "./worldMenu.js";
 
 /**
- * The menu in the game (shown when the mouse is released, Esc): back to the game, save, leave to the world menu.
+ * The menu in the game (shown when the mouse is released, Esc): back to the game, save, fullscreen, leave to the world
+ * menu.
  */
 export class GameMenu {
     #root;
@@ -30,7 +32,13 @@ export class GameMenu {
         this.#saveButton.hidden = worldName === null;
         this.#quitButton = button(worldName === null ? "Quit to the worlds" : "Save and quit to the worlds", () => this.#quit());
         this.#status = element("p", "menu-status");
-        const buttons = element("div", "menu-column", resume, this.#saveButton, this.#quitButton);
+        // fullscreen on or off (where the browser has it)
+        const fullscreen = button("", () => isFullscreen() ? exitFullscreen() : enterFullscreen());
+        const fullscreenLabel = () => fullscreen.textContent = isFullscreen() ? "Leave fullscreen" : "Fullscreen";
+        fullscreenLabel();
+        onFullscreenChange(fullscreenLabel);
+        fullscreen.hidden = !canGoFullscreen();
+        const buttons = element("div", "menu-column", resume, this.#saveButton, fullscreen, this.#quitButton);
         // the touch controls: the inventory from here (no key for it)
         if (actions.inventory)
             resume.after(button("Inventory", actions.inventory));
