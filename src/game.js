@@ -393,15 +393,15 @@ export class Game {
         input.jump = moves(controls.jump);
         input.down = moves(controls.down);
         input.sprint = moves(controls.sprint);
-        // the joystick, unless a movement key is held too; flying slower (Settings.touch.flySpeed)
+        // the joystick, unless a movement key is held too: walking (slower) or running (the walk speed); flying slower
+        // (Settings.touch.flySpeed)
         const touch = this.#touch;
         if (touch !== null && controls.enabled) {
             if (input.forward === 0 && input.right === 0 && (touch.forward !== 0 || touch.right !== 0)) {
                 input.forward = touch.forward;
                 input.right = touch.right;
-                input.sprint ||= touch.sprint;
-                if (this.player.mode === "fly")
-                    input.amount = Settings.touch.flySpeed;
+                input.amount = (touch.run ? 1 : Settings.touch.walkSpeed)
+                    * (this.player.mode === "fly" ? Settings.touch.flySpeed : 1);
             }
             input.jump ||= touch.jump;
         }

@@ -497,9 +497,27 @@ body.touch .inventory-grid {
     display: none;
 }
 
-/* pushed past its ring: sprinting */
-.touch-stick.sprint {
-    border-color: #ffd34d;
+/* pushed far: running */
+.touch-stick.run {
+    border-color: rgba(255, 255, 255, 0.85);
+}
+
+/* where the joystick is used: on the left, level with the jump button (touch.js sets --stick-radius) */
+.touch-stick-hint {
+    position: absolute;
+    left: calc(32px + env(safe-area-inset-left));
+    bottom: calc(var(--slot) + 32px + env(safe-area-inset-bottom) + var(--button) / 2 - var(--stick-radius));
+    width: calc(2 * var(--stick-radius));
+    height: calc(2 * var(--stick-radius));
+    box-sizing: border-box;
+    border: 1.5px solid rgba(255, 255, 255, 0.18);
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.06);
+    pointer-events: none;
+}
+
+.touch-stick-hint[hidden] {
+    display: none;
 }
 
 .touch-stick-knob {

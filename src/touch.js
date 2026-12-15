@@ -29,8 +29,8 @@ export function touchControlsWanted() {
  * The on-screen controls for a touch screen (Settings.touch), a layer over the canvas, under the item bar and the
  * menus:
  * - a joystick: a touch on the left part of the screen puts it there, dragging walks that way, in one of 8 directions
- *   (as the keys do: forward, back, the sides, the diagonals), pushed past Settings.touch.sprintBeyond times its radius:
- *   sprint;
+ *   (as the keys do: forward, back, the sides, the diagonals): pushed a little a walk (Settings.touch.walkSpeed), past
+ *   Settings.touch.runBeyond of its radius a run (the ring lit); a faint circle on the left shows where it's used;
  * - a touch anywhere else looks around as it's dragged;
  * - a tap anywhere (a touch not dragged): a jump;
  * - a touch pulled in from an edge of the screen (Settings.touch.edgeExit: where the phone's bars are swiped in, which
@@ -40,16 +40,19 @@ export function touchControlsWanted() {
  *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
  *   leaving fullscreen opens the menu).
  *
- * The game reads the movement each tick ({@link forward}, {@link right}, {@link sprint},
+ * The game reads the movement each tick ({@link forward}, {@link right}, {@link run},
  * {@link jump}) and the looking each frame ({@link takeLook}). Each finger keeps to the control it started on.
  */
 export class TouchControls {
     /** the joystick's direction, as the movement keys: forward and right, -1, 0 or 1 (both 0: not pushed) */
     forward = 0;
     right = 0;
-    sprint = false;
+    /** the joystick pushed far: running (the walk speed); near its centre: walking slower (Settings.touch.walkSpeed) */
+    run = false;
 
     #root;
+    /** the faint circle on the left, where the joystick is used (hidden while it's shown) */
+    #hint;
     #stick;
     #knob;
     /** @type {TouchActions} */
@@ -87,13 +90,16 @@ export class TouchControls {
         Object.assign(this.#stick.style, {
             width: `${2 * radius}px`, height: `${2 * radius}px`, margin: `${-radius}px 0 0 ${-radius}px`
         });
+        // its size for the hint's place too (style.css: level with the jump button)
+        root.style.setProperty("--stick-radius", `${radius}px`);
+        this.#hint = element("div", "touch-stick-hint");
 
         const side = element("div", "touch-buttons");
         side.append(
             this.#button("Break", "touch-break", () => actions.breakBlock(), ICONS.break),
             this.#button("Use", "touch-place", () => actions.placeBlock(), ICONS.place),
             this.#jumpButton());
-        root.append(this.#stick, side);
+        root.append(this.#hint, this.#stick, side);
         // no fullscreen to leave for the menu: none (an iPhone), or the system's (an app opened fullscreen)
         if (!canGoFullscreen() || openedFullscreen())
             root.append(this.#button("Menu", "touch-menu", () => actions.menu()));
@@ -215,6 +221,7 @@ export class TouchControls {
             this.#stick.style.left = `${e.clientX}px`;
             this.#stick.style.top = `${e.clientY}px`;
             this.#stick.hidden = false;
+            this.#hint.hidden = true;
             this.#moveStick(e.clientX, e.clientY);
         } else if (!onLeft && this.#lookTouch === null) {
             this.#root.setPointerCapture(e.pointerId);
@@ -286,7 +293,7 @@ export class TouchControls {
         const distance = Math.hypot(dx, dy);
         if (distance > s.tapDistance)
             start.moved = true;
-        // a dead zone: a resting thumb doesn't creep; beyond it the nearest of 8 directions (45° apart), at full speed
+        // a dead zone: a resting thumb doesn't creep; beyond it the nearest of 8 directions (45° apart)
         let shownX = 0, shownY = 0;
         if (distance <= radius * 0.25) {
             this.forward = this.right = 0;
@@ -299,17 +306,18 @@ export class TouchControls {
             shownX = Math.cos(angle) * shown;
             shownY = Math.sin(angle) * shown;
         }
-        this.sprint = distance > radius * s.sprintBeyond;
+        this.run = distance > radius * s.runBeyond;
         this.#knob.style.transform = `translate(${shownX}px, ${shownY}px)`;
-        this.#stick.classList.toggle("sprint", this.sprint);
+        this.#stick.classList.toggle("run", this.run);
     }
 
     #endStick() {
         this.#stickTouch = null;
         this.forward = this.right = 0;
-        this.sprint = false;
+        this.run = false;
         this.#stick.hidden = true;
-        this.#stick.classList.remove("sprint");
+        this.#hint.hidden = false;
+        this.#stick.classList.remove("run");
     }
 }
 

@@ -17,7 +17,7 @@ export class PlayerInput {
     jump = false;
     down = false;
     sprint = false;
-    /** a share of the speed, 0..1 (flying with the touch joystick: slower); keys: 1 */
+    /** a share of the speed, 0..1 (the touch joystick: walking, flying slower); keys: 1 */
     amount = 1;
 }
 
