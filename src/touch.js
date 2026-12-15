@@ -35,8 +35,8 @@ export function touchControlsWanted() {
  * - a tap anywhere (a touch not dragged): a jump;
  * - a touch pulled in from an edge of the screen (Settings.touch.edgeExit: where the phone's bars are swiped in, which
  *   the system hides again in a moment) leaves fullscreen: the game's menu, the bars staying;
- * - three buttons: break (a pickaxe), use (a pointing finger: place the block, open a door), jump (held: jumping on, flying up,
- *   swimming up; tapped twice quickly: fly on or off);
+ * - three buttons: break (a pickaxe), use (a pointing finger: place the block, open a door), jump (held: jumping on,
+ *   flying up, swimming up; tapped twice quickly: fly on or off);
  *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
  *   leaving fullscreen opens the menu).
  *
