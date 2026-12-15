@@ -72,7 +72,7 @@ export class Inventory {
             "empty it. A marked block is shaped: click it for its pieces (V in the game: the next one, or hold V and " +
             "turn the wheel). E or Esc: back to the game."
             : "Tap a slot of the bar, then a block to put it there. A marked block is shaped: tap it for its pieces " +
-            "(in the game: Shape, or tap the selected slot again, for the next one).";
+            "(in the game: tap the selected slot again for the next one).";
         const panel = document.createElement("div");
         panel.className = "menu-panel inventory-panel";
         panel.append(title, grid, this.#variants, hint);

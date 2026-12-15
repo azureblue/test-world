@@ -16,7 +16,7 @@ import { Settings } from "./settings.js";
 import { StatsOverlay } from "./statsOverlay.js";
 import { dayCycle } from "./sun.js";
 import { Ticker } from "./ticker.js";
-import { TouchControls, touchControlsWanted } from "./touch.js";
+import { canGoFullscreen, enterFullscreen, isFullscreen, onFullscreenChange, TouchControls, touchControlsWanted } from "./touch.js";
 import { Particles } from "./world/particles.js";
 import { World } from "./world/world.js";
 
@@ -61,8 +61,6 @@ export class Game {
     /** the on-screen controls (a touch screen, Settings.touch); null: the mouse and the keys only
      * @type {TouchControls | null} */
     #touch = null;
-    /** whether the touch controls are used (#touch made, the page styled for them: body.touch) */
-    #touchMode = false;
     /** @type {HTMLCanvasElement} */
     #canvas;
     /** controls.variant held, and whether the wheel turned meanwhile (the variants scrolled: no next one on release) */
@@ -98,11 +96,16 @@ export class Game {
         const textures = await loadBlockTextures();
 
         const canvas = this.#canvas = document.createElement("canvas");
-        canvas.className = "game-canvas";
         container.appendChild(canvas);
-        const touch = this.#touchMode = touchControlsWanted();
-        document.body.classList.toggle("touch", touch);
-        this.#fitCanvas();
+        // a touch screen: the page styled for the touch controls (body.touch), the canvas at the screen's pixels
+        const touch = touchControlsWanted();
+        if (touch) {
+            document.body.classList.add("touch");
+            this.#fitCanvas();
+        } else {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
         const gl = canvas.getContext("webgl2", {
             powerPreference: "high-performance",
             desynchronized: false,
@@ -134,6 +137,12 @@ export class Game {
                 this.#lockMouse();
             },
             save: () => this.save(),
+            // the touch controls: the inventory from the menu (no key for it)
+            inventory: touch ? () => {
+                this.#menu.hide();
+                this.paused = false;
+                this.#showInventory(true);
+            } : null
         });
         this.#initInput(canvas);
         if (touch)
@@ -291,30 +300,35 @@ export class Game {
         }
     }
 
-    /** the mouse locked to the canvas (the game's look); not with the touch controls (no mouse to lock) */
+    /** the mouse locked to the canvas (the game's look); with the touch controls: fullscreen instead */
     #lockMouse() {
         if (this.#touch !== null)
-            return;
-        // refused (not after a gesture, or too soon after Esc): a click on the canvas takes it (MouseInput)
-        Promise.resolve(this.#canvas.requestPointerLock()).catch(() => { });
+            enterFullscreen();
+        else
+            this.#canvas.requestPointerLock();
     }
 
-    /** the on-screen controls (Settings.touch), their buttons acting as the keys and the mouse buttons do */
+    /**
+     * The on-screen controls (Settings.touch). Played fullscreen, as the mouse is locked: leaving it (the phone's back
+     * gesture) opens the menu, as Esc does; where there's no fullscreen (an iPhone) a menu button does.
+     */
     #initTouch(container) {
         const playing = () => !this.paused && Settings.controls.enabled;
+        const openMenu = () => {
+            if (this.paused || this.#menu.visible || this.#inventory.visible)
+                return;
+            this.paused = true;
+            this.#menu.show();
+        };
         this.#touch = new TouchControls(container, {
             breakBlock: () => playing() && this.interaction.breakBlock(),
             placeBlock: () => playing() && this.interaction.placeBlock(),
             toggleFly: () => playing() && this.player.toggleFly(),
-            inventory: () => this.#showInventory(true),
-            menu: () => {
-                if (this.#menu.visible || this.#inventory.visible)
-                    return;
-                this.paused = true;
-                this.#menu.show();
-            },
-            variant: () => !this.paused && this.itemBar.scrollVariant(1),
-            stats: () => this.#stats.nextLevel()
+            menu: openMenu
+        });
+        onFullscreenChange(() => {
+            if (!isFullscreen() && canGoFullscreen())
+                openMenu();
         });
         // the item bar's slots tapped: selected (the selected one tapped again: its next shape)
         this.itemBar.touchable = true;
@@ -322,14 +336,13 @@ export class Game {
 
     /**
      * The canvas's drawing buffer as many pixels as it shows on the screen: its CSS size times the device's pixels per
-     * CSS pixel (up to Settings.render.maxPixelRatio, touch.maxPixelRatio with the touch controls). Checked each frame:
-     * a resized window, a phone turned, fullscreen, the browser zoomed, the window moved to another screen.
+     * CSS pixel (up to Settings.touch.maxPixelRatio). With the touch controls, checked each frame: a phone turned,
+     * fullscreen entered or left, the browser's bars shown or hidden.
      * @returns {boolean} whether it changed
      */
     #fitCanvas() {
         const canvas = this.#canvas;
-        const maxRatio = this.#touchMode ? Math.min(Settings.render.maxPixelRatio, Settings.touch.maxPixelRatio) : Settings.render.maxPixelRatio;
-        const ratio = Math.min(window.devicePixelRatio || 1, Math.max(0.25, maxRatio));
+        const ratio = Math.min(window.devicePixelRatio || 1, Math.max(0.25, Settings.touch.maxPixelRatio));
         const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
         const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
         if (canvas.width === width && canvas.height === height)
@@ -388,7 +401,6 @@ export class Game {
                 input.sprint ||= touch.sprint;
             }
             input.jump ||= touch.jump;
-            input.down ||= touch.down;
         }
         const camera = this.camera;
         this.player.tick(this.ticker.tickTime, input, camera.directionXY, camera.direction, camera.right);
@@ -403,7 +415,7 @@ export class Game {
         requestAnimationFrame(() => this.#frame());
         if (this.paused)
             return;
-        if (this.#fitCanvas())
+        if (this.#touch !== null && this.#fitCanvas())
             this.renderer.resize();
 
         const camera = this.camera, player = this.player, world = this.world;
@@ -418,7 +430,6 @@ export class Game {
                 camera.changeYaw(look.x * Settings.touch.lookSensitivity);
                 camera.changePitch(-look.y * Settings.touch.lookSensitivity);
             }
-            this.#touch.flying = player.mode === "fly";
         }
         camera.update();
 

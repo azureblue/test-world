@@ -1,21 +1,6 @@
-/* the item bar's slots (and the inventory's): narrower on a narrow screen, all ten across */
-:root {
-    --slot: min(52px, calc((100vw - 56px) / 10));
-}
-
 body {
     margin: 0;
     overflow: hidden;
-    /* no pull to refresh, no bounce */
-    overscroll-behavior: none;
-}
-
-/* the game's canvas fills the screen (the visible part on a phone: dvh); its drawing buffer follows (Game.#fitCanvas) */
-.game-canvas {
-    display: block;
-    width: 100vw;
-    height: 100vh;
-    height: 100dvh;
 }
 
 #stats {
@@ -62,7 +47,7 @@ body {
 
 .item-bar {
     position: absolute;
-    bottom: calc(12px + env(safe-area-inset-bottom));
+    bottom: 12px;
     left: 50%;
     transform: translateX(-50%);
     display: flex;
@@ -98,9 +83,8 @@ body {
 
 .item-bar-slot {
     position: relative;
-    width: var(--slot);
-    height: var(--slot);
-    box-sizing: border-box;
+    width: 52px;
+    height: 52px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -115,8 +99,6 @@ body {
 }
 
 .item-bar-slot canvas {
-    width: calc(var(--slot) - 8px);
-    height: calc(var(--slot) - 8px);
     image-rendering: pixelated;
 }
 
@@ -163,7 +145,7 @@ body {
 
 .item-bar-label {
     position: absolute;
-    bottom: calc(var(--slot) + 28px + env(safe-area-inset-bottom));
+    bottom: 80px;
     left: 50%;
     transform: translateX(-50%);
     font: bold 14px monospace;
@@ -332,13 +314,11 @@ body {
 /* the inventory (controls.inventory): every block, above the item bar */
 .inventory {
     align-items: flex-end;
-    padding-bottom: calc(var(--slot) + 64px + env(safe-area-inset-bottom));
+    padding-bottom: 116px;
     box-sizing: border-box;
 }
 
 .inventory-panel {
-    /* its nine columns within a narrow screen (a phone held upright) */
-    --slot: min(52px, calc((100vw - 104px) / 9), 11vh);
     position: relative;
     width: auto;
     padding: 10px 12px;
@@ -357,14 +337,17 @@ body {
 
 .inventory-grid {
     display: grid;
-    grid-template-columns: repeat(9, var(--slot));
+    grid-template-columns: repeat(9, 52px);
     gap: 4px;
 }
 
-/* the touch controls (touch.js, body.touch): over the canvas, under the item bar and the menus */
+/* the touch controls (touch.js): all of it under body.touch (a phone or a tablet, Game) */
 body.touch {
+    /* the item bar's slots (and the inventory's): all ten across a narrow screen */
     --slot: min(44px, calc((100vw - 40px) / 10), 10vh);
-    --button: 60px;
+    --button: 64px;
+    /* no pull to refresh, no bounce, no text selection, no long-press menu */
+    overscroll-behavior: none;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
@@ -374,10 +357,62 @@ body.touch {
 /* a phone held sideways: little height */
 @media (max-height: 420px) {
     body.touch {
-        --button: 50px;
+        --button: 54px;
     }
 }
 
+/* the canvas fills the screen (its visible part: dvh); its drawing buffer follows (Game.#fitCanvas) */
+body.touch > canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+}
+
+body.touch .item-bar {
+    bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+/* the slots tapped in the game (over the touch controls) */
+body.touch .item-bar.touchable:not(.editable) {
+    pointer-events: auto;
+    z-index: 6;
+    touch-action: manipulation;
+}
+
+body.touch .item-bar-slot {
+    width: var(--slot);
+    height: var(--slot);
+    box-sizing: border-box;
+}
+
+body.touch .item-bar-slot canvas {
+    width: calc(var(--slot) - 8px);
+    height: calc(var(--slot) - 8px);
+}
+
+body.touch .item-bar-label {
+    bottom: calc(var(--slot) + 28px + env(safe-area-inset-bottom));
+}
+
+body.touch .inventory {
+    padding-bottom: calc(var(--slot) + 64px + env(safe-area-inset-bottom));
+}
+
+body.touch .inventory-panel {
+    /* its nine columns within a narrow screen (a phone held upright) */
+    --slot: min(52px, calc((100vw - 104px) / 9), 11vh);
+}
+
+body.touch .inventory-grid {
+    grid-template-columns: repeat(9, var(--slot));
+}
+
+.inventory-close {
+    margin-top: 10px;
+}
+
+/* over the canvas, under the item bar and the menus */
 .touch-controls {
     position: fixed;
     inset: 0;
@@ -385,34 +420,17 @@ body.touch {
     touch-action: none;
 }
 
-/* the slots tapped in the game */
-.item-bar.touchable:not(.editable) {
-    pointer-events: auto;
-    z-index: 6;
-    touch-action: manipulation;
-}
-
+/* break, place, jump: above the item bar, on the right (the thumb's side) */
 .touch-buttons {
     position: absolute;
-    gap: 8px;
-}
-
-.touch-top {
-    display: flex;
-    top: calc(8px + env(safe-area-inset-top));
-    right: calc(8px + env(safe-area-inset-right));
-}
-
-/* above the item bar, on the right (the thumb's side) */
-.touch-side {
     display: grid;
+    gap: 10px;
     grid-template-columns: repeat(2, var(--button));
-    grid-template-rows: repeat(3, var(--button));
+    grid-template-rows: repeat(2, var(--button));
     grid-template-areas:
         "break place"
-        "fly jump"
-        "down jump";
-    right: calc(12px + env(safe-area-inset-right));
+        ". jump";
+    right: calc(16px + env(safe-area-inset-right));
     bottom: calc(var(--slot) + 32px + env(safe-area-inset-bottom));
 }
 
@@ -432,30 +450,27 @@ body.touch {
     touch-action: none;
 }
 
-.touch-button.held,
-.touch-button.active {
+.touch-button.held {
     background: rgba(255, 255, 255, 0.35);
     border-color: white;
 }
 
-.touch-small {
+.touch-break { grid-area: break; }
+.touch-place { grid-area: place; }
+.touch-jump { grid-area: jump; }
+
+/* only where there's no fullscreen to leave for the menu (an iPhone) */
+.touch-menu {
+    position: absolute;
+    top: calc(8px + env(safe-area-inset-top));
+    right: calc(8px + env(safe-area-inset-right));
     width: auto;
     height: 36px;
     padding: 0 12px;
     border-radius: 6px;
 }
 
-.touch-break { grid-area: break; }
-.touch-place { grid-area: place; }
-.touch-down { grid-area: down; }
-
-.touch-jump {
-    grid-area: jump;
-    height: auto;
-    border-radius: calc(var(--button) / 2);
-}
-
-/* the joystick: where the left thumb went down (touch.js sets its size from Settings.touch.joystickRadius) */
+/* the joystick: where the left thumb went down (touch.js sizes it from Settings.touch.joystickRadius) */
 .touch-stick {
     position: absolute;
     box-sizing: border-box;
@@ -483,8 +498,4 @@ body.touch {
     margin: -24px 0 0 -24px;
     border-radius: 50%;
     background: rgba(255, 255, 255, 0.45);
-}
-
-.inventory-close {
-    margin-top: 10px;
 }
