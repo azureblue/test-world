@@ -253,21 +253,17 @@ export const Settings = {
         stats: "Tab"
     },
 
-    // on-screen controls for touch screens (touch.js): a joystick (the left part of the screen: pushed a little walk,
-    // far run), dragging elsewhere looks around, a tap jumps; buttons: break, use (place, open), jump (twice
+    // on-screen controls for touch screens (touch.js): a joystick (the left part of the screen: as the movement keys,
+    // pushed far as with the sprint key held), dragging elsewhere looks around, a tap jumps; buttons: break, use (place, open), jump (twice
     // quickly: fly); played fullscreen, leaving it opens the menu (the inventory is there)
     touch: {
         // "auto": on a phone or tablet (a touch screen with no precise pointer), "on", "off"
         enabled: "auto",
         // degrees the camera turns per CSS pixel dragged
         lookSensitivity: 0.3,
-        // CSS pixels: the joystick's radius; pushed further than this share of it: running (player.walk.speed), less:
-        // walking at walkSpeed of it
+        // CSS pixels: the joystick's radius; pushed further than this share of it: sprinting (as controls.sprint held)
         joystickRadius: 56,
-        runBeyond: 0.75,
-        walkSpeed: 0.5,
-        // flying with the joystick: this share of player.fly.speed (the joystick has no "a little": it's full or none)
-        flySpeed: 0.5,
+        sprintBeyond: 0.75,
         // a touch not dragged further than this (CSS pixels): a tap, a jump held this many seconds
         tapDistance: 10,
         tapJumpTime: 0.15,

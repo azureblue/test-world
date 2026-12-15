@@ -29,8 +29,9 @@ export function touchControlsWanted() {
  * The on-screen controls for a touch screen (Settings.touch), a layer over the canvas, under the item bar and the
  * menus:
  * - a joystick: a touch on the left part of the screen puts it there, dragging walks that way, in one of 8 directions
- *   (as the keys do: forward, back, the sides, the diagonals): pushed a little a walk (Settings.touch.walkSpeed), past
- *   Settings.touch.runBeyond of its radius a run (the ring lit); a faint circle on the left shows where it's used;
+ *   (as the keys do: forward, back, the sides, the diagonals) at their speed; pushed past Settings.touch.sprintBeyond
+ *   of its radius a sprint, as with the sprint key held (the ring lit); a faint circle on the left shows where it's
+ *   used;
  * - a touch anywhere else looks around as it's dragged;
  * - a tap anywhere (a touch not dragged): a jump;
  * - a touch pulled in from an edge of the screen (Settings.touch.edgeExit: where the phone's bars are swiped in, which
@@ -40,15 +41,15 @@ export function touchControlsWanted() {
  *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
  *   leaving fullscreen opens the menu).
  *
- * The game reads the movement each tick ({@link forward}, {@link right}, {@link run},
+ * The game reads the movement each tick ({@link forward}, {@link right}, {@link sprint},
  * {@link jump}) and the looking each frame ({@link takeLook}). Each finger keeps to the control it started on.
  */
 export class TouchControls {
     /** the joystick's direction, as the movement keys: forward and right, -1, 0 or 1 (both 0: not pushed) */
     forward = 0;
     right = 0;
-    /** the joystick pushed far: running (the walk speed); near its centre: walking slower (Settings.touch.walkSpeed) */
-    run = false;
+    /** the joystick pushed far: sprinting (as the sprint key held) */
+    sprint = false;
 
     #root;
     /** the faint circle on the left, where the joystick is used (hidden while it's shown) */
@@ -306,18 +307,18 @@ export class TouchControls {
             shownX = Math.cos(angle) * shown;
             shownY = Math.sin(angle) * shown;
         }
-        this.run = distance > radius * s.runBeyond;
+        this.sprint = distance > radius * s.sprintBeyond;
         this.#knob.style.transform = `translate(${shownX}px, ${shownY}px)`;
-        this.#stick.classList.toggle("run", this.run);
+        this.#stick.classList.toggle("sprint", this.sprint);
     }
 
     #endStick() {
         this.#stickTouch = null;
         this.forward = this.right = 0;
-        this.run = false;
+        this.sprint = false;
         this.#stick.hidden = true;
         this.#hint.hidden = false;
-        this.#stick.classList.remove("run");
+        this.#stick.classList.remove("sprint");
     }
 }
 

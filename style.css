@@ -497,8 +497,8 @@ body.touch .inventory-grid {
     display: none;
 }
 
-/* pushed far: running */
-.touch-stick.run {
+/* pushed far: sprinting */
+.touch-stick.sprint {
     border-color: rgba(255, 255, 255, 0.85);
 }
 
