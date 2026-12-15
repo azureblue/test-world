@@ -311,7 +311,8 @@ export class Game {
 
     /**
      * The on-screen controls (Settings.touch). Played fullscreen, as the mouse is locked: leaving it (the phone's back
-     * gesture) opens the menu, as Esc does; where there's no fullscreen (an iPhone) a menu button does.
+     * gesture) opens the menu, as Esc does; where there's no fullscreen to leave (an iPhone, an app
+     * opened fullscreen) a menu button does.
      */
     #initTouch(container) {
         const playing = () => !this.paused && Settings.controls.enabled;

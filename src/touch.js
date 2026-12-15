@@ -1,4 +1,4 @@
-import { canGoFullscreen, enterFullscreen } from "./screenMode.js";
+import { canGoFullscreen, enterFullscreen, openedFullscreen } from "./screenMode.js";
 import { Settings } from "./settings.js";
 
 /**
@@ -33,7 +33,8 @@ export function touchControlsWanted() {
  * - a touch anywhere else looks around as it's dragged;
  * - a tap anywhere (a touch not dragged): a jump;
  * - three buttons: break, place, jump (held: jumping on, flying up, swimming up; tapped twice quickly: fly on or off);
- *   where there's no fullscreen (an iPhone) a small menu button too (elsewhere leaving fullscreen opens the menu).
+ *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
+ *   leaving fullscreen opens the menu).
  *
  * The game reads the movement each tick ({@link forward}, {@link right}, {@link amount}, {@link sprint},
  * {@link jump}) and the looking each frame ({@link takeLook}). Each finger keeps to the control it started on.
@@ -88,7 +89,8 @@ export class TouchControls {
             this.#button("Place", "touch-place", () => actions.placeBlock()),
             this.#jumpButton());
         root.append(this.#stick, side);
-        if (!canGoFullscreen())
+        // no fullscreen to leave for the menu: none (an iPhone), or the system's (an app opened fullscreen)
+        if (!canGoFullscreen() || openedFullscreen())
             root.append(this.#button("Menu", "touch-menu", () => actions.menu()));
 
         root.addEventListener("pointerdown", (e) => this.#pointerDown(e));
