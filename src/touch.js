@@ -35,7 +35,8 @@ export function touchControlsWanted() {
  * - a tap anywhere (a touch not dragged): a jump;
  * - a touch pulled in from an edge of the screen (Settings.touch.edgeExit: where the phone's bars are swiped in, which
  *   the system hides again in a moment) leaves fullscreen: the game's menu, the bars staying;
- * - three buttons: break, place, jump (held: jumping on, flying up, swimming up; tapped twice quickly: fly on or off);
+ * - three buttons: break (a pickaxe), use (a hand: place the block, open a door), jump (held: jumping on, flying up,
+ *   swimming up; tapped twice quickly: fly on or off);
  *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
  *   leaving fullscreen opens the menu).
  *
@@ -90,7 +91,7 @@ export class TouchControls {
         const side = element("div", "touch-buttons");
         side.append(
             this.#button("Break", "touch-break", () => actions.breakBlock(), ICONS.break),
-            this.#button("Place", "touch-place", () => actions.placeBlock(), ICONS.place),
+            this.#button("Use", "touch-place", () => actions.placeBlock(), ICONS.place),
             this.#jumpButton());
         root.append(this.#stick, side);
         // no fullscreen to leave for the menu: none (an iPhone), or the system's (an app opened fullscreen)
@@ -312,10 +313,12 @@ export class TouchControls {
     }
 }
 
-/** the buttons' symbols (SVG, 24 x 24, drawn in the text colour): a cracked block, a block with a plus, up */
+/** the buttons' symbols (SVG, 24 x 24, lines in the text colour): a pickaxe (break), a hand (use: place a block,
+ * open a door), up (jump) */
 const ICONS = {
-    break: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M12.5 4 10 9.5l4 2.5-3 4 1 4"/>',
-    place: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M12 8.5v7M8.5 12h7"/>',
+    break: '<path d="M4.5 19.5 16.5 7.5"/><path d="M10.5 4Q18.5 5.5 20 13.5"/>',
+    place: '<path d="M9 12.5V5.5a1.5 1.5 0 0 1 3 0v5.5M12 11V4a1.5 1.5 0 0 1 3 0v7M15 11V5.5a1.5 1.5 0 0 1 3 0V14a6 6 0 0 1-6 ' +
+        '6h-1.5a5 5 0 0 1-4-2L3.7 14.3a1.5 1.5 0 0 1 2.3-1.9L9 15"/>',
     jump: '<path d="M6 14.5 12 8.5l6 6"/>'
 };
 

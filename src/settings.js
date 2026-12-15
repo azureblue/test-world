@@ -254,8 +254,8 @@ export const Settings = {
     },
 
     // on-screen controls for touch screens (touch.js): a joystick (the left part of the screen: walk, pushed past its
-    // ring: sprint), dragging elsewhere looks around, a tap jumps; buttons: break, place, jump (twice quickly: fly);
-    // played fullscreen, leaving it opens the menu (the inventory is there)
+    // ring: sprint), dragging elsewhere looks around, a tap jumps; buttons: break, use (place, open), jump (twice
+    // quickly: fly); played fullscreen, leaving it opens the menu (the inventory is there)
     touch: {
         // "auto": on a phone or tablet (a touch screen with no precise pointer), "on", "off"
         enabled: "auto",
