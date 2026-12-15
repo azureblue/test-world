@@ -264,6 +264,8 @@ export const Settings = {
         // CSS pixels: the joystick's radius; pushed this many times its radius: sprint
         joystickRadius: 56,
         sprintBeyond: 1.4,
+        // flying with the joystick: this share of player.fly.speed (the joystick has no "a little": it's full or none)
+        flySpeed: 0.5,
         // a touch not dragged further than this (CSS pixels): a tap, a jump held this many seconds
         tapDistance: 10,
         tapJumpTime: 0.15,

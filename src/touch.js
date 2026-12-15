@@ -28,8 +28,9 @@ export function touchControlsWanted() {
 /**
  * The on-screen controls for a touch screen (Settings.touch), a layer over the canvas, under the item bar and the
  * menus:
- * - a joystick: a touch on the left part of the screen puts it there, dragging walks that way (as far as it's pushed:
- *   slower near its centre), pushed past Settings.touch.sprintBeyond times its radius: sprint;
+ * - a joystick: a touch on the left part of the screen puts it there, dragging walks that way, in one of 8 directions
+ *   (as the keys do: forward, back, the sides, the diagonals), pushed past Settings.touch.sprintBeyond times its radius:
+ *   sprint;
  * - a touch anywhere else looks around as it's dragged;
  * - a tap anywhere (a touch not dragged): a jump;
  * - a touch pulled in from an edge of the screen (Settings.touch.edgeExit: where the phone's bars are swiped in, which
@@ -38,15 +39,13 @@ export function touchControlsWanted() {
  *   where there's no fullscreen to leave (an iPhone, an app opened fullscreen) a small menu button too (elsewhere
  *   leaving fullscreen opens the menu).
  *
- * The game reads the movement each tick ({@link forward}, {@link right}, {@link amount}, {@link sprint},
+ * The game reads the movement each tick ({@link forward}, {@link right}, {@link sprint},
  * {@link jump}) and the looking each frame ({@link takeLook}). Each finger keeps to the control it started on.
  */
 export class TouchControls {
-    /** the joystick's direction: forward and right, -1..1, a unit vector (0, 0: not pushed) */
+    /** the joystick's direction, as the movement keys: forward and right, -1, 0 or 1 (both 0: not pushed) */
     forward = 0;
     right = 0;
-    /** how far the joystick is pushed, 0..1 */
-    amount = 0;
     sprint = false;
 
     #root;
@@ -90,8 +89,8 @@ export class TouchControls {
 
         const side = element("div", "touch-buttons");
         side.append(
-            this.#button("Break", "touch-break", () => actions.breakBlock()),
-            this.#button("Place", "touch-place", () => actions.placeBlock()),
+            this.#button("Break", "touch-break", () => actions.breakBlock(), ICONS.break),
+            this.#button("Place", "touch-place", () => actions.placeBlock(), ICONS.place),
             this.#jumpButton());
         root.append(this.#stick, side);
         // no fullscreen to leave for the menu: none (an iPhone), or the system's (an app opened fullscreen)
@@ -154,8 +153,8 @@ export class TouchControls {
      * @param {string} className
      * @param {() => void} action
      */
-    #button(label, className, action) {
-        const button = element("div", `touch-button ${className}`, label);
+    #button(label, className, action, icon = null) {
+        const button = icon === null ? element("div", `touch-button ${className}`, label) : iconButton(label, className, icon);
         button.addEventListener("pointerdown", (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -167,7 +166,7 @@ export class TouchControls {
 
     /** the jump button: held while a finger is on it (even slid off it); pressed twice quickly: fly on or off */
     #jumpButton() {
-        const button = element("div", "touch-button touch-jump", "Jump");
+        const button = iconButton("Jump", "touch-jump", ICONS.jump);
         button.addEventListener("pointerdown", (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -286,28 +285,52 @@ export class TouchControls {
         const distance = Math.hypot(dx, dy);
         if (distance > s.tapDistance)
             start.moved = true;
-        // a dead zone: a resting thumb doesn't creep
-        const dead = radius * 0.12;
-        if (distance <= dead) {
-            this.forward = this.right = this.amount = 0;
+        // a dead zone: a resting thumb doesn't creep; beyond it the nearest of 8 directions (45° apart), at full speed
+        let shownX = 0, shownY = 0;
+        if (distance <= radius * 0.25) {
+            this.forward = this.right = 0;
         } else {
-            this.right = dx / distance;
-            this.forward = -dy / distance;
-            this.amount = Math.min(1, (distance - dead) / (radius - dead));
+            const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+            this.right = Math.round(Math.cos(angle));
+            this.forward = -Math.round(Math.sin(angle));
+            // the knob shows the direction taken, as far as the finger (up to the ring)
+            const shown = Math.min(distance, radius);
+            shownX = Math.cos(angle) * shown;
+            shownY = Math.sin(angle) * shown;
         }
         this.sprint = distance > radius * s.sprintBeyond;
-        const shown = Math.min(distance, radius) / (distance || 1);
-        this.#knob.style.transform = `translate(${dx * shown}px, ${dy * shown}px)`;
+        this.#knob.style.transform = `translate(${shownX}px, ${shownY}px)`;
         this.#stick.classList.toggle("sprint", this.sprint);
     }
 
     #endStick() {
         this.#stickTouch = null;
-        this.forward = this.right = this.amount = 0;
+        this.forward = this.right = 0;
         this.sprint = false;
         this.#stick.hidden = true;
         this.#stick.classList.remove("sprint");
     }
+}
+
+/** the buttons' symbols (SVG, 24 x 24, drawn in the text colour): a cracked block, a block with a plus, up */
+const ICONS = {
+    break: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M12.5 4 10 9.5l4 2.5-3 4 1 4"/>',
+    place: '<rect x="4" y="4" width="16" height="16" rx="1.5"/><path d="M12 8.5v7M8.5 12h7"/>',
+    jump: '<path d="M6 14.5 12 8.5l6 6"/>'
+};
+
+/**
+ * A button showing a symbol (ICONS), its name for screen readers.
+ * @param {string} label
+ * @param {string} className
+ * @param {string} icon
+ */
+function iconButton(label, className, icon) {
+    const button = element("div", `touch-button ${className}`);
+    button.setAttribute("role", "button");
+    button.setAttribute("aria-label", label);
+    button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    return button;
 }
 
 /**

@@ -441,18 +441,31 @@ body.touch .inventory-grid {
     box-sizing: border-box;
     width: var(--button);
     height: var(--button);
-    border: 2px solid rgba(255, 255, 255, 0.45);
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.3);
-    color: white;
+    background: rgba(0, 0, 0, 0.12);
+    color: rgba(255, 255, 255, 0.6);
     font: bold 13px monospace;
     text-shadow: 1px 1px 0 black;
     touch-action: none;
 }
 
+/* the symbol: quiet, with a shadow to show over a bright sky or snow */
+.touch-button svg {
+    width: 50%;
+    height: 50%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.6));
+}
+
 .touch-button.held {
-    background: rgba(255, 255, 255, 0.35);
-    border-color: white;
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.6);
+    color: white;
 }
 
 .touch-break { grid-area: break; }
