@@ -39,6 +39,9 @@ export class ItemBar {
     /** the selected item's variants over the bar (controls.variant held), the current one lit */
     #variantRow;
     #variantsShown = false;
+    #editable = false;
+    /** the slots take taps in the game too (the touch controls), not only while editable (the inventory open) */
+    #touchable = false;
 
     /**
      * @param {HTMLElement} container
@@ -62,7 +65,13 @@ export class ItemBar {
                 this.startDrag(e, this.#blocks[i], i, this.#variants[i]);
             });
             slot.addEventListener("dragend", () => this.endDrag());
-            slot.addEventListener("click", () => this.select(i));
+            slot.addEventListener("click", () => {
+                // tapped in the game (touchable): the selected one again goes to its next shape
+                if (this.touchable && !this.#editable && i === this.#selected)
+                    this.scrollVariant(1);
+                else
+                    this.select(i);
+            });
             slot.addEventListener("mouseenter", () => this.hint(slot.title || null));
             slot.addEventListener("mouseleave", () => this.hint(null));
             this.#bar.appendChild(slot);
@@ -206,8 +215,19 @@ export class ItemBar {
         }
     }
 
+    get touchable() {
+        return this.#touchable;
+    }
+
+    /** the slots take taps in the game too: one selected, the selected one again its next shape */
+    set touchable(value) {
+        this.#touchable = value;
+        this.#bar.classList.toggle("touchable", value);
+    }
+
     /** whether blocks can be dragged onto and off its slots (the inventory open) */
     set editable(value) {
+        this.#editable = value;
         this.#bar.classList.toggle("editable", value);
         this.#label.classList.toggle("editable", value);
         this.hint(null);

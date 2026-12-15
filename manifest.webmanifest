@@ -1,0 +1,13 @@
+{
+    "name": "Test World",
+    "short_name": "Test World",
+    "start_url": "./index.html",
+    "scope": "./",
+    "display": "fullscreen",
+    "orientation": "landscape",
+    "background_color": "#1d2a38",
+    "theme_color": "#1d2a38",
+    "icons": [
+        { "src": "favicon.png", "type": "image/png", "sizes": "64x64" }
+    ]
+}

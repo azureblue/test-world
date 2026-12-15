@@ -63,7 +63,10 @@ export const Settings = {
         // line across the ground), "blend" the two nearest levels blended by distance (no line; still the nearest texel
         // in each, as crisp; two texture reads), "linear" also the texels blended (softer, the least shimmer; a line
         // where it starts, the near textures nearest filtered: the pixels' look up close)
-        mipmaps: "blend"
+        mipmaps: "blend",
+        // the canvas is drawn at the screen's own pixels (devicePixelRatio: sharp on high DPI screens) up to this many
+        // per CSS pixel; lower it (1, 1.5) for speed on a phone or a 4K screen; touch.maxPixelRatio with touch controls
+        maxPixelRatio: 3
     },
 
     // sky and block light, 16 levels (0..15) each (docs/proposals/lighting.md)
@@ -251,6 +254,28 @@ export const Settings = {
         variant: "v",
         // the next level of stats (debug.statsLevel)
         stats: "Tab"
+    },
+
+    // on-screen controls for touch screens (touch.js): a joystick (the left part of the screen: walk, pushed past its
+    // ring: sprint), dragging elsewhere looks around, a tap places the selected block, a hold breaks the one aimed at;
+    // buttons: jump, down (flying, swimming), fly, break, place, the inventory, the menu, fullscreen
+    touch: {
+        // "auto": on a phone or tablet (a touch screen with no precise pointer), "on", "off"
+        enabled: "auto",
+        // degrees the camera turns per CSS pixel dragged
+        lookSensitivity: 0.3,
+        // CSS pixels: the joystick's radius; pushed this many times its radius: sprint
+        joystickRadius: 56,
+        sprintBeyond: 1.4,
+        // a touch on the view held this many seconds (not dragged further than tapDistance CSS pixels): breaking, again
+        // every breakRepeat seconds while held; a shorter one: a tap, placing
+        holdTime: 0.35,
+        breakRepeat: 0.25,
+        tapDistance: 10,
+        // the first touch asks for fullscreen (and a landscape lock, where the browser allows it)
+        autoFullscreen: true,
+        // render.maxPixelRatio with touch controls: a phone's GPU at 3 pixels per CSS pixel is often too slow
+        maxPixelRatio: 2
     },
 
     interaction: {

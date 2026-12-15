@@ -16,6 +16,7 @@ import { Settings } from "./settings.js";
 import { StatsOverlay } from "./statsOverlay.js";
 import { dayCycle } from "./sun.js";
 import { Ticker } from "./ticker.js";
+import { TouchControls, touchControlsWanted } from "./touch.js";
 import { Particles } from "./world/particles.js";
 import { World } from "./world/world.js";
 
@@ -57,6 +58,13 @@ export class Game {
 
     #keyboard;
     #mouse;
+    /** the on-screen controls (a touch screen, Settings.touch); null: the mouse and the keys only
+     * @type {TouchControls | null} */
+    #touch = null;
+    /** whether the touch controls are used (#touch made, the page styled for them: body.touch) */
+    #touchMode = false;
+    /** @type {HTMLCanvasElement} */
+    #canvas;
     /** controls.variant held, and whether the wheel turned meanwhile (the variants scrolled: no next one on release) */
     #variantKey = { held: false, scrolled: false };
     #playerInput = new PlayerInput();
@@ -89,10 +97,12 @@ export class Game {
         container.style.overflow = "hidden";
         const textures = await loadBlockTextures();
 
-        const canvas = document.createElement("canvas");
+        const canvas = this.#canvas = document.createElement("canvas");
+        canvas.className = "game-canvas";
         container.appendChild(canvas);
-        canvas.width = window.innerWidth;
-        canvas.height = window.innerHeight;
+        const touch = this.#touchMode = touchControlsWanted();
+        document.body.classList.toggle("touch", touch);
+        this.#fitCanvas();
         const gl = canvas.getContext("webgl2", {
             powerPreference: "high-performance",
             desynchronized: false,
@@ -114,17 +124,20 @@ export class Game {
         this.player = new Player(this.world, cameraSettings.startPosition);
         this.ticker = new Ticker(Settings.simulation.tickRate, Settings.simulation.maxTicksPerFrame);
         this.itemBar = new ItemBar(container, Settings.interaction.itemBar, textures, TEXTURE_SIZE);
-        this.#inventory = new Inventory(container, this.itemBar, textures, TEXTURE_SIZE);
+        this.#inventory = new Inventory(container, this.itemBar, textures, TEXTURE_SIZE,
+            touch ? () => this.#showInventory(false) : null);
         this.interaction = new BlockInteraction(this.world, this.player, this.itemBar, this.particles);
         this.#stats = new StatsOverlay(document.getElementById("stats"));
         this.#menu = new GameMenu(container, this.#openWorld?.info.name ?? null, {
             resume: () => {
                 this.paused = false;
-                canvas.requestPointerLock();
+                this.#lockMouse();
             },
             save: () => this.save(),
         });
         this.#initInput(canvas);
+        if (touch)
+            this.#initTouch(container);
         this.#restorePlayer();
         // Esc releases the mouse (the browser does): the menu, the game paused; not when the window lost its focus
         // (alt-tab: the mouse released too): the game goes on, a click takes the mouse back (MouseInput)
@@ -231,20 +244,7 @@ export class Game {
             const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
             if (e.repeat || !(key === controls.inventory || key === "Escape" && this.#inventory.visible))
                 return;
-            const open = !this.#inventory.visible;
-            if (open && this.paused)
-                return;
-            if (open)
-                this.#inventory.show();
-            else
-                this.#inventory.hide();
-            this.#mouse.pause = this.#keyboard.pause = open;
-            if (open) {
-                this.#releaseVariantKey();
-                document.exitPointerLock();
-            } else {
-                canvas.requestPointerLock();
-            }
+            this.#showInventory(!this.#inventory.visible);
         });
         this.#keyboard.pauseKey = controls.pause;
         // the wheel: the slots, or with controls.variant held the selected item's variants
@@ -268,6 +268,77 @@ export class Game {
         });
     }
 
+    /**
+     * Opens the inventory (the mouse released, the keys, the mouse and the touches ignored by the game, which goes on),
+     * or closes it (back to the game). Not opened while paused.
+     * @param {boolean} open
+     */
+    #showInventory(open) {
+        if (open === this.#inventory.visible || open && this.paused)
+            return;
+        if (open)
+            this.#inventory.show();
+        else
+            this.#inventory.hide();
+        this.#mouse.pause = this.#keyboard.pause = open;
+        if (this.#touch !== null)
+            this.#touch.pause = open;
+        if (open) {
+            this.#releaseVariantKey();
+            document.exitPointerLock();
+        } else {
+            this.#lockMouse();
+        }
+    }
+
+    /** the mouse locked to the canvas (the game's look); not with the touch controls (no mouse to lock) */
+    #lockMouse() {
+        if (this.#touch !== null)
+            return;
+        // refused (not after a gesture, or too soon after Esc): a click on the canvas takes it (MouseInput)
+        Promise.resolve(this.#canvas.requestPointerLock()).catch(() => { });
+    }
+
+    /** the on-screen controls (Settings.touch), their buttons acting as the keys and the mouse buttons do */
+    #initTouch(container) {
+        const playing = () => !this.paused && Settings.controls.enabled;
+        this.#touch = new TouchControls(container, {
+            breakBlock: () => playing() && this.interaction.breakBlock(),
+            placeBlock: () => playing() && this.interaction.placeBlock(),
+            toggleFly: () => playing() && this.player.toggleFly(),
+            inventory: () => this.#showInventory(true),
+            menu: () => {
+                if (this.#menu.visible || this.#inventory.visible)
+                    return;
+                this.paused = true;
+                this.#menu.show();
+            },
+            variant: () => !this.paused && this.itemBar.scrollVariant(1),
+            stats: () => this.#stats.nextLevel()
+        });
+        // the item bar's slots tapped: selected (the selected one tapped again: its next shape)
+        this.itemBar.touchable = true;
+    }
+
+    /**
+     * The canvas's drawing buffer as many pixels as it shows on the screen: its CSS size times the device's pixels per
+     * CSS pixel (up to Settings.render.maxPixelRatio, touch.maxPixelRatio with the touch controls). Checked each frame:
+     * a resized window, a phone turned, fullscreen, the browser zoomed, the window moved to another screen.
+     * @returns {boolean} whether it changed
+     */
+    #fitCanvas() {
+        const canvas = this.#canvas;
+        const maxRatio = this.#touchMode ? Math.min(Settings.render.maxPixelRatio, Settings.touch.maxPixelRatio) : Settings.render.maxPixelRatio;
+        const ratio = Math.min(window.devicePixelRatio || 1, Math.max(0.25, maxRatio));
+        const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
+        const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
+        if (canvas.width === width && canvas.height === height)
+            return false;
+        canvas.width = width;
+        canvas.height = height;
+        return true;
+    }
+
     /** frames and simulation ticks stop while paused, the mouse and the keys (but the pause key) are ignored */
     get paused() {
         return this.#paused;
@@ -277,6 +348,8 @@ export class Game {
         this.#paused = value;
         this.#mouse.pause = value;
         this.#keyboard.pause = value;
+        if (this.#touch !== null)
+            this.#touch.pause = value || this.#inventory.visible;
         // its release isn't seen while the keys are paused
         if (value)
             this.#releaseVariantKey();
@@ -301,9 +374,22 @@ export class Game {
         const moves = (key) => controls.enabled && pressed(key);
         input.forward = (moves(controls.forward) ? 1 : 0) - (moves(controls.back) ? 1 : 0);
         input.right = (moves(controls.right) ? 1 : 0) - (moves(controls.left) ? 1 : 0);
+        input.amount = 1;
         input.jump = moves(controls.jump);
         input.down = moves(controls.down);
         input.sprint = moves(controls.sprint);
+        // the joystick, unless a movement key is held too
+        const touch = this.#touch;
+        if (touch !== null && controls.enabled) {
+            if (input.forward === 0 && input.right === 0 && touch.amount > 0) {
+                input.forward = touch.forward;
+                input.right = touch.right;
+                input.amount = touch.amount;
+                input.sprint ||= touch.sprint;
+            }
+            input.jump ||= touch.jump;
+            input.down ||= touch.down;
+        }
         const camera = this.camera;
         this.player.tick(this.ticker.tickTime, input, camera.directionXY, camera.direction, camera.right);
         // out of the animals as drawn, but for a lean into them (that pushes them, in the world worker)
@@ -317,12 +403,22 @@ export class Game {
         requestAnimationFrame(() => this.#frame());
         if (this.paused)
             return;
+        if (this.#fitCanvas())
+            this.renderer.resize();
 
         const camera = this.camera, player = this.player, world = this.world;
         const mouseDelta = this.#mouse.getDeltaAndReset();
         if (Settings.controls.enabled) {
             camera.changeYaw(mouseDelta.x * Settings.camera.mouseSensitivity);
             camera.changePitch(-mouseDelta.y * Settings.camera.mouseSensitivity);
+        }
+        if (this.#touch !== null) {
+            const look = this.#touch.takeLook();
+            if (Settings.controls.enabled) {
+                camera.changeYaw(look.x * Settings.touch.lookSensitivity);
+                camera.changePitch(-look.y * Settings.touch.lookSensitivity);
+            }
+            this.#touch.flying = player.mode === "fly";
         }
         camera.update();
 

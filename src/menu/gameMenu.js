@@ -1,3 +1,4 @@
+import { fullscreenAvailable, isFullscreen, onFullscreenChange, toggleFullscreen } from "../fullscreen.js";
 import { button, element } from "./dom.js";
 import { worldUrl } from "./worldMenu.js";
 
@@ -29,12 +30,17 @@ export class GameMenu {
         this.#saveButton = button("Save", () => this.#saveNow());
         this.#saveButton.hidden = worldName === null;
         this.#quitButton = button(worldName === null ? "Quit to the worlds" : "Save and quit to the worlds", () => this.#quit());
+        const fullscreen = button("", () => toggleFullscreen());
+        const fullscreenLabel = () => fullscreen.textContent = isFullscreen() ? "Leave fullscreen" : "Fullscreen";
+        fullscreenLabel();
+        onFullscreenChange(fullscreenLabel);
+        fullscreen.hidden = !fullscreenAvailable();
         this.#status = element("p", "menu-status");
         this.#root = element("div", "menu-screen menu-overlay",
             element("div", "menu-panel menu-small",
                 element("h1", "", worldName ?? "World not saved"),
                 this.#status,
-                element("div", "menu-column", resume, this.#saveButton, this.#quitButton)));
+                element("div", "menu-column", resume, this.#saveButton, fullscreen, this.#quitButton)));
         this.#root.hidden = true;
         container.append(this.#root);
     }

@@ -17,6 +17,8 @@ export class PlayerInput {
     jump = false;
     down = false;
     sprint = false;
+    /** how far the movement is asked for, 0..1, a share of the speed (a touch joystick pushed part way); keys: 1 */
+    amount = 1;
 }
 
 /**
@@ -257,7 +259,8 @@ export class Player {
         let dy = look.y * input.forward + right.y * input.right;
         let dz = look.z * input.forward + up;
         const len = Math.hypot(dx, dy, dz);
-        const scale = len > 0 ? speed / len : 0;
+        // up or down held: at full speed whatever the joystick says
+        const scale = len > 0 ? speed * (up !== 0 ? 1 : input.amount) / len : 0;
         this.vx = dx * scale;
         this.vy = dy * scale;
         this.vz = dz * scale;
@@ -265,7 +268,7 @@ export class Player {
 
     #walk(dt, input, lookXY, right) {
         const s = this.#settings.walk;
-        const speed = s.speed * (input.sprint ? s.sprintMultiplier : 1);
+        const speed = s.speed * (input.sprint ? s.sprintMultiplier : 1) * input.amount;
         this.#accelerateHorizontal(dt, input, lookXY, right, speed, this.onGround ? s.groundAcceleration : s.airAcceleration);
         // with jump held, the next jump waits for the cooldown (landing on a step mid-jump would jump again at once);
         // a new press jumps right away
@@ -283,7 +286,7 @@ export class Player {
 
     #swim(dt, input, lookXY, right) {
         const s = this.#settings.swim;
-        const speed = s.speed * (input.sprint ? s.sprintMultiplier : 1);
+        const speed = s.speed * (input.sprint ? s.sprintMultiplier : 1) * input.amount;
         this.#accelerateHorizontal(dt, input, lookXY, right, speed, s.acceleration);
         if (input.jump && (this.#wallX !== 0 || this.#wallY !== 0) && this.#nearSurface()) {
             // climbing out onto a low bank: a hop just high enough to get the feet over its edge; swimming up alone

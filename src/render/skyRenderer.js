@@ -49,8 +49,7 @@ export class SkyRenderer {
         this.#forward = program.getUniformLocation("sky_forward");
         this.#right = program.getUniformLocation("sky_right");
         this.#up = program.getUniformLocation("sky_up");
-        this.#scaleX = Math.tan(fieldOfView / 2) * aspect;
-        this.#scaleY = Math.tan(fieldOfView / 2);
+        this.setView(fieldOfView, aspect);
         const s = Settings.sky;
         this.#sunCell = Math.tan(s.sunSize * Math.PI / 180) / s.sunPixels;
 
@@ -149,6 +148,16 @@ export class SkyRenderer {
             data.set(frame.subarray(row * 3, row * 3 + 3), 40 + row * 4);
         gl.bindBuffer(gl.UNIFORM_BUFFER, this.#skyBuffer);
         gl.bufferSubData(gl.UNIFORM_BUFFER, 0, data);
+    }
+
+    /**
+     * The view's shape (the screen resized).
+     * @param {number} fieldOfView the vertical field of view, radians
+     * @param {number} aspect width / height
+     */
+    setView(fieldOfView, aspect) {
+        this.#scaleX = Math.tan(fieldOfView / 2) * aspect;
+        this.#scaleY = Math.tan(fieldOfView / 2);
     }
 
     /**

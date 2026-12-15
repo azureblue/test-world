@@ -130,6 +130,8 @@ export class WorldRenderer {
     };
     #frustumCuller;
     #nearPlaneReach;
+    /** @type {Projection} */
+    #projection;
     #mProjection = mat4();
     #mView = mat4();
     #mProjectionView = mat4();
@@ -238,7 +240,7 @@ export class WorldRenderer {
         this.#faceLightsAt = [cubeSolid, programs.cubeCutout, programs.cubeCutoutFar, xQuads, models, programs.entities]
             .map(program => [program, program.getUniformLocation("norm_to_light_map")]);
 
-        gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
+        gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
         gl.lineWidth(5);
         if (this.#overdraw)
             gl.clearColor(0, 0, 0, 1);
@@ -290,16 +292,12 @@ export class WorldRenderer {
         this.#fogBuffer = blockBuffer(xQuads, "Fog", 1);
 
         const cameraSettings = Settings.camera;
-        const aspect = gl.canvas.clientWidth / gl.canvas.clientHeight;
+        const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
         const fieldOfView = cameraSettings.fieldOfView * Math.PI / 180;
-        const projection = new Projection(fieldOfView, aspect, cameraSettings.near, cameraSettings.far);
-        projection.apply(this.#mProjection);
-        this.#frustumCuller = new FrustumCuller(projection.frustum, camera);
-        // the farthest the near plane reaches from the eye (its corners); while any of it can be below the water surface
-        // the camera counts as in water, otherwise the clipped surface leaves the lower part of the view without water
-        this.#nearPlaneReach = cameraSettings.near * Math.hypot(1, Math.tan(fieldOfView / 2), Math.tan(fieldOfView / 2) * aspect);
-
+        this.#projection = new Projection(fieldOfView, aspect, cameraSettings.near, cameraSettings.far);
+        this.#frustumCuller = new FrustumCuller(this.#projection.frustum, camera);
         this.#sky = new SkyRenderer(gl, programs.sky, fieldOfView, aspect);
+        this.#setView(aspect);
         this.#entities = new EntityRenderer(gl, programs.entities, entityTextures);
         this.#clouds = Settings.clouds.enabled ? new CloudRenderer(gl, programs.clouds, Settings.world.seed) : null;
         this.setDayCycle(dayCycle);
@@ -396,6 +394,34 @@ export class WorldRenderer {
      */
     #isNear(chunk, camPos) {
         return chunk.worldCenterPosition.dist2(camPos) <= this.#cutoutDistanceSq;
+    }
+
+    /**
+     * The view's shape from the screen's aspect (width / height): the projection (the frustum culler has its frustum,
+     * changed with it), the sky's.
+     * @param {number} aspect
+     */
+    #setView(aspect) {
+        const cameraSettings = Settings.camera;
+        const fieldOfView = cameraSettings.fieldOfView * Math.PI / 180;
+        this.#projection.set(fieldOfView, aspect, cameraSettings.near, cameraSettings.far);
+        this.#projection.apply(this.#mProjection);
+        // the farthest the near plane reaches from the eye (its corners); while any of it can be below the water surface
+        // the camera counts as in water, otherwise the clipped surface leaves the lower part of the view without water
+        this.#nearPlaneReach = cameraSettings.near * Math.hypot(1, Math.tan(fieldOfView / 2), Math.tan(fieldOfView / 2) * aspect);
+        this.#sky.setView(fieldOfView, aspect);
+    }
+
+    /**
+     * After the canvas's size changed (canvas.width, canvas.height): the viewport, the projection and the multisampled
+     * framebuffer follow its drawing buffer.
+     */
+    resize() {
+        const gl = this.#gl;
+        const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+        gl.viewport(0, 0, width, height);
+        this.#setView(width / height);
+        this.#msaa?.resize();
     }
 
     /**
