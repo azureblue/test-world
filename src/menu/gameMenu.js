@@ -1,8 +1,10 @@
+import { canGoFullscreen, enterFullscreen, exitFullscreen, isFullscreen, onFullscreenChange } from "../screenMode.js";
 import { button, element } from "./dom.js";
 import { worldUrl } from "./worldMenu.js";
 
 /**
- * The menu in the game (shown when the mouse is released, Esc): back to the game, save, leave to the world menu.
+ * The menu in the game (shown when the mouse is released, Esc): back to the game, save, fullscreen, leave to the world
+ * menu.
  */
 export class GameMenu {
     #root;
@@ -16,8 +18,8 @@ export class GameMenu {
     /**
      * @param {HTMLElement} container
      * @param {string | null} worldName the saved world's name, null: the world isn't saved
-     * @param {{resume: () => void, save: () => Promise<void>}} actions resume: back to the game (the menu is hidden
-     *   first); save: saves the world
+     * @param {{resume: () => void, save: () => Promise<void>, inventory?: (() => void) | null}} actions resume: back to
+     *   the game (the menu is hidden first); save: saves the world; inventory (the touch controls): a button opening it
      */
     constructor(container, worldName, actions) {
         this.#worldName = worldName;
@@ -30,11 +32,21 @@ export class GameMenu {
         this.#saveButton.hidden = worldName === null;
         this.#quitButton = button(worldName === null ? "Quit to the worlds" : "Save and quit to the worlds", () => this.#quit());
         this.#status = element("p", "menu-status");
+        // fullscreen on or off (where the browser has it)
+        const fullscreen = button("", () => isFullscreen() ? exitFullscreen() : enterFullscreen());
+        const fullscreenLabel = () => fullscreen.textContent = isFullscreen() ? "Leave fullscreen" : "Fullscreen";
+        fullscreenLabel();
+        onFullscreenChange(fullscreenLabel);
+        fullscreen.hidden = !canGoFullscreen();
+        const buttons = element("div", "menu-column", resume, this.#saveButton, fullscreen, this.#quitButton);
+        // the touch controls: the inventory from here (no key for it)
+        if (actions.inventory)
+            resume.after(button("Inventory", actions.inventory));
         this.#root = element("div", "menu-screen menu-overlay",
             element("div", "menu-panel menu-small",
                 element("h1", "", worldName ?? "World not saved"),
                 this.#status,
-                element("div", "menu-column", resume, this.#saveButton, this.#quitButton)));
+                buttons));
         this.#root.hidden = true;
         container.append(this.#root);
     }

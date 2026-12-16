@@ -19,8 +19,9 @@ export class Inventory {
      * @param {ItemBar} itemBar
      * @param {import("./blockTextures.js").Pixels[]} textures the block textures by layer (loadBlockTextures)
      * @param {number} tileSize texture size, in pixels
+     * @param {(() => void) | null} [close] with the touch controls (no keys): a button closing it, this called
      */
-    constructor(container, itemBar, textures, tileSize) {
+    constructor(container, itemBar, textures, tileSize, close = null) {
         this.#itemBar = itemBar;
         const grid = document.createElement("div");
         grid.className = "inventory-grid";
@@ -66,12 +67,26 @@ export class Inventory {
         const title = document.createElement("h2");
         title.textContent = "Inventory";
         const hint = document.createElement("p");
-        hint.textContent = "Drag a block onto the bar, or click it for the selected slot; drag a slot off the bar to " +
+        hint.textContent = close === null
+            ? "Drag a block onto the bar, or click it for the selected slot; drag a slot off the bar to " +
             "empty it. A marked block is shaped: click it for its pieces (V in the game: the next one, or hold V and " +
-            "turn the wheel). E or Esc: back to the game.";
+            "turn the wheel). E or Esc: back to the game."
+            : "Tap a slot of the bar, then a block to put it there. A marked block is shaped: tap it for its pieces " +
+            "(in the game: tap the selected slot again for the next one).";
         const panel = document.createElement("div");
         panel.className = "menu-panel inventory-panel";
         panel.append(title, grid, this.#variants, hint);
+        if (close !== null) {
+            const done = document.createElement("button");
+            done.type = "button";
+            done.className = "inventory-close";
+            done.textContent = "Back to the game";
+            done.addEventListener("click", (e) => {
+                e.stopPropagation();
+                close();
+            });
+            panel.append(done);
+        }
         panel.addEventListener("click", () => this.#variants.hidden = true);
         // another slot selected (the variants were for the one before)
         itemBar.onSelect(() => this.#variants.hidden = true);

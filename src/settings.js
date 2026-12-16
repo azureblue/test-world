@@ -253,6 +253,31 @@ export const Settings = {
         stats: "Tab"
     },
 
+    // on-screen controls for touch screens (touch.js): a joystick (the left part of the screen: as the movement keys,
+    // pushed far as with the sprint key held), dragging elsewhere looks around, a tap jumps; buttons: break, use (place, open), jump (twice
+    // quickly: fly); played fullscreen, leaving it opens the menu (the inventory is there)
+    touch: {
+        // "auto": on a phone or tablet (a touch screen with no precise pointer), "on", "off"
+        enabled: "auto",
+        // degrees the camera turns per CSS pixel dragged
+        lookSensitivity: 0.3,
+        // CSS pixels: the joystick's radius; pushed further than this share of it: sprinting (as controls.sprint held)
+        joystickRadius: 56,
+        sprintBeyond: 0.75,
+        // a touch not dragged further than this (CSS pixels): a tap, a jump held this many seconds
+        tapDistance: 10,
+        tapJumpTime: 0.15,
+        // CSS pixels: a touch starting this near an edge of the screen (where the phone's bars are swiped in) and
+        // pulled inward further than tapDistance, or taken by the system, leaves fullscreen: the menu, the phone's
+        // bars staying; 0: off
+        edgeExit: 16,
+        // seconds: the jump button pressed again within it: fly on or off
+        doubleTapTime: 0.3,
+        // the canvas drawn at the screen's own pixels (devicePixelRatio: sharp) up to this many per CSS pixel; a phone's
+        // GPU at 3 is often too slow; lower (1, 1.5) for speed
+        maxPixelRatio: 2
+    },
+
     interaction: {
         // how far blocks can be selected, in blocks
         reach: 5,
